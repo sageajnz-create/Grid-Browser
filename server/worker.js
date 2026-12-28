@@ -1,5 +1,5 @@
-// PacBrowse Global Leaderboard Worker (Cloudflare Workers + KV)
-// Bind a KV namespace named `PACBROWSE_KV` in wrangler.toml.
+// Grid Global Leaderboard Worker (Cloudflare Workers + KV)
+// Bind a KV namespace named `GRID_KV` in wrangler.toml.
 
 const CORS = {
   "Access-Control-Allow-Origin": "*",
@@ -43,7 +43,7 @@ export default {
     // GET /leaderboard?game=pacman|invaders|chess -> top 20 worldwide scores
     if (request.method === "GET" && url.pathname === "/leaderboard") {
       const game = cleanGame(url.searchParams.get("game"));
-      const raw = await env.PACBROWSE_KV.get(kvKeyForGame(game));
+      const raw = await env.GRID_KV.get(kvKeyForGame(game));
       const leaderboard = raw ? JSON.parse(raw) : [];
       return json({ game, leaderboard });
     }
@@ -58,11 +58,11 @@ export default {
       }
 
       const key = `user:${username.toLowerCase()}`;
-      const existing = await env.PACBROWSE_KV.get(key);
+      const existing = await env.GRID_KV.get(key);
       if (existing && existing !== playerId) {
         return json({ error: "Username already claimed by another player" }, 409);
       }
-      await env.PACBROWSE_KV.put(key, playerId);
+      await env.GRID_KV.put(key, playerId);
       return json({ ok: true, username });
     }
 
@@ -81,15 +81,15 @@ export default {
       }
 
       const key = `user:${username.toLowerCase()}`;
-      const owner = await env.PACBROWSE_KV.get(key);
+      const owner = await env.GRID_KV.get(key);
       if (owner && owner !== playerId) {
         return json({ error: "Username is owned by another player" }, 403);
       }
       if (!owner) {
-        await env.PACBROWSE_KV.put(key, playerId);
+        await env.GRID_KV.put(key, playerId);
       }
 
-      const raw = await env.PACBROWSE_KV.get(kvKey);
+      const raw = await env.GRID_KV.get(kvKey);
       let lb = raw ? JSON.parse(raw) : [];
       const idx = lb.findIndex((e) => e.player_id === playerId);
       if (idx >= 0) {
@@ -114,7 +114,7 @@ export default {
 
       lb.sort((a, b) => b.score - a.score);
       lb = lb.slice(0, 20);
-      await env.PACBROWSE_KV.put(kvKey, JSON.stringify(lb));
+      await env.GRID_KV.put(kvKey, JSON.stringify(lb));
       return json({ ok: true, game, leaderboard: lb });
     }
 

@@ -1,4 +1,4 @@
-package com.pacbrowse.app
+package com.grid.app
 
 import java.net.URI
 import java.util.Locale
@@ -238,7 +238,8 @@ object AdBlocker {
         customRules: List<String>
     ): Boolean {
         if (!enabled) return false
-        if (urlStr.startsWith("pacbrowse://") ||
+        if (urlStr.startsWith("grid://") ||
+            urlStr.startsWith("pacbrowse://") ||
             urlStr.startsWith("data:") ||
             urlStr.startsWith("blob:") ||
             urlStr.startsWith("about:")

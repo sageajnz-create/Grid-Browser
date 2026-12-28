@@ -61,7 +61,7 @@ pub fn apply_radial_deadzone(x: f32, y: f32, deadzone: f32) -> (f32, f32) {
 
 pub fn start_gamepad_thread(proxy: EventLoopProxy<UserEvent>) {
     std::thread::Builder::new()
-        .name("pacbrowse-gamepad".to_string())
+        .name("grid-gamepad".to_string())
         .spawn(move || run_loop(proxy))
         .ok();
 }

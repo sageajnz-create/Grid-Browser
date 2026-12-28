@@ -1,9 +1,9 @@
 -keepattributes *Annotation*,JavascriptInterface
--keep public class com.pacbrowse.app.MainActivity$PacBrowseBridge {
+-keep public class com.grid.app.MainActivity$GridBridge {
     @android.webkit.JavascriptInterface <methods>;
     <init>(...);
 }
--keepclassmembers class com.pacbrowse.app.MainActivity$PacBrowseBridge {
+-keepclassmembers class com.grid.app.MainActivity$GridBridge {
     @android.webkit.JavascriptInterface <methods>;
 }
 -keepclassmembers class * {

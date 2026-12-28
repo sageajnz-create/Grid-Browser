@@ -150,9 +150,10 @@ mod windows_dpapi {
     };
     use windows::core::PCWSTR;
 
-    /// App-specific optional entropy: binds blobs to GridCade so a blob
+    /// App-specific optional entropy: binds blobs to Grid so a blob
     /// copied into another app's DPAPI call does not decrypt there.
-    const ENTROPY: &[u8] = b"GridCade saved logins v1";
+    const ENTROPY: &[u8] = b"Grid saved logins v1";
+    const LEGACY_ENTROPY: &[u8] = b"GridCade saved logins v1";
 
     fn blob(bytes: &[u8]) -> CRYPT_INTEGER_BLOB {
         CRYPT_INTEGER_BLOB {
@@ -200,22 +201,26 @@ mod windows_dpapi {
             .decode(data)
             .map_err(|e| format!("DPAPI blob is not valid base64: {e}"))?;
         let input = blob(&cipher);
-        let entropy = blob(ENTROPY);
-        let mut output = CRYPT_INTEGER_BLOB::default();
-        unsafe {
-            CryptUnprotectData(
-                &input,
-                None,
-                Some(&entropy),
-                None,
-                None,
-                CRYPTPROTECT_UI_FORBIDDEN,
-                &mut output,
-            )
+        for ent in [ENTROPY, LEGACY_ENTROPY] {
+            let entropy = blob(ent);
+            let mut output = CRYPT_INTEGER_BLOB::default();
+            let ok = unsafe {
+                CryptUnprotectData(
+                    &input,
+                    None,
+                    Some(&entropy),
+                    None,
+                    None,
+                    CRYPTPROTECT_UI_FORBIDDEN,
+                    &mut output,
+                )
+            };
+            if ok.is_ok() {
+                return String::from_utf8(take_blob(&output))
+                    .map_err(|_| "DPAPI decrypted to invalid UTF-8".to_string());
+            }
         }
-        .map_err(|e| format!("DPAPI decrypt failed: {e}"))?;
-        String::from_utf8(take_blob(&output))
-            .map_err(|_| "DPAPI decrypted to invalid UTF-8".to_string())
+        Err("DPAPI decrypt failed with current and legacy entropy".to_string())
     }
 }
 
@@ -225,7 +230,8 @@ mod linux_secret_service {
     use std::io::Write;
     use std::process::{Command, Stdio};
 
-    const SERVICE: &str = "gridcade";
+    const SERVICE: &str = "grid";
+    const LEGACY_SERVICE: &str = "gridcade";
 
     fn account_for(id: &str) -> String {
         format!("saved-login:{id}")
@@ -238,7 +244,7 @@ mod linux_secret_service {
         let mut child = Command::new("secret-tool")
             .args([
                 "store",
-                "--label=GridCade saved login",
+                "--label=Grid saved login",
                 "service",
                 SERVICE,
                 "account",
@@ -270,24 +276,28 @@ mod linux_secret_service {
         let ProtectedSecret::SecretServiceV1 { account } = secret else {
             return Err("not a Secret Service secret".to_string());
         };
-        let out = Command::new("secret-tool")
-            .args(["lookup", "service", SERVICE, "account", account])
-            .output()
-            .map_err(|e| format!("could not run secret-tool (is libsecret installed?): {e}"))?;
-        if !out.status.success() {
-            return Err("saved login not found in the keyring".to_string());
+        for svc in [SERVICE, LEGACY_SERVICE] {
+            let out = Command::new("secret-tool")
+                .args(["lookup", "service", svc, "account", account])
+                .output()
+                .map_err(|e| format!("could not run secret-tool (is libsecret installed?): {e}"))?;
+            if out.status.success() {
+                // secret-tool prints the secret followed by a newline. Passwords are
+                // single-line here (they come from login forms), so trim one newline.
+                let text = String::from_utf8_lossy(&out.stdout);
+                return Ok(text.strip_suffix('\n').unwrap_or(&text).to_string());
+            }
         }
-        // secret-tool prints the secret followed by a newline. Passwords are
-        // single-line here (they come from login forms), so trim one newline.
-        let text = String::from_utf8_lossy(&out.stdout);
-        Ok(text.strip_suffix('\n').unwrap_or(&text).to_string())
+        Err("saved login not found in the keyring".to_string())
     }
 
     pub fn forget(secret: &ProtectedSecret) {
         if let ProtectedSecret::SecretServiceV1 { account } = secret {
-            let _ = Command::new("secret-tool")
-                .args(["clear", "service", SERVICE, "account", account])
-                .output();
+            for svc in [SERVICE, LEGACY_SERVICE] {
+                let _ = Command::new("secret-tool")
+                    .args(["clear", "service", svc, "account", account])
+                    .output();
+            }
         }
     }
 }

@@ -1,6 +1,6 @@
 //! Built-in WireGuard VPN support (bring-your-own-config).
 //!
-//! GridCade ships no VPN servers: there is no trustworthy free endpoint to
+//! Grid ships no VPN servers: there is no trustworthy free endpoint to
 //! bundle, and a browser vendor routing users through mystery free servers
 //! would be a privacy liability. Instead the user pastes any standard
 //! WireGuard `.conf` — a free-tier Proton VPN config, their own VPS, Mullvad,
@@ -10,7 +10,7 @@
 
 /// Tunnel/interface name. Linux interface names cap at 15 chars, and the
 /// config file is named `<name>.conf` so both platforms derive the same name.
-pub const TUNNEL_NAME: &str = "gridcade-vpn";
+pub const TUNNEL_NAME: &str = "grid-vpn";
 
 /// Minimal structural validation so users get a readable error instead of a
 /// raw `wg-quick` failure. This is not a full parser — the OS tunnel service

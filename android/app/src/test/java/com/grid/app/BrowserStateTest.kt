@@ -1,4 +1,4 @@
-package com.pacbrowse.app
+package com.grid.app
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -9,18 +9,18 @@ class BrowserStateTest {
 
     @Test
     fun resolvesOmniboxInputsCorrectly() {
-        assertEquals("pacbrowse://newtab", BrowserData.resolveOmniboxInput("   ", "google"))
-        assertEquals("pacbrowse://settings", BrowserData.resolveOmniboxInput("pacbrowse://settings", "google"))
+        assertEquals("grid://newtab", BrowserData.resolveOmniboxInput("   ", "google"))
+        assertEquals("grid://settings", BrowserData.resolveOmniboxInput("grid://settings", "google"))
         assertEquals("https://github.com", BrowserData.resolveOmniboxInput("github.com", "google"))
         assertEquals("http://localhost:8080", BrowserData.resolveOmniboxInput("localhost:8080", "google"))
         assertEquals(
-            "https://duckduckgo.com/?q=pacbrowse+android",
-            BrowserData.resolveOmniboxInput("pacbrowse android", "duckduckgo")
+            "https://duckduckgo.com/?q=grid+android",
+            BrowserData.resolveOmniboxInput("grid android", "duckduckgo")
         )
     }
 
     @Test
-    fun exportsAndImportsPacBrowseSave() {
+    fun exportsAndImportsGridSave() {
         val original = BrowserData()
         original.pacman.username = "PacDroid"
         original.pacman.highScore = 12400

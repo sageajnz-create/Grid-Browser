@@ -50,7 +50,7 @@ fn filter_id_for(wl: &std::collections::HashSet<String>, rules: &[String]) -> St
     rules.hash(&mut hasher);
     // Include version/rules salt so built-in rule updates invalidate cached bytecode
     "v2".hash(&mut hasher);
-    format!("pacbrowse-adblock-{:x}", hasher.finish())
+    format!("grid-adblock-{:x}", hasher.finish())
 }
 
 struct FilterLoadCtx {
@@ -199,7 +199,7 @@ fn apply_content_blocker(wk: &webkit2gtk::WebView, shared: &Arc<RwLock<SharedBlo
 
     let store_dir = dirs::cache_dir()
         .unwrap_or_else(|| std::path::PathBuf::from("/tmp"))
-        .join("PacBrowse")
+        .join("Grid")
         .join("content_filters");
     let _ = std::fs::create_dir_all(&store_dir);
 
@@ -270,7 +270,9 @@ pub fn install_tab_hooks(
         settings.set_javascript_can_open_windows_automatically(false);
         settings.set_enable_webaudio(true);
         settings.set_media_playback_requires_user_gesture(false);
-        if std::env::var_os("PACBROWSE_DEBUG_CONSOLE").is_some() {
+        if std::env::var_os("GRID_DEBUG_CONSOLE").is_some()
+            || std::env::var_os("PACBROWSE_DEBUG_CONSOLE").is_some()
+        {
             settings.set_enable_write_console_messages_to_stdout(true);
         }
     }
@@ -452,7 +454,13 @@ pub fn install_tab_hooks(
             return false;
         }
         let failed_url = failing_uri.to_string();
-        if !failed_url.contains("pacbrowse") && !failed_url.starts_with("about:") {
+        if !failed_url.starts_with("grid://")
+            && !failed_url.starts_with("http://grid.")
+            && !failed_url.starts_with("https://grid.")
+            && !failed_url.starts_with("grid-chrome://")
+            && !failed_url.contains("pacbrowse")
+            && !failed_url.starts_with("about:")
+        {
             let _ = proxy_fail.send_event(UserEvent::NavigationOffline {
                 tab_id,
                 failed_url,
@@ -462,7 +470,7 @@ pub fn install_tab_hooks(
         false
     });
 
-    // 5. NewWindowRequested -> open target="_blank" in a new PacBrowse tab (or block ad popups)
+    // 5. NewWindowRequested -> open target="_blank" in a new Grid tab (or block ad popups)
     let shared_pop = shared.clone();
     let proxy_pop = proxy.clone();
     wk.connect_create(move |view, action: &NavigationAction| {
@@ -729,7 +737,7 @@ pub fn apply_vpn(enabled: bool, conf_path: &Path) -> Result<String, String> {
     let verb = if enabled { "up" } else { "down" };
     if find_in_path("pkexec").is_none() {
         return Err(format!(
-            "pkexec is not available, so GridCade cannot prompt for admin rights. \
+            "pkexec is not available, so Grid cannot prompt for admin rights. \
              Run `sudo wg-quick {verb} {}` in a terminal instead.",
             conf_path.display()
         ));
@@ -1055,7 +1063,7 @@ struct LinuxExtensionRecord {
 fn linux_extensions_state_file() -> PathBuf {
     dirs::data_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("PacBrowse")
+        .join("Grid")
         .join("extensions_linux.json")
 }
 
@@ -1304,6 +1312,10 @@ fn apply_linux_extensions(wk: &webkit2gtk::WebView) {
                 .iter()
                 .flat_map(|m| expand_match_pattern(m))
                 .collect();
+            block_list.push("grid://*".to_string());
+            block_list.push("grid-chrome://*".to_string());
+            block_list.push("http://grid.*/*".to_string());
+            block_list.push("https://grid.*/*".to_string());
             block_list.push("pacbrowse://*".to_string());
             block_list.push("pacbrowse-chrome://*".to_string());
             block_list.push("http://pacbrowse.*/*".to_string());

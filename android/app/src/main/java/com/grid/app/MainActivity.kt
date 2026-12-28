@@ -1,4 +1,4 @@
-package com.pacbrowse.app
+package com.grid.app
 
 import android.annotation.SuppressLint
 import android.app.DownloadManager
@@ -82,7 +82,7 @@ class MainActivity : AppCompatActivity() {
     private data class TabEntry(
         val id: String,
         val webView: WebView,
-        var url: String = "pacbrowse://newtab",
+        var url: String = "grid://newtab",
         var title: String = "New Tab",
         var sessionBlocked: Int = 0
     )
@@ -195,7 +195,7 @@ class MainActivity : AppCompatActivity() {
     ) {
         val isDef = isDefaultBrowser()
         if (isDef) {
-            toast("GridCade is now your default browser!")
+            toast("Grid is now your default browser!")
         }
         refreshInternalPages()
         pushDefaultBrowserStatusToPages(isDef)
@@ -230,9 +230,9 @@ class MainActivity : AppCompatActivity() {
             if (!content.isNullOrBlank() && data.importSaveJson(content)) {
                 saveData()
                 refreshInternalPages()
-                toast("Imported GridCade save!")
+                toast("Imported Grid save!")
             } else {
-                toast("Invalid .pacbrowse save file")
+                toast("Invalid .grid save file")
             }
         } catch (e: Exception) {
             toast("Import failed: ${e.message}")
@@ -247,7 +247,7 @@ class MainActivity : AppCompatActivity() {
             contentResolver.openOutputStream(uri)?.use { out ->
                 out.write(data.toSaveJson().toByteArray())
             }
-            toast("Exported GridCade save!")
+            toast("Exported Grid save!")
         } catch (e: Exception) {
             toast("Export failed: ${e.message}")
         }
@@ -282,7 +282,15 @@ class MainActivity : AppCompatActivity() {
         }
         setContentView(R.layout.activity_main)
 
-        dataFile = File(filesDir, "pacbrowse_data.json")
+        dataFile = File(filesDir, "grid_data.json")
+        val legacyDataFile = File(filesDir, "pacbrowse_data.json")
+        if (!dataFile.exists() && legacyDataFile.exists()) {
+            try {
+                legacyDataFile.copyTo(dataFile, overwrite = false)
+            } catch (_: Exception) {
+                dataFile = legacyDataFile
+            }
+        }
         data = BrowserData.loadFromFile(dataFile)
         val launchWorkMode = savedInstanceState?.getBoolean("pac_work_mode", true) ?: true
         if (data.settings.workMode != launchWorkMode) {
@@ -304,7 +312,7 @@ class MainActivity : AppCompatActivity() {
             saveData()
         }
 
-        createTab(externalLaunchUrl ?: "pacbrowse://newtab", select = true)
+        createTab(externalLaunchUrl ?: "grid://newtab", select = true)
         updateShieldUi()
         updateDownloadsBadge()
         updateThemeUi()
@@ -356,20 +364,20 @@ class MainActivity : AppCompatActivity() {
                 }
                 defaultBrowserLauncher.launch(fallback)
             } catch (_: Throwable) {
-                toast("Open Android Settings → Apps → Default apps to choose GridCade")
+                toast("Open Android Settings → Apps → Default apps to choose Grid")
             }
         }
     }
 
     private fun pushDefaultBrowserStatusToPages(isDefault: Boolean) {
         val msg = if (isDefault) {
-            "GridCade is your default browser!"
+            "Grid is your default browser!"
         } else {
-            "Select GridCade in Default browser apps to make it your default."
+            "Select Grid in Default browser apps to make it your default."
         }
         val js = "window.__onDefaultBrowserStatus && window.__onDefaultBrowserStatus($isDefault, ${JSONObject.quote(msg)});"
         tabs.forEach { tab ->
-            if (tab.url.startsWith("pacbrowse://settings")) {
+            if (tab.url.startsWith("grid://settings")) {
                 tab.webView.evaluateJavascript(js, null)
             }
         }
@@ -379,8 +387,8 @@ class MainActivity : AppCompatActivity() {
         if (isFinishing || isDestroyed) return
         if (data.settings.defaultBrowserPromptDismissed || isDefaultBrowser()) return
         AlertDialog.Builder(this)
-            .setTitle("Make GridCade your default browser?")
-            .setMessage("Open web links from other apps directly in GridCade with Ghost-Shield AdBlock.")
+            .setTitle("Make Grid your default browser?")
+            .setMessage("Open web links from other apps directly in Grid with Ghost-Shield AdBlock.")
             .setPositiveButton("Set as Default") { _, _ ->
                 data.settings.defaultBrowserPromptDismissed = true
                 saveData()
@@ -675,16 +683,16 @@ class MainActivity : AppCompatActivity() {
 
     private fun buildControllerCommandItems(): List<ControllerCommandOverlay.CmdItem> = listOf(
         ControllerCommandOverlay.CmdItem("🔍", "Search / URL") {
-            val existing = currentTab()?.url?.takeUnless { it.startsWith("pacbrowse://newtab") }.orEmpty()
+            val existing = currentTab()?.url?.takeUnless { it.startsWith("grid://newtab") }.orEmpty()
             openControllerOsk("omnibox", existing, "Search Google or enter URL...", "url")
         },
         ControllerCommandOverlay.CmdItem("🏠", "Home") {
             if (!data.settings.workMode) setWorkMode(true, showToast = false)
-            navigateCurrentTab("pacbrowse://newtab")
+            navigateCurrentTab("grid://newtab")
         },
         ControllerCommandOverlay.CmdItem("➕", "New Tab") {
             if (!data.settings.workMode) setWorkMode(true, showToast = false)
-            createTab("pacbrowse://newtab", select = true)
+            createTab("grid://newtab", select = true)
         },
         ControllerCommandOverlay.CmdItem("📑", "Tabs") {
             if (!data.settings.workMode) setWorkMode(true, showToast = false)
@@ -702,15 +710,15 @@ class MainActivity : AppCompatActivity() {
         ) { toggleWorkArcadeMode() },
         ControllerCommandOverlay.CmdItem("⭐", "Bookmarks") {
             if (!data.settings.workMode) setWorkMode(true, showToast = false)
-            navigateCurrentTab("pacbrowse://bookmarks")
+            navigateCurrentTab("grid://bookmarks")
         },
         ControllerCommandOverlay.CmdItem("🕒", "History") {
             if (!data.settings.workMode) setWorkMode(true, showToast = false)
-            navigateCurrentTab("pacbrowse://history")
+            navigateCurrentTab("grid://history")
         },
         ControllerCommandOverlay.CmdItem("⚙", "Settings") {
             if (!data.settings.workMode) setWorkMode(true, showToast = false)
-            navigateCurrentTab("pacbrowse://settings")
+            navigateCurrentTab("grid://settings")
         },
         ControllerCommandOverlay.CmdItem("🎨", "Theme") { btnThemeCycle.performClick() },
         ControllerCommandOverlay.CmdItem("⋮", "Menu") { btnMenu.performClick() }
@@ -880,7 +888,7 @@ class MainActivity : AppCompatActivity() {
                 }
                 KeyEvent.KEYCODE_SEARCH -> {
                     if (event.action == KeyEvent.ACTION_UP) {
-                        val existing = currentTab()?.url?.takeUnless { it.startsWith("pacbrowse://newtab") }.orEmpty()
+                        val existing = currentTab()?.url?.takeUnless { it.startsWith("grid://newtab") }.orEmpty()
                         openControllerOsk("omnibox", existing, "Search Google or enter URL...", "url")
                     }
                     return true
@@ -896,7 +904,7 @@ class MainActivity : AppCompatActivity() {
                 KeyEvent.KEYCODE_NUMPAD_ENTER -> {
                     if (isTv && omniboxInput.hasFocus()) {
                         if (event.action == KeyEvent.ACTION_UP) {
-                            val existing = currentTab()?.url?.takeUnless { it.startsWith("pacbrowse://newtab") }.orEmpty()
+                            val existing = currentTab()?.url?.takeUnless { it.startsWith("grid://newtab") }.orEmpty()
                             openControllerOsk("omnibox", existing, "Search Google or enter URL...", "url")
                         }
                         return true
@@ -1064,7 +1072,7 @@ class MainActivity : AppCompatActivity() {
         applyDesktopMode(wv, data.settings.desktopSite)
 
         CookieManager.getInstance().setAcceptThirdPartyCookies(wv, true)
-        wv.addJavascriptInterface(PacBrowseBridge(tabId), "PacBrowseBridge")
+        wv.addJavascriptInterface(GridBridge(tabId), "GridBridge")
 
         wv.setFindListener { activeMatchOrdinal, numberOfMatches, isDoneCounting ->
             if (isDoneCounting) {
@@ -1157,7 +1165,7 @@ class MainActivity : AppCompatActivity() {
                 request: WebResourceRequest?
             ): Boolean {
                 val reqUrl = request?.url?.toString() ?: return false
-                if (reqUrl.startsWith("pacbrowse://")) {
+                if (reqUrl.startsWith("grid://") || reqUrl.startsWith("pacbrowse://")) {
                     view?.loadUrl(PageRenderer.toWebViewUrl(reqUrl))
                     return true
                 }
@@ -1175,7 +1183,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageStarted(view: WebView?, url: String?, favicon: android.graphics.Bitmap?) {
                 val tab = tabs.find { it.id == tabId } ?: return
-                val displayUrl = PageRenderer.toDisplayUrl(url ?: "pacbrowse://newtab")
+                val displayUrl = PageRenderer.toDisplayUrl(url ?: "grid://newtab")
                 tab.url = displayUrl
                 tabUrls[tabId] = displayUrl
                 tab.sessionBlocked = 0
@@ -1187,7 +1195,7 @@ class MainActivity : AppCompatActivity() {
 
             override fun onPageFinished(view: WebView?, url: String?) {
                 val tab = tabs.find { it.id == tabId } ?: return
-                val displayUrl = PageRenderer.toDisplayUrl(url ?: "pacbrowse://newtab")
+                val displayUrl = PageRenderer.toDisplayUrl(url ?: "grid://newtab")
                 tab.url = displayUrl
                 tabUrls[tabId] = displayUrl
                 tab.title = view?.title?.takeIf { it.isNotBlank() } ?: displayUrl
@@ -1226,7 +1234,7 @@ class MainActivity : AppCompatActivity() {
                     val failed = request.url?.toString() ?: ""
                     if (!PageRenderer.isInternalUrl(failed)) {
                         lastFailedUrl = failed
-                        view?.loadUrl(PageRenderer.toWebViewUrl("pacbrowse://offline"))
+                        view?.loadUrl(PageRenderer.toWebViewUrl("grid://offline"))
                     }
                 }
             }
@@ -1344,7 +1352,7 @@ class MainActivity : AppCompatActivity() {
             setOnClickListener {
                 arcadeWebView = null
                 webViewContainer.removeAllViews()
-                createTab("pacbrowse://newtab", select = true)
+                createTab("grid://newtab", select = true)
                 applyOrientationAndModeUi()
             }
         }
@@ -1395,7 +1403,7 @@ class MainActivity : AppCompatActivity() {
         removed.webView.destroy()
 
         if (tabs.isEmpty()) {
-            createTab("pacbrowse://newtab", select = true)
+            createTab("grid://newtab", select = true)
         } else {
             val nextIdx = (index.coerceAtMost(tabs.lastIndex)).coerceAtLeast(0)
             switchToTab(nextIdx)
@@ -1414,7 +1422,7 @@ class MainActivity : AppCompatActivity() {
         if (omniboxInput.hasFocus()) return
         omniboxInput.setText(url)
         omniboxLock.text = when {
-            url.startsWith("pacbrowse://") -> "💠"
+            url.startsWith("grid://") -> "💠"
             url.startsWith("https://") -> "🔒"
             else -> "🌐"
         }
@@ -1803,7 +1811,7 @@ class MainActivity : AppCompatActivity() {
         s.loadWithOverviewMode = true
         s.builtInZoomControls = false
         s.displayZoomControls = false
-        wv.addJavascriptInterface(PacBrowseBridge("__arcade__"), "PacBrowseBridge")
+        wv.addJavascriptInterface(GridBridge("__arcade__"), "GridBridge")
         wv.webChromeClient = WebChromeClient()
         wv.webViewClient = object : WebViewClient() {
             override fun shouldInterceptRequest(
@@ -1829,7 +1837,8 @@ class MainActivity : AppCompatActivity() {
                 request: WebResourceRequest?
             ): Boolean {
                 val reqUrl = request?.url?.toString() ?: return false
-                if (reqUrl.startsWith("pacbrowse://arcade") ||
+                if (reqUrl.startsWith("grid://arcade") ||
+                    reqUrl.startsWith("pacbrowse://arcade") ||
                     reqUrl.startsWith("${PageRenderer.INTERNAL_ORIGIN}/arcade")
                 ) {
                     return false
@@ -1906,7 +1915,7 @@ class MainActivity : AppCompatActivity() {
             wv.visibility = View.INVISIBLE
             arcadeWebView = wv
             webViewContainer.addView(wv)
-            wv.loadUrl(PageRenderer.toWebViewUrl("pacbrowse://arcade"))
+            wv.loadUrl(PageRenderer.toWebViewUrl("grid://arcade"))
         } else {
             existing.visibility = View.VISIBLE
             existing.onResume()
@@ -1984,7 +1993,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         btnNew.setOnClickListener {
-            createTab("pacbrowse://newtab", select = true)
+            createTab("grid://newtab", select = true)
             dialog.dismiss()
         }
 
@@ -2040,7 +2049,7 @@ class MainActivity : AppCompatActivity() {
             pushDownloadsToPages()
         }
         btnAll.setOnClickListener {
-            navigateCurrentTab("pacbrowse://downloads")
+            navigateCurrentTab("grid://downloads")
             dialog.dismiss()
         }
 
@@ -2170,7 +2179,7 @@ class MainActivity : AppCompatActivity() {
         addQuickBtn("◀", "Back", canBack) { tab?.webView?.goBack() }
         addQuickBtn("▶", "Forward", canFwd) { tab?.webView?.goForward() }
         addQuickBtn("↻", "Reload", true) { tab?.webView?.reload() }
-        addQuickBtn("＋", "New Tab", true) { createTab("pacbrowse://newtab", select = true) }
+        addQuickBtn("＋", "New Tab", true) { createTab("grid://newtab", select = true) }
         addQuickBtn("↗", "Share", true) {
             val url = tab?.url ?: return@addQuickBtn
             val shareIntent = Intent(Intent.ACTION_SEND).apply {
@@ -2251,9 +2260,9 @@ class MainActivity : AppCompatActivity() {
         }
 
         addDivider()
-        addMenuRow("★", "Bookmarks") { navigateCurrentTab("pacbrowse://bookmarks") }
-        addMenuRow("🕒", "History") { navigateCurrentTab("pacbrowse://history") }
-        addMenuRow("⬇", "Downloads") { navigateCurrentTab("pacbrowse://downloads") }
+        addMenuRow("★", "Bookmarks") { navigateCurrentTab("grid://bookmarks") }
+        addMenuRow("🕒", "History") { navigateCurrentTab("grid://history") }
+        addMenuRow("⬇", "Downloads") { navigateCurrentTab("grid://downloads") }
         addMenuRow("🔍", "Find in Page") { toggleFindBar(true) }
         addMenuRow(
             "🖥",
@@ -2272,7 +2281,7 @@ class MainActivity : AppCompatActivity() {
             if (data.settings.workMode) "Switch to Arcade Mode" else "Switch to Work Mode",
             highlightAccent = true
         ) { toggleWorkArcadeMode() }
-        addMenuRow("⚙", "Settings") { navigateCurrentTab("pacbrowse://settings") }
+        addMenuRow("⚙", "Settings") { navigateCurrentTab("grid://settings") }
 
         addDivider()
         val saveRow = LinearLayout(this).apply {
@@ -2302,7 +2311,7 @@ class MainActivity : AppCompatActivity() {
                 }
             })
         }
-        addPillAction("💾 Export Save") { exportSaveLauncher.launch("PacBrowse-Save.pacbrowse") }
+        addPillAction("💾 Export Save") { exportSaveLauncher.launch("Grid-Save.grid") }
         addPillAction("📂 Import Save") { importSaveLauncher.launch(arrayOf("*/*")) }
         container.addView(saveRow)
 
@@ -2324,7 +2333,7 @@ class MainActivity : AppCompatActivity() {
         val dm = getSystemService(Context.DOWNLOAD_SERVICE) as DownloadManager
         val request = DownloadManager.Request(Uri.parse(url)).apply {
             setTitle(filename)
-            setDescription("Downloading with PacBrowse")
+            setDescription("Downloading with Grid")
             if (!userAgent.isNullOrBlank()) addRequestHeader("User-Agent", userAgent)
             val cookies = CookieManager.getInstance().getCookie(url)
             if (!cookies.isNullOrBlank()) addRequestHeader("Cookie", cookies)
@@ -2424,7 +2433,7 @@ class MainActivity : AppCompatActivity() {
                     .openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     setRequestProperty("Accept", "application/vnd.github+json")
-                    setRequestProperty("User-Agent", "PacBrowse-Android/${BuildConfig.VERSION_NAME}")
+                    setRequestProperty("User-Agent", "Grid-Android/${BuildConfig.VERSION_NAME}")
                     connectTimeout = 8000
                     readTimeout = 8000
                 }
@@ -2437,7 +2446,7 @@ class MainActivity : AppCompatActivity() {
                 if (assetsArr != null) {
                     for (i in 0 until assetsArr.length()) {
                         val asset = assetsArr.optJSONObject(i) ?: continue
-                        if (asset.optString("name") == "PacBrowse-android.apk") {
+                        if (asset.optString("name") == "Grid-android.apk") {
                             val dl = asset.optString("browser_download_url")
                             if (dl.isNotBlank()) directApkUrl = dl
                             break
@@ -2452,7 +2461,7 @@ class MainActivity : AppCompatActivity() {
                         if (directApkUrl != null) {
                             AlertDialog.Builder(this)
                                 .setTitle("Update Available ($tag)")
-                                .setMessage("You are running v$current. PacBrowse $tag is ready to download and install automatically.")
+                                .setMessage("You are running v$current. Grid $tag is ready to download and install automatically.")
                                 .setPositiveButton("Update Now") { _, _ ->
                                     downloadAndInstallUpdate(directApkUrl, tag)
                                 }
@@ -2461,7 +2470,7 @@ class MainActivity : AppCompatActivity() {
                         } else {
                             AlertDialog.Builder(this)
                                 .setTitle("Update Available ($tag)")
-                                .setMessage("You are running v$current. PacBrowse $tag is available on GitHub.")
+                                .setMessage("You are running v$current. Grid $tag is available on GitHub.")
                                 .setPositiveButton("Open Release") { _, _ ->
                                     navigateCurrentTab(htmlUrl)
                                 }
@@ -2469,7 +2478,7 @@ class MainActivity : AppCompatActivity() {
                                 .show()
                         }
                     } else {
-                        toast("PacBrowse v$current is up to date!")
+                        toast("Grid v$current is up to date!")
                     }
                 }
             } catch (e: Exception) {
@@ -2485,7 +2494,7 @@ class MainActivity : AppCompatActivity() {
                 instanceFollowRedirects = false
                 connectTimeout = 15000
                 readTimeout = 30000
-                setRequestProperty("User-Agent", "PacBrowse-Android/${BuildConfig.VERSION_NAME}")
+                setRequestProperty("User-Agent", "Grid-Android/${BuildConfig.VERSION_NAME}")
             }
             val code = conn.responseCode
             if (code in 300..399) {
@@ -2512,7 +2521,7 @@ class MainActivity : AppCompatActivity() {
             setPadding(pad, pad, pad, pad / 2)
         }
         val statusText = TextView(this).apply {
-            text = "Downloading PacBrowse $tag…"
+            text = "Downloading Grid $tag…"
             textSize = 14f
         }
         val bar = ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal).apply {
@@ -2525,7 +2534,7 @@ class MainActivity : AppCompatActivity() {
 
         val cancelled = AtomicBoolean(false)
         val progressDialog = AlertDialog.Builder(this)
-            .setTitle("Updating PacBrowse")
+            .setTitle("Updating Grid")
             .setView(box)
             .setCancelable(false)
             .setNegativeButton("Cancel") { d, _ ->
@@ -2538,8 +2547,8 @@ class MainActivity : AppCompatActivity() {
             val updatesDir = File(cacheDir, "updates").apply { mkdirs() }
             updatesDir.listFiles()?.forEach { old -> old.delete() }
             val safeTag = tag.replace(Regex("[^A-Za-z0-9._-]"), "_")
-            val tmpFile = File(updatesDir, "PacBrowse-$safeTag.apk.tmp")
-            val destFile = File(updatesDir, "PacBrowse-$safeTag.apk")
+            val tmpFile = File(updatesDir, "Grid-$safeTag.apk.tmp")
+            val destFile = File(updatesDir, "Grid-$safeTag.apk")
             try {
                 val conn = openRedirectingConnection(apkUrl)
                 val total = conn.contentLengthLong
@@ -2564,9 +2573,9 @@ class MainActivity : AppCompatActivity() {
                                             val mbTot = String.format("%.1f", total / (1024.0 * 1024.0))
                                             bar.isIndeterminate = false
                                             bar.progress = pct
-                                            statusText.text = "Downloading PacBrowse $tag… $pct% ($mbDone / $mbTot MB)"
+                                            statusText.text = "Downloading Grid $tag… $pct% ($mbDone / $mbTot MB)"
                                         } else {
-                                            statusText.text = "Downloading PacBrowse $tag… $mbDone MB"
+                                            statusText.text = "Downloading Grid $tag… $mbDone MB"
                                         }
                                     }
                                 }
@@ -2609,7 +2618,7 @@ class MainActivity : AppCompatActivity() {
             pendingUpdateApk = apkFile
             AlertDialog.Builder(this)
                 .setTitle("Allow App Installs")
-                .setMessage("To install updates automatically, allow PacBrowse to install unknown apps, then press Back.")
+                .setMessage("To install updates automatically, allow Grid to install unknown apps, then press Back.")
                 .setPositiveButton("Open Settings") { _, _ ->
                     try {
                         val intent = Intent(
@@ -2618,7 +2627,7 @@ class MainActivity : AppCompatActivity() {
                         )
                         installPermissionLauncher.launch(intent)
                     } catch (_: Exception) {
-                        toast("Enable Unknown Sources for PacBrowse in TV Settings > Security & Restrictions")
+                        toast("Enable Unknown Sources for Grid in TV Settings > Security & Restrictions")
                     }
                 }
                 .setNegativeButton("Cancel") { _, _ ->
@@ -2725,7 +2734,7 @@ class MainActivity : AppCompatActivity() {
         Toast.makeText(this, msg, Toast.LENGTH_SHORT).show()
     }
 
-    inner class PacBrowseBridge(private val tabId: String) {
+    inner class GridBridge(private val tabId: String) {
         @JavascriptInterface
         fun postMessage(raw: String) {
             mainHandler.post { handleIpcMessage(tabId, raw) }
@@ -2768,7 +2777,7 @@ class MainActivity : AppCompatActivity() {
             "controller_open_osk" -> {
                 val src = obj.optString("source", "omnibox")
                 val rawVal = obj.optString("value", "")
-                val initVal = if (src == "omnibox" && rawVal.startsWith("pacbrowse://newtab")) "" else rawVal
+                val initVal = if (src == "omnibox" && rawVal.startsWith("grid://newtab")) "" else rawVal
                 val ph = obj.optString("placeholder", "")
                 val inputType = obj.optString("input_type", "text")
                 openControllerOsk(src, initVal, ph, inputType)
@@ -2795,7 +2804,7 @@ class MainActivity : AppCompatActivity() {
                 updateBookmarkStar(tab.url)
             }
             "new_tab" -> {
-                val url = obj.optString("url").ifBlank { "pacbrowse://newtab" }
+                val url = obj.optString("url").ifBlank { "grid://newtab" }
                 if (tabId == "__arcade__") {
                     setWorkMode(true, showToast = false)
                 }
@@ -2968,7 +2977,7 @@ class MainActivity : AppCompatActivity() {
                 openDownloadedFile(path)
             }
             "save_to_documents" -> {
-                exportSaveLauncher.launch("PacBrowse-Save.pacbrowse")
+                exportSaveLauncher.launch("Grid-Save.grid")
             }
             "load_from_documents" -> {
                 importSaveLauncher.launch(arrayOf("*/*"))

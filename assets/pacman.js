@@ -36,10 +36,10 @@
     // -------------------------------------------------------------------------
     // CE DX+ Modes (7), Courses (10), Visual Skins (5), BGM Tracks (4)
     // -------------------------------------------------------------------------
-    const MODE_STORAGE_KEY = 'pacbrowse_pac_mode';
-    const COURSE_STORAGE_KEY = 'pacbrowse_pac_course';
-    const SKIN_STORAGE_KEY = 'pacbrowse_pac_skin';
-    const BGM_STORAGE_KEY = 'pacbrowse_pac_bgm';
+    const MODE_STORAGE_KEY = 'grid_pac_mode';
+    const COURSE_STORAGE_KEY = 'grid_pac_course';
+    const SKIN_STORAGE_KEY = 'grid_pac_skin';
+    const BGM_STORAGE_KEY = 'grid_pac_bgm';
 
     const DX_MODES = {
         dx5: {
@@ -180,7 +180,7 @@
     const MODE_ORDER = ['dx5', 'dx10', 'trial', 'combo', 'dark', 'free', 'classic'];
 
     const VISUAL_SKINS = {
-        pcb:    { id: 'pcb',    label: 'GridCade PCB', short: 'PCB' },
+        pcb:    { id: 'pcb',    label: 'Grid PCB', short: 'PCB' },
         neon:   { id: 'neon',   label: 'Neon DX+',     short: 'Neon' },
         retro:  { id: 'retro',  label: 'Retro 1980',   short: 'Retro' },
         chrome: { id: 'chrome', label: 'Chrome Pop',   short: 'Chrome' },
@@ -1506,7 +1506,7 @@
         'eyes', 'eyes_firstloop',
     ];
 
-    const MIXER_STORAGE_KEY = 'pacbrowse_pacman_mixer';
+    const MIXER_STORAGE_KEY = 'grid_pacman_mixer';
     const DEFAULT_MIXER = {
         muted: false,
         master: 0.85,
@@ -1801,7 +1801,7 @@
         }
         preload() {
             if (this.preloaded || this.muted) return;
-            if (hasLanding && window.__pacbrowseWorkMode) return;
+            if (hasLanding && window.__gridWorkMode) return;
             this.preloaded = true;
             SFX_FILES.forEach(name => { this.loadBuffer(name); });
         }
@@ -2251,12 +2251,12 @@
 
     const hasLanding = document.body.classList.contains('has-landing');
     const isArcadeOnly = () => document.body.classList.contains('arcade-only');
-    const isMyGame = () => !hasLanding || (window.__PACBROWSE_ACTIVE_GAME || 'pacman') === 'pacman';
+    const isMyGame = () => !hasLanding || (window.__GRID_ACTIVE_GAME || 'pacman') === 'pacman';
 
-    const DAILY_STORAGE_KEY = 'pacbrowse_daily_v1';
+    const DAILY_STORAGE_KEY = 'grid_daily_v1';
     const DAILY_MODES = ['dx5', 'dx10', 'trial', 'combo', 'dark'];
     let dailyRunActive = false;
-    let highScore = Number(window.__PACBROWSE_HIGH_SCORE || localStorage.getItem('pacbrowse_pacman_high') || 0);
+    let highScore = Number(window.__GRID_HIGH_SCORE || window.__PACBROWSE_HIGH_SCORE || localStorage.getItem('grid_pacman_high') || localStorage.getItem('pacbrowse_pacman_high') || 0);
     let prevRunHigh = highScore;
     let newBestTriggered = false;
     let newBestTimer = null;
@@ -2288,7 +2288,7 @@
 
     function getDailyChallenge(dateObj) {
         const date = formatLocalDateKey(dateObj);
-        const seed = hashDailySeed(`gridcade-daily:${date}`);
+        const seed = hashDailySeed(`grid-daily:${date}`);
         const modeId = DAILY_MODES[seed % DAILY_MODES.length];
         const courseId = COURSE_ORDER[(seed >>> 5) % COURSE_ORDER.length];
         const skinId = SKIN_ORDER[(seed >>> 10) % SKIN_ORDER.length];
@@ -2468,10 +2468,15 @@
     const FIXED_STEP_MS = 1000 / 60;
     const PAC_SPAWN_C = 13, PAC_SPAWN_R = 12;
     const SPAWN_SAFE_TILES = 5.0;
-    const AUTOSLOW_RANGE_TILES = 3.2;
-    const AUTOSLOW_SCALE = 0.2;
-    const AUTOSLOW_HOLD = 70;
-    const AUTOSLOW_MAX = 160;
+    const AUTOSLOW_RANGE_TILES = 1.65;
+    const AUTOSLOW_SCALE = 0.14;
+    const AUTOSLOW_HOLD = 90;
+    const AUTOSLOW_MAX = 240;
+    const GHOST_EAT_DIST = TILE * 0.72;
+    const GHOST_EAT_AUTOSLOW_SCALE = 0.58;
+    function getLethalGhostDist() {
+        return autoSlowTimer > 0 && !isClassic() ? GHOST_EAT_DIST * GHOST_EAT_AUTOSLOW_SCALE : GHOST_EAT_DIST;
+    }
     const MAX_GHOSTS_NOTE = 40;
 
     const DX_FRUITS = [
@@ -2535,6 +2540,8 @@
     let autoSlowTotal = 0;
     let autoSlowCooldown = 0;
     let autoSlowThreat = null;
+    let autoSlowFastExit = false;
+    let autoSlowDirX = 0, autoSlowDirY = 0;
     let timeScale = 1.0;
     let targetTimeScale = 1.0;
     let camZoom = 1.0;
@@ -2571,8 +2578,8 @@
     }));
     let tickCount = 0;
 
-    const CRT_STRENGTH_KEY = 'pacbrowse_crt_strength';
-    const TURBO_STRENGTH_KEY = 'pacbrowse_turbo_strength';
+    const CRT_STRENGTH_KEY = 'grid_crt_strength';
+    const TURBO_STRENGTH_KEY = 'grid_turbo_strength';
     let turboStrength = Math.max(0, Math.min(100, Number(localStorage.getItem(TURBO_STRENGTH_KEY) ?? 0) || 0));
     let crtStrength = (() => {
         const stored = Number(localStorage.getItem(CRT_STRENGTH_KEY));
@@ -3029,6 +3036,8 @@
         autoSlowTotal = 0;
         autoSlowCooldown = 40;
         autoSlowThreat = null;
+        autoSlowFastExit = false;
+        autoSlowDirX = 0; autoSlowDirY = 0;
         timeScale = 1.0;
         targetTimeScale = 1.0;
         camZoom = 1.0;
@@ -3123,7 +3132,7 @@
         if (score > highScore) {
             const beatPrev = !newBestTriggered && prevRunHigh > 0;
             highScore = score;
-            localStorage.setItem('pacbrowse_pacman_high', String(highScore));
+            localStorage.setItem('grid_pacman_high', String(highScore));
             if (highEl) highEl.textContent = highScore;
             if (beatPrev) triggerNewBestFeedback();
         }
@@ -3136,8 +3145,8 @@
         if (window.ipc && typeof window.ipc.postMessage === 'function') {
             window.ipc.postMessage(JSON.stringify({ type: 'pacman_score', score, level: reportedLvl }));
         }
-        const ep = window.__PACBROWSE_LB_ENDPOINT;
-        const pl = window.__PACBROWSE_PLAYER;
+        const ep = window.__GRID_LB_ENDPOINT;
+        const pl = window.__GRID_PLAYER;
         if (ep && pl && pl.username && pl.player_id) {
             fetch(`${ep}/score`, {
                 method: 'POST',
@@ -3377,7 +3386,7 @@
     }
 
     function startNewGameInternal() {
-        if (hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) return;
+        if (hasLanding && !isArcadeOnly() && window.__gridWorkMode) return;
         closeMixerPop();
         if ((state === 'playing' || state === 'ready' || state === 'paused') && score > 0) submitFinalScore();
         scoreSubmitted = false;
@@ -3405,7 +3414,7 @@
     }
 
     function startDailyChallenge() {
-        if (hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) return getDailyStatus();
+        if (hasLanding && !isArcadeOnly() && window.__gridWorkMode) return getDailyStatus();
         const challenge = getDailyChallenge();
         if (typeof window.__setArcadeGame === 'function' && !isMyGame()) {
             window.__setArcadeGame('pacman');
@@ -3545,6 +3554,8 @@
         autoSlowTotal = 0;
         autoSlowCooldown = 60;
         autoSlowThreat = null;
+        autoSlowFastExit = false;
+        autoSlowDirX = 0; autoSlowDirY = 0;
         timeScale = 1.0;
         targetTimeScale = 1.0;
         speedRank = Math.max(getModeCfg().startRank || 1, speedRank - 3);
@@ -3784,7 +3795,7 @@
                         tg.dir = rev;
                     }
                 });
-                if (autoSlowTimer > 0) { autoSlowTimer = 0; autoSlowTotal = 0; targetTimeScale = 1.0; }
+                if (autoSlowTimer > 0) { autoSlowTimer = 0; autoSlowTotal = 0; autoSlowFastExit = false; autoSlowDirX = 0; autoSlowDirY = 0; targetTimeScale = 1.0; }
                 if (!isAttract) {
                     addScore(isClassic() ? 50 : 100);
                     addSpeedProgress(0.05);
@@ -4111,96 +4122,136 @@
                 if (tg.shadow[s].life <= 0) tg.shadow.splice(s, 1);
             }
 
-            if (Math.hypot(pacman.x - tg.x, pacman.y - tg.y) < TILE * 0.72) {
-                if (frightTimer > 0) {
+            const tgDist = Math.hypot(pacman.x - tg.x, pacman.y - tg.y);
+            if (frightTimer > 0) {
+                if (tgDist < GHOST_EAT_DIST) {
                     const ex = tg.x, ey = tg.y;
                     trainGhosts.splice(i, 1);
                     i--;
                     handleGhostEaten(ex, ey, '#34d399', true);
-                } else if (tg.grace <= 0) {
-                    handlePacmanCaught();
-                    return;
                 }
+            } else if (tg.grace <= 0 && tgDist < getLethalGhostDist()) {
+                handlePacmanCaught();
+                return;
             }
         }
     }
 
-    function isCorridorThreat(g) {
+    function isCorridorThreat(g, dirOverride = null) {
+        const pDir = dirOverride || pacman.dir;
+        if (!dirOverride && !pacman.moving) return false;
+        if (!pDir || (pDir.x === 0 && pDir.y === 0)) return false;
+
         const dx = g.x - pacman.x;
         const dy = g.y - pacman.y;
-        const dist = Math.hypot(dx, dy);
-        const range = TILE * AUTOSLOW_RANGE_TILES + Math.min(TILE * 1.2, (pacman.speed || 2) * 6);
-        if (dist >= range) return false;
+        const forward = dx * pDir.x + dy * pDir.y;
+        const lateral = Math.abs(dx * pDir.y - dy * pDir.x);
+        const range = TILE * AUTOSLOW_RANGE_TILES + Math.min(TILE * 0.45, Math.max(0, (pacman.speed || 2) - 2.0) * 4.5);
+
+        // Strict face-on direct line of sight: in front, within range, same corridor lane
+        if (forward <= 0 || forward >= range) return false;
+        if (lateral > TILE * 0.48) return false;
+
         const pc = Math.floor(pacman.x / TILE), pr = Math.floor(pacman.y / TILE);
         const gc = Math.floor(g.x / TILE), gr = Math.floor(g.y / TILE);
-        let clear = false;
-        if (pc === gc && pr === gr) {
-            clear = true;
-        } else if (pr === gr) {
+        if (pDir.x !== 0) {
+            if (gr !== pr) return false;
             const c0 = Math.min(pc, gc), c1 = Math.max(pc, gc);
-            clear = true;
-            for (let c = c0 + 1; c < c1; c++) { if (tileAt(c, pr) === 1) { clear = false; break; } }
-        } else if (pc === gc) {
+            for (let c = c0 + 1; c < c1; c++) { if (tileAt(c, pr) === 1) return false; }
+        } else {
+            if (gc !== pc) return false;
             const r0 = Math.min(pr, gr), r1 = Math.max(pr, gr);
-            clear = true;
-            for (let r = r0 + 1; r < r1; r++) { if (tileAt(pc, r) === 1) { clear = false; break; } }
-        } else if (Math.abs(pc - gc) === 1 && Math.abs(pr - gr) === 1) {
-            clear = !isSolid(pc, gr, false) || !isSolid(gc, pr, false);
+            for (let r = r0 + 1; r < r1; r++) { if (tileAt(pc, r) === 1) return false; }
         }
-        if (!clear) return false;
-        // Ignore ghosts strictly behind Pac-Man that are farther than 1.5 tiles so running away stays crisp
-        if (pacman.dir && (pacman.dir.x !== 0 || pacman.dir.y !== 0) && dist > TILE * 1.5) {
-            const dot = (dx * pacman.dir.x + dy * pacman.dir.y) / Math.max(1, dist);
-            if (dot < -0.5) return false;
-        }
-        // For non-adjacent threats, require the ghost to be closing or Pac-Man to be moving toward it
-        if (dist > TILE * 1.5 && g.dir && (g.dir.x !== 0 || g.dir.y !== 0)) {
-            const closing = -(dx * g.dir.x + dy * g.dir.y) / Math.max(1, dist);
-            const pacToward = (pacman.dir && (pacman.dir.x !== 0 || pacman.dir.y !== 0))
-                ? (dx * pacman.dir.x + dy * pacman.dir.y) / Math.max(1, dist)
-                : 0;
-            if (closing < 0.3 && pacToward < 0.5) return false;
+
+        // Ignore moving ghosts heading the same direction ahead of Pac-Man (not face-on)
+        if (g.dir && (g.dir.x !== 0 || g.dir.y !== 0)) {
+            const sameWay = g.dir.x * pDir.x + g.dir.y * pDir.y;
+            if (sameWay > 0.5 && forward > TILE * 0.85) return false;
         }
         return true;
     }
 
-    function findNearestCorridorThreat() {
+    function findNearestCorridorThreat(dirOverride = null) {
         let best = null, bestDist = Infinity;
         for (let i = 0; i < ghosts.length; i++) {
             const g = ghosts[i];
-            if (g.inHouse || g.eaten || !isCorridorThreat(g)) continue;
+            if (g.inHouse || g.eaten || !isCorridorThreat(g, dirOverride)) continue;
             const d = Math.hypot(g.x - pacman.x, g.y - pacman.y);
             if (d < bestDist) { bestDist = d; best = g; }
         }
         for (let i = 0; i < trainGhosts.length; i++) {
             const tg = trainGhosts[i];
-            if (tg.grace > 0 || !isCorridorThreat(tg)) continue;
+            if (!isCorridorThreat(tg, dirOverride)) continue;
             const d = Math.hypot(tg.x - pacman.x, tg.y - pacman.y);
             if (d < bestDist) { bestDist = d; best = tg; }
+        }
+        for (let i = 0; i < sleepingGhosts.length; i++) {
+            const sg = sleepingGhosts[i];
+            if (!isCorridorThreat(sg, dirOverride)) continue;
+            const d = Math.hypot(sg.x - pacman.x, sg.y - pacman.y);
+            if (d < bestDist) { bestDist = d; best = sg; }
         }
         return best;
     }
 
     function updateAutoSlow() {
         if (isClassic() || state !== 'playing' || frightTimer > 0 || bombTimer > 0) {
-            autoSlowTimer = 0; autoSlowTotal = 0; autoSlowThreat = null; targetTimeScale = 1.0; return;
+            autoSlowTimer = 0; autoSlowTotal = 0; autoSlowThreat = null; autoSlowFastExit = false; autoSlowDirX = 0; autoSlowDirY = 0; targetTimeScale = 1.0; return;
         }
         if (autoSlowCooldown > 0) { autoSlowCooldown--; autoSlowThreat = null; targetTimeScale = 1.0; return; }
         if (autoSlowTimer > 0) {
+            if (!pacman.moving) {
+                autoSlowTimer = 0;
+                autoSlowTotal = 0;
+                autoSlowThreat = null;
+                autoSlowDirX = 0; autoSlowDirY = 0;
+                targetTimeScale = 1.0;
+                autoSlowCooldown = 20;
+                autoSlowFastExit = true;
+                return;
+            }
             autoSlowTimer--;
             autoSlowTotal++;
             targetTimeScale = AUTOSLOW_SCALE;
             const threat = findNearestCorridorThreat();
-            if (threat && autoSlowTotal < AUTOSLOW_MAX) {
+            const dirChanged = pacman.dir.x !== autoSlowDirX || pacman.dir.y !== autoSlowDirY;
+            if (dirChanged) {
+                if (!threat) {
+                    autoSlowTimer = 0;
+                    autoSlowTotal = 0;
+                    autoSlowThreat = null;
+                    autoSlowDirX = 0; autoSlowDirY = 0;
+                    targetTimeScale = 1.0;
+                    autoSlowCooldown = 18;
+                    autoSlowFastExit = true;
+                    return;
+                }
+                autoSlowDirX = pacman.dir.x;
+                autoSlowDirY = pacman.dir.y;
                 autoSlowThreat = threat;
-                autoSlowTimer = Math.max(autoSlowTimer, 24);
-            } else if (autoSlowTotal >= AUTOSLOW_MAX) {
-                autoSlowTimer = Math.min(autoSlowTimer, 10);
-            } else if (!autoSlowThreat || Math.hypot(autoSlowThreat.x - pacman.x, autoSlowThreat.y - pacman.y) > TILE * AUTOSLOW_RANGE_TILES) {
-                autoSlowTimer = Math.min(autoSlowTimer, 10);
-                autoSlowThreat = null;
             }
-            if (autoSlowTimer <= 0) { autoSlowTotal = 0; autoSlowThreat = null; targetTimeScale = 1.0; autoSlowCooldown = 70; }
+            if (!threat) {
+                autoSlowTimer = 0;
+                autoSlowTotal = 0;
+                autoSlowThreat = null;
+                autoSlowDirX = 0; autoSlowDirY = 0;
+                targetTimeScale = 1.0;
+                autoSlowCooldown = 20;
+                autoSlowFastExit = true;
+                return;
+            }
+            if (autoSlowTotal >= AUTOSLOW_MAX) {
+                autoSlowTimer = 0;
+                autoSlowTotal = 0;
+                autoSlowThreat = null;
+                autoSlowDirX = 0; autoSlowDirY = 0;
+                targetTimeScale = 1.0;
+                autoSlowCooldown = 45;
+                return;
+            }
+            autoSlowThreat = threat;
+            autoSlowTimer = Math.max(autoSlowTimer, 20);
             return;
         }
         const pacCol = Math.floor(pacman.x / TILE), pacRow = Math.floor(pacman.y / TILE);
@@ -4218,7 +4269,11 @@
             autoSlowThreat = threat;
             autoSlowTimer = AUTOSLOW_HOLD;
             autoSlowTotal = 0;
+            autoSlowFastExit = false;
+            autoSlowDirX = pacman.dir.x;
+            autoSlowDirY = pacman.dir.y;
             targetTimeScale = AUTOSLOW_SCALE;
+            timeScale = Math.min(timeScale, AUTOSLOW_SCALE * 1.35);
             audio.autoSlow();
         }
     }
@@ -4270,8 +4325,9 @@
             }
             wrapTunnel(g);
 
-            if (Math.hypot(pacman.x - g.x, pacman.y - g.y) < TILE * 0.72) {
-                if (frightTimer > 0 && !g.eaten) {
+            const gDist = Math.hypot(pacman.x - g.x, pacman.y - g.y);
+            if (frightTimer > 0 && !g.eaten) {
+                if (gDist < GHOST_EAT_DIST) {
                     if (isClassic()) g.eaten = true;
                     else {
                         g.eaten = false; g.inHouse = true;
@@ -4279,10 +4335,10 @@
                         g.releaseTimer = 95;
                     }
                     handleGhostEaten(pacman.x, pacman.y, g.color, false);
-                } else if (!g.eaten) {
-                    handlePacmanCaught();
-                    return;
                 }
+            } else if (!g.eaten && gDist < getLethalGhostDist()) {
+                handlePacmanCaught();
+                return;
             }
         }
     }
@@ -4864,7 +4920,7 @@
     }
 
     function getPacStyle() {
-        const s = (window.__PACBROWSE_PLAYER && window.__PACBROWSE_PLAYER.pac_style) || {};
+        const s = (window.__GRID_PLAYER && window.__GRID_PLAYER.pac_style) || {};
         return {
             color: /^#[0-9a-fA-F]{3,8}$/.test(s.color || '') ? s.color : '#ffd700',
             hat: s.hat || 'none',
@@ -5532,7 +5588,7 @@
     let lastTime = 0, accumulator = 0, pacRafId = null, androidPaused = false;
 
     function syncBackgroundAudio() {
-        if (state !== 'playing' || audio.muted || document.hidden || androidPaused || (hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode)) {
+        if (state !== 'playing' || audio.muted || document.hidden || androidPaused || (hasLanding && !isArcadeOnly() && window.__gridWorkMode)) {
             audio.updateLoop(null);
             return;
         }
@@ -5589,10 +5645,16 @@
             }
 
             updateAutoSlow();
-            const tsK = targetTimeScale < timeScale ? 0.5 : 0.1;
+            const fastExit = autoSlowTimer <= 0 && autoSlowFastExit;
+            const tsK = targetTimeScale < timeScale ? 0.5 : (fastExit ? 0.28 : 0.06);
             timeScale += (targetTimeScale - timeScale) * tsK;
             const targetZoom = autoSlowTimer > 0 ? 1.12 : 1.0;
-            camZoom += (targetZoom - camZoom) * (autoSlowTimer > 0 ? 0.14 : 0.10);
+            camZoom += (targetZoom - camZoom) * (autoSlowTimer > 0 ? 0.14 : (fastExit ? 0.24 : 0.10));
+            if (fastExit && timeScale > 0.985 && camZoom < 1.003) {
+                timeScale = 1.0;
+                camZoom = 1.0;
+                autoSlowFastExit = false;
+            }
             if (Math.abs(camZoom - 1.0) < 0.0005 && autoSlowTimer <= 0) camZoom = 1.0;
             if (autoSlowTimer > 0) {
                 const tx = autoSlowThreat ? (pacman.x * 0.72 + autoSlowThreat.x * 0.28) : pacman.x;
@@ -5600,19 +5662,21 @@
                 camFocusX += (tx - camFocusX) * 0.15;
                 camFocusY += (ty - camFocusY) * 0.15;
             } else {
-                camFocusX += (LOGICAL_W * 0.5 - camFocusX) * 0.10;
-                camFocusY += (LOGICAL_H * 0.5 - camFocusY) * 0.10;
+                const focusK = fastExit ? 0.22 : 0.10;
+                camFocusX += (LOGICAL_W * 0.5 - camFocusX) * focusK;
+                camFocusY += (LOGICAL_H * 0.5 - camFocusY) * focusK;
             }
             const dt = timeScale;
+            const ghostDt = autoSlowTimer > 0 ? dt * 0.78 : dt;
             updatePacman(dt);
-            if (state === 'playing' || state === 'attract') updateGhosts(dt);
-            if (state === 'playing' || state === 'attract') updateSleepingAndTrain(dt);
+            if (state === 'playing' || state === 'attract') updateGhosts(ghostDt);
+            if (state === 'playing' || state === 'attract') updateSleepingAndTrain(ghostDt);
         }
         stepEffects();
     }
 
     function loop(now) {
-        if ((hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) || androidPaused || document.hidden || !isMyGame()) {
+        if ((hasLanding && !isArcadeOnly() && window.__gridWorkMode) || androidPaused || document.hidden || !isMyGame()) {
             audio.stopLoop(); pacRafId = null; return;
         }
         if (!lastTime) lastTime = now;
@@ -5651,18 +5715,23 @@
     };
 
     function setDir(d) {
-        if (hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) return;
+        if (hasLanding && !isArcadeOnly() && window.__gridWorkMode) return;
         if (state === 'idle' || state === 'attract') startNewGame();
         if (state === 'playing' || state === 'ready') {
-            if (autoSlowTimer > 0 && (d.x !== pacman.dir.x || d.y !== pacman.dir.y)) {
-                autoSlowTimer = 0; autoSlowTotal = 0; autoSlowCooldown = 70; targetTimeScale = 1.0;
+            if (autoSlowTimer > 0 && d.x === -pacman.dir.x && d.y === -pacman.dir.y && !findNearestCorridorThreat(d)) {
+                autoSlowTimer = 0;
+                autoSlowTotal = 0;
+                autoSlowThreat = null;
+                targetTimeScale = 1.0;
+                autoSlowCooldown = 25;
+                autoSlowFastExit = true;
             }
             pacman.nextDir = d;
         }
     }
 
     window.addEventListener('keydown', (e) => {
-        if (!isMyGame() || (hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode)) return;
+        if (!isMyGame() || (hasLanding && !isArcadeOnly() && window.__gridWorkMode)) return;
         const activeTag = document.activeElement && document.activeElement.tagName;
         if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
             const isEmptyPauseSearch = state === 'paused'
@@ -5916,7 +5985,7 @@
     if (btnExit) btnExit.addEventListener('click', e => { if (!isMyGame()) return; e.stopPropagation(); exitToLanding(); });
     if (btnOverlayCustomize) btnOverlayCustomize.addEventListener('click', e => { e.stopPropagation(); if (window.__openPacModal) window.__openPacModal(); });
     if (btnDpadToggle) {
-        const DPAD_KEY = 'pacbrowse_android_dpad';
+        const DPAD_KEY = 'grid_android_dpad';
         const syncDpadPref = (visible) => {
             document.body.classList.toggle('dpad-hidden', !visible);
             btnDpadToggle.classList.toggle('active', visible);
@@ -5992,13 +6061,13 @@
     resizeCanvas();
     document.addEventListener('visibilitychange', () => {
         if (document.hidden) audio.stopLoop();
-        else if (isMyGame() && !(hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) && !androidPaused && pacRafId === null) { lastTime = 0; pacRafId = requestAnimationFrame(loop); }
+        else if (isMyGame() && !(hasLanding && !isArcadeOnly() && window.__gridWorkMode) && !androidPaused && pacRafId === null) { lastTime = 0; pacRafId = requestAnimationFrame(loop); }
     });
-    if (isMyGame() && !(hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) && !androidPaused && !document.hidden) pacRafId = requestAnimationFrame(loop);
+    if (isMyGame() && !(hasLanding && !isArcadeOnly() && window.__gridWorkMode) && !androidPaused && !document.hidden) pacRafId = requestAnimationFrame(loop);
 
-    window.__pacbrowseGetAudioMixer = () => ({ muted: audio.muted, mixer: audio.mixer, turboStrength });
+    window.__gridGetAudioMixer = () => ({ muted: audio.muted, mixer: audio.mixer, turboStrength });
 
-    window.__pacbrowsePacApi = {
+    window.__gridPacApi = {
         startNewGame,
         startDailyChallenge,
         getDailyChallenge,
@@ -6110,7 +6179,7 @@
         activate() {
             resizeCanvas(); updateHUD();
             if (isArcadeOnly()) showOverlay('PAC-MAN DX+', 'Swipe anywhere or tap Play to start!', '▶ Play', false);
-            if (pacRafId === null && !(hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) && !androidPaused && !document.hidden) {
+            if (pacRafId === null && !(hasLanding && !isArcadeOnly() && window.__gridWorkMode) && !androidPaused && !document.hidden) {
                 lastTime = 0; pacRafId = requestAnimationFrame(loop);
             }
         },

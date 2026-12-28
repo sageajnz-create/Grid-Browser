@@ -2,10 +2,10 @@
 set -euo pipefail
 
 REPO="sageajnz-create/PacBrowse"
-SETUP_URL="https://github.com/${REPO}/releases/latest/download/PacBrowseSetup-linux-x86_64"
-TAR_URL="https://github.com/${REPO}/releases/latest/download/PacBrowse-linux-x86_64.tar.gz"
+SETUP_URL="https://github.com/${REPO}/releases/latest/download/GridSetup-linux-x86_64"
+TAR_URL="https://github.com/${REPO}/releases/latest/download/Grid-linux-x86_64.tar.gz"
 
-echo "=== GridCade One-Step Installer (Linux / Bazzite) ==="
+echo "=== Grid One-Step Installer (Linux / Bazzite) ==="
 
 ensure_runtime_deps() {
     local bin_path="$1"
@@ -43,66 +43,66 @@ ensure_runtime_deps() {
     fi
 }
 
-INSTALL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/PacBrowse"
+INSTALL_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/Grid"
 APP_DIR="${XDG_DATA_HOME:-$HOME/.local/share}/applications"
 
 write_desktop_entry() {
     mkdir -p "$APP_DIR"
-    cat > "$APP_DIR/pacbrowse.desktop" <<EOF
+    cat > "$APP_DIR/grid.desktop" <<EOF
 [Desktop Entry]
 Type=Application
-Name=GridCade
+Name=Grid
 GenericName=Web Browser
 Comment=Blazing-fast web browser with Ghost-Shield AdBlock & Built-in Arcade
-Exec=$INSTALL_DIR/pacbrowse %u
+Exec=$INSTALL_DIR/grid %u
 Icon=$INSTALL_DIR/icon.png
 Categories=Network;WebBrowser;
 MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;
 StartupNotify=true
-StartupWMClass=pacbrowse
+StartupWMClass=grid
 Terminal=false
 EOF
     update-desktop-database "$APP_DIR" >/dev/null 2>&1 || true
 }
 
-if [ -f "$INSTALL_DIR/profiles/browser_data.json" ] && [ -f "$INSTALL_DIR/pacbrowse" ]; then
-    TMP_TAR="/tmp/PacBrowse-linux-x86_64.tar.gz"
-    echo "Existing GridCade install detected at $INSTALL_DIR — updating in-place (preserving profiles/)..."
+if [ -f "$INSTALL_DIR/profiles/browser_data.json" ] && [ -f "$INSTALL_DIR/grid" ]; then
+    TMP_TAR="/tmp/Grid-linux-x86_64.tar.gz"
+    echo "Existing Grid install detected at $INSTALL_DIR — updating in-place (preserving profiles/)..."
     curl -fL --progress-bar "$TAR_URL" -o "$TMP_TAR"
-    tar -xzf "$TMP_TAR" -C "$INSTALL_DIR" ./pacbrowse ./icon.png 2>/dev/null || tar -xzf "$TMP_TAR" -C "$INSTALL_DIR" pacbrowse icon.png
-    chmod +x "$INSTALL_DIR/pacbrowse"
+    tar -xzf "$TMP_TAR" -C "$INSTALL_DIR" ./grid ./icon.png 2>/dev/null || tar -xzf "$TMP_TAR" -C "$INSTALL_DIR" grid icon.png
+    chmod +x "$INSTALL_DIR/grid"
     rm -f "$TMP_TAR"
-    ensure_runtime_deps "$INSTALL_DIR/pacbrowse"
-    if [ -f "$APP_DIR/pacbrowse.desktop" ]; then
+    ensure_runtime_deps "$INSTALL_DIR/grid"
+    if [ -f "$APP_DIR/grid.desktop" ]; then
         write_desktop_entry
     fi
-    echo "Updated GridCade! Your claimed profile and bookmarks were preserved."
+    echo "Updated Grid! Your claimed profile and bookmarks were preserved."
 elif [ -n "${DISPLAY:-}" ] || [ -n "${WAYLAND_DISPLAY:-}" ]; then
-    TMP_SETUP="/tmp/PacBrowseSetup-linux-x86_64"
-    echo "Downloading GridCade Setup..."
+    TMP_SETUP="/tmp/GridSetup-linux-x86_64"
+    echo "Downloading Grid Setup..."
     curl -fL --progress-bar "$SETUP_URL" -o "$TMP_SETUP"
     chmod +x "$TMP_SETUP"
     ensure_runtime_deps "$TMP_SETUP"
-    echo "Launching GridCade Setup..."
+    echo "Launching Grid Setup..."
     exec "$TMP_SETUP"
 else
-    TMP_TAR="/tmp/PacBrowse-linux-x86_64.tar.gz"
+    TMP_TAR="/tmp/Grid-linux-x86_64.tar.gz"
 
     echo "No display detected; installing headlessly to $INSTALL_DIR..."
     mkdir -p "$INSTALL_DIR/profiles/saves" "$APP_DIR"
     curl -fL --progress-bar "$TAR_URL" -o "$TMP_TAR"
     tar -xzf "$TMP_TAR" -C "$INSTALL_DIR"
-    chmod +x "$INSTALL_DIR/pacbrowse"
+    chmod +x "$INSTALL_DIR/grid"
     rm -f "$TMP_TAR"
-    ensure_runtime_deps "$INSTALL_DIR/pacbrowse"
+    ensure_runtime_deps "$INSTALL_DIR/grid"
     write_desktop_entry
     if [ -t 0 ]; then
-        read -r -p "Set GridCade as your default browser? [Y/n] " ans
+        read -r -p "Set Grid as your default browser? [Y/n] " ans
         if [[ -z "$ans" || "$ans" =~ ^[Yy]$ ]]; then
-            xdg-settings set default-web-browser pacbrowse.desktop >/dev/null 2>&1 || true
-            xdg-mime default pacbrowse.desktop x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml >/dev/null 2>&1 || true
-            echo "Requested GridCade as default browser."
+            xdg-settings set default-web-browser grid.desktop >/dev/null 2>&1 || true
+            xdg-mime default grid.desktop x-scheme-handler/http x-scheme-handler/https text/html application/xhtml+xml >/dev/null 2>&1 || true
+            echo "Requested Grid as default browser."
         fi
     fi
-    echo "Installed GridCade to $INSTALL_DIR"
+    echo "Installed Grid to $INSTALL_DIR"
 fi

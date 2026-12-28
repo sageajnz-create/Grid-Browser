@@ -1,4 +1,4 @@
-package com.pacbrowse.app
+package com.grid.app
 
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
@@ -10,16 +10,16 @@ class PageRendererTest {
 
     @Test
     fun convertsInternalUrlsBackAndForth() {
-        assertEquals("https://pacbrowse.app/newtab", PageRenderer.toWebViewUrl("pacbrowse://newtab"))
-        assertEquals("https://pacbrowse.app/arcade", PageRenderer.toWebViewUrl("pacbrowse://arcade"))
+        assertEquals("https://grid.app/newtab", PageRenderer.toWebViewUrl("grid://newtab"))
+        assertEquals("https://grid.app/arcade", PageRenderer.toWebViewUrl("grid://arcade"))
         assertEquals(
-            "https://pacbrowse.app/newtab?customize=pac",
-            PageRenderer.toWebViewUrl("pacbrowse://newtab?customize=pac")
+            "https://grid.app/newtab?customize=pac",
+            PageRenderer.toWebViewUrl("grid://newtab?customize=pac")
         )
-        assertEquals("pacbrowse://settings", PageRenderer.toDisplayUrl("https://pacbrowse.app/settings"))
-        assertEquals("pacbrowse://arcade", PageRenderer.toDisplayUrl("https://pacbrowse.app/arcade"))
-        assertTrue(PageRenderer.isInternalUrl("https://pacbrowse.app/newtab"))
-        assertTrue(PageRenderer.isInternalUrl("https://pacbrowse.app/arcade"))
+        assertEquals("grid://settings", PageRenderer.toDisplayUrl("https://grid.app/settings"))
+        assertEquals("grid://arcade", PageRenderer.toDisplayUrl("https://grid.app/arcade"))
+        assertTrue(PageRenderer.isInternalUrl("https://grid.app/newtab"))
+        assertTrue(PageRenderer.isInternalUrl("https://grid.app/arcade"))
         assertFalse(PageRenderer.isInternalUrl("https://example.com"))
     }
 
@@ -39,7 +39,7 @@ class PageRendererTest {
         val loader: (String) -> String = { name -> File(assetsRoot, name).readText() }
 
         val newtab = PageRenderer.renderFromLoader("newtab", data, "", readAsset = loader)
-        assertTrue(newtab.contains("PacBrowseBridge.postMessage"))
+        assertTrue(newtab.contains("GridBridge.postMessage"))
         assertFalse(newtab.contains("/*ICON_DATA_URI*/"))
         assertFalse(newtab.contains("/*ARCADE_BG_DATA_URI*/"))
         assertFalse(newtab.contains("/*PACMAN_JS*/"))
@@ -50,7 +50,7 @@ class PageRendererTest {
         assertTrue(newtab.contains("\"arcade_only\":false"))
 
         val arcade = PageRenderer.renderFromLoader("arcade", data, "", readAsset = loader)
-        assertTrue(arcade.contains("PacBrowseBridge.postMessage"))
+        assertTrue(arcade.contains("GridBridge.postMessage"))
         assertFalse(arcade.contains("/*ICON_DATA_URI*/"))
         assertFalse(arcade.contains("/*ARCADE_BG_DATA_URI*/"))
         assertFalse(arcade.contains("/*PACMAN_JS*/"))
@@ -71,7 +71,7 @@ class PageRendererTest {
         assertFalse(offline.contains("/*ARCADE_BG_DATA_URI*/"))
 
         val settings = PageRenderer.renderFromLoader("settings", data, "", readAsset = loader)
-        assertTrue(settings.contains("PacBrowseBridge.postMessage"))
+        assertTrue(settings.contains("GridBridge.postMessage"))
         assertFalse(settings.contains("/*BROWSER_DATA_JSON*/{}"))
     }
 }

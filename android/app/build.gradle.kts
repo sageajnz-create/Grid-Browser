@@ -6,7 +6,7 @@ plugins {
 }
 
 android {
-    namespace = "com.pacbrowse.app"
+    namespace = "com.grid.app"
     compileSdk = 35
 
     val cargoToml = rootProject.file("../Cargo.toml")
@@ -26,7 +26,7 @@ android {
     }.coerceAtLeast(17)
 
     defaultConfig {
-        applicationId = "com.pacbrowse.app"
+        applicationId = "com.grid.app"
         minSdk = 26
         targetSdk = 35
         versionCode = appVersionCode

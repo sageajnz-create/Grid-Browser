@@ -1,4 +1,4 @@
-package com.pacbrowse.app
+package com.grid.app
 
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -75,8 +75,8 @@ class AdBlockerTest {
         assertFalse(
             AdBlocker.shouldBlock(
                 enabled = true,
-                urlStr = "https://pacbrowse.app/sfx/waka.wav",
-                pageHost = "pacbrowse.app",
+                urlStr = "https://grid.app/sfx/waka.wav",
+                pageHost = "grid.app",
                 whitelist = emptySet(),
                 customRules = emptyList()
             )
@@ -120,6 +120,7 @@ class AdBlockerTest {
         val s = AdBlocker.cosmeticScript(setOf("youtube.com"))
         // No named globals / telemetered tampering a page-side check could spot.
         // No synthetic clicks (isTrusted === false is itself flagged).
+        assertFalse(s.contains("__grid"))
         assertFalse(s.contains("__pacbrowse"))
         assertFalse(s.contains("playbackRate"))
         assertFalse(s.contains(".click()"))

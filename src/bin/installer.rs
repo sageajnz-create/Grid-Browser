@@ -28,15 +28,15 @@ use wry::WebViewBuilder;
 const INSTALLER_HTML: &str = include_str!("../../assets/installer.html");
 const ICON_PNG: &[u8] = include_bytes!("../../assets/icon.png");
 #[cfg(target_os = "windows")]
-const PACBROWSE_EXE: &[u8] = include_bytes!("../../target/release/pacbrowse.exe");
+const GRID_EXE: &[u8] = include_bytes!("../../target/release/grid.exe");
 #[cfg(not(target_os = "windows"))]
-const PACBROWSE_EXE: &[u8] = include_bytes!("../../target/release/pacbrowse");
+const GRID_EXE: &[u8] = include_bytes!("../../target/release/grid");
 const LEADERBOARD_ENDPOINT: &str = "https://pacbrowse-leaderboard.pacbrowselb.workers.dev";
 
 #[cfg(target_os = "windows")]
-const BIN_NAME: &str = "pacbrowse.exe";
+const BIN_NAME: &str = "grid.exe";
 #[cfg(not(target_os = "windows"))]
-const BIN_NAME: &str = "pacbrowse";
+const BIN_NAME: &str = "grid";
 
 #[derive(Debug, Clone)]
 enum SetupEvent {
@@ -81,7 +81,7 @@ fn load_icon() -> Option<tao::window::Icon> {
 
 fn generate_player_id() -> String {
     let nanos = Utc::now().timestamp_nanos_opt().unwrap_or(0);
-    format!("pb-{:x}", nanos)
+    format!("gr-{:x}", nanos)
 }
 
 fn create_shortcut(target_exe: &Path, link_path: &Path) {
@@ -111,7 +111,7 @@ fn main() {
     let proxy = event_loop.create_proxy();
 
     let mut wb = WindowBuilder::new()
-        .with_title("GridCade Setup")
+        .with_title("Grid Setup")
         .with_inner_size(LogicalSize::new(560.0, 480.0))
         .with_resizable(false)
         .with_decorations(false);
@@ -139,7 +139,7 @@ fn main() {
 
     let default_dir = dirs::data_local_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("PacBrowse");
+        .join("Grid");
     let player_id = generate_player_id();
     let detected = detect_installed_browsers();
 
@@ -171,7 +171,7 @@ fn main() {
                         }
                         SetupIpc::BrowseDir => {
                             if let Some(dir) = rfd::FileDialog::new()
-                                .set_title("Choose GridCade Install Folder")
+                                .set_title("Choose Grid Install Folder")
                                 .set_directory(&default_dir)
                                 .pick_folder()
                             {
@@ -198,7 +198,7 @@ fn main() {
 
                             let res: Result<usize, String> = (|| {
                                 fs::create_dir_all(&saves_dir).map_err(|e| e.to_string())?;
-                                fs::write(&exe_path, PACBROWSE_EXE).map_err(|e| e.to_string())?;
+                                fs::write(&exe_path, GRID_EXE).map_err(|e| e.to_string())?;
                                 #[cfg(unix)]
                                 {
                                     use std::os::unix::fs::PermissionsExt;
@@ -243,7 +243,7 @@ fn main() {
                                         "adblock_enabled": true,
                                         "show_bookmarks_bar": true,
                                         "search_engine": "google",
-                                        "homepage": "pacbrowse://newtab",
+                                        "homepage": "grid://newtab",
                                         "theme_accent": "arcade",
                                         "crt_enabled": true,
                                         "work_mode": false,
@@ -278,20 +278,20 @@ fn main() {
                                     });
                                     let save_json = serde_json::to_string_pretty(&save_obj)
                                         .map_err(|e| e.to_string())?;
-                                    fs::write(saves_dir.join(format!("{fname}.pacbrowse")), save_json)
+                                    fs::write(saves_dir.join(format!("{fname}.grid")), save_json)
                                         .map_err(|e| e.to_string())?;
                                 }
 
                                 if create_desktop && let Some(desk) = dirs::desktop_dir() {
                                     #[cfg(target_os = "windows")]
-                                    create_shortcut(&exe_path, &desk.join("GridCade.lnk"));
+                                    create_shortcut(&exe_path, &desk.join("Grid.lnk"));
                                     #[cfg(not(target_os = "windows"))]
                                     {
                                         let desktop_entry = default_browser::format_linux_desktop_entry(
                                             &exe_path,
                                             &target_dir.join("icon.png"),
                                         );
-                                        let p = desk.join("GridCade.desktop");
+                                        let p = desk.join("Grid.desktop");
                                         let _ = fs::write(&p, &desktop_entry);
                                         #[cfg(unix)]
                                         {
@@ -303,7 +303,7 @@ fn main() {
                                 if create_start_menu && let Some(roaming) = dirs::data_dir() {
                                     #[cfg(target_os = "windows")]
                                     {
-                                        let start_lnk = roaming.join(r"Microsoft\Windows\Start Menu\Programs\GridCade.lnk");
+                                        let start_lnk = roaming.join(r"Microsoft\Windows\Start Menu\Programs\Grid.lnk");
                                         create_shortcut(&exe_path, &start_lnk);
                                     }
                                     #[cfg(not(target_os = "windows"))]

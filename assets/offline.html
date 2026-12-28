@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>No Internet — GridCade</title>
+<title>No Internet — Grid</title>
 <style>
     :root {
         --font-display: 'Bahnschrift', 'Franklin Gothic Medium', 'Trebuchet MS', sans-serif;
@@ -312,7 +312,7 @@
     </div>
 
 <script>
-    window.__PACBROWSE_HIGH_SCORE = /*HIGH_SCORE*/0;
+    window.__GRID_HIGH_SCORE = /*HIGH_SCORE*/0;
     const retryUrl = /*RETRY_URL_JSON*/"https://www.google.com";
     document.getElementById('retry-btn').addEventListener('click', () => {
         window.ipc.postMessage(JSON.stringify({ type: 'navigate', url: retryUrl }));

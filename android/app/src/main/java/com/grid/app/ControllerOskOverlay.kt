@@ -1,4 +1,4 @@
-package com.pacbrowse.app
+package com.grid.app
 
 import android.content.Context
 import android.graphics.Typeface

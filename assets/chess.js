@@ -2,7 +2,7 @@
     'use strict';
 
     /* ==================================================================
-       PacBrowse Chess - pure engine (board, rules, AI)
+       Grid Chess - pure engine (board, rules, AI)
        Board: 64 squares, index 0 = a1 ... 63 = h8.
        Piece codes: 1-6 = white P,N,B,R,Q,K; 7-12 = black p,n,b,r,q,k.
        ================================================================== */
@@ -1416,7 +1416,7 @@
         bestMove,
         analyze,
     };
-    if (typeof window !== 'undefined') window.__pacbrowseChessEngine = ENGINE;
+    if (typeof window !== 'undefined') window.__gridChessEngine = ENGINE;
 
     if (typeof document === 'undefined') return;
     const canvas = document.getElementById('chess-canvas');
@@ -1445,14 +1445,14 @@
 
     const hasLanding = document.body.classList.contains('has-landing');
     const isArcadeOnly = () => document.body.classList.contains('arcade-only');
-    const isMyGame = () => (window.__PACBROWSE_ACTIVE_GAME || 'pacman') === 'chess';
+    const isMyGame = () => (window.__GRID_ACTIVE_GAME || 'pacman') === 'chess';
 
     const DIFF_NAMES = ['Easy', 'Normal', 'Hard'];
     let difficulty = (() => {
-        const n = Number(localStorage.getItem('pacbrowse_chess_level') || 2);
+        const n = Number(localStorage.getItem('grid_chess_level') || localStorage.getItem('pacbrowse_chess_level') || 2);
         return n >= 1 && n <= 3 ? Math.round(n) : 2;
     })();
-    let highScore = Number(window.__PACBROWSE_CHESS_HIGH || localStorage.getItem('pacbrowse_chess_high') || 0);
+    let highScore = Number(window.__GRID_CHESS_HIGH || window.__PACBROWSE_CHESS_HIGH || localStorage.getItem('grid_chess_high') || localStorage.getItem('pacbrowse_chess_high') || 0);
 
     // Optional painted art, injected by the host as data URIs (desktop) or
     // asset URLs (Android). Every drawing falls back to the procedural look.
@@ -1466,12 +1466,12 @@
         img.src = src;
     }
 
-    // ----- Procedural Web Audio (respects the PacBrowse Sound Mixer) -----
+    // ----- Procedural Web Audio (respects the Grid Sound Mixer) -----
     const sfx = {
         ctx: null,
         outNode: null,
         getGain(channel = 'sfx') {
-            const m = window.__pacbrowseGetAudioMixer ? window.__pacbrowseGetAudioMixer() : null;
+            const m = window.__gridGetAudioMixer ? window.__gridGetAudioMixer() : null;
             if (!m) return 0.26;
             if (m.muted) return 0;
             const chMuted = m.mixer && m.mixer.chMuted && m.mixer.chMuted[channel];
@@ -1716,7 +1716,7 @@
     }
 
     function ensureLoop() {
-        if (rafId === null && !(hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) && !document.hidden) {
+        if (rafId === null && !(hasLanding && !isArcadeOnly() && window.__gridWorkMode) && !document.hidden) {
             lastFrame = 0;
             rafId = requestAnimationFrame(loop);
         }
@@ -2673,7 +2673,7 @@
         ctx.shadowBlur = 0;
         ctx.font = `600 ${Math.max(7, p.w * 0.042)}px 'Segoe UI', system-ui, sans-serif`;
         ctx.fillStyle = 'rgba(160, 190, 230, 0.7)';
-        drawSpacedText('GRIDCADE ARCADE', cx, y + 18, Math.max(1, p.w * 0.012));
+        drawSpacedText('GRID ARCADE', cx, y + 18, Math.max(1, p.w * 0.012));
         ctx.restore();
         y += 36;
 
@@ -3157,7 +3157,7 @@
     }
 
     function startNewGame() {
-        if (hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) return;
+        if (hasLanding && !isArcadeOnly() && window.__gridWorkMode) return;
         sfx.ensureCtx();
         document.body.classList.add('game-active');
         hideOverlay();
@@ -3212,8 +3212,8 @@
         if (window.ipc && typeof window.ipc.postMessage === 'function') {
             window.ipc.postMessage(JSON.stringify({ type: 'chess_score', score, level: difficulty }));
         }
-        const ep = window.__PACBROWSE_LB_ENDPOINT;
-        const pl = window.__PACBROWSE_PLAYER;
+        const ep = window.__GRID_LB_ENDPOINT;
+        const pl = window.__GRID_PLAYER;
         if (ep && pl && pl.username && pl.player_id) {
             fetch(`${ep}/score`, {
                 method: 'POST',
@@ -3256,7 +3256,7 @@
         const isNewBest = finalScore > highScore && (highScore > 0 || resultKind === 'win');
         if (finalScore > highScore) {
             highScore = finalScore;
-            try { localStorage.setItem('pacbrowse_chess_high', String(highScore)); } catch (_) {}
+            try { localStorage.setItem('grid_chess_high', String(highScore)); } catch (_) {}
         }
         if (resultKind === 'win') {
             sfx.win();
@@ -3567,7 +3567,7 @@
 
     function cycleDifficulty() {
         difficulty = (difficulty % 3) + 1;
-        try { localStorage.setItem('pacbrowse_chess_level', String(difficulty)); } catch (_) {}
+        try { localStorage.setItem('grid_chess_level', String(difficulty)); } catch (_) {}
         sfx.select();
         updateHUD();
     }
@@ -3635,7 +3635,7 @@
     // ----- Keyboard -----
     window.addEventListener('keydown', (e) => {
         if (!isMyGame()) return;
-        if (hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) return;
+        if (hasLanding && !isArcadeOnly() && window.__gridWorkMode) return;
         const activeTag = document.activeElement && document.activeElement.tagName;
         if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
             if (stateName === 'paused' && (e.key === 'Escape' || e.key === 'ArrowDown')) {
@@ -3913,13 +3913,13 @@
     };
 
     document.addEventListener('visibilitychange', () => {
-        if (!document.hidden && isMyGame() && !(hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode)) {
+        if (!document.hidden && isMyGame() && !(hasLanding && !isArcadeOnly() && window.__gridWorkMode)) {
             ensureLoop();
         }
     });
 
     // ----- Public API used by the arcade tab switcher -----
-    window.__pacbrowseChessApi = {
+    window.__gridChessApi = {
         startNewGame,
         togglePause,
         exitToLanding,
@@ -3962,10 +3962,10 @@
             setHudLabels(['Score', 'Best', 'AI', 'Turn']);
             resizeCanvas();
             updateHUD();
-            if (!window.__pacbrowseWorkMode && !document.hidden) ensureLoop();
+            if (!window.__gridWorkMode && !document.hidden) ensureLoop();
             setTimeout(resizeCanvas, 20);
         } else {
-            window.__pacbrowseChessApi.activate();
+            window.__gridChessApi.activate();
         }
     }
 })();

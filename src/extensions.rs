@@ -451,7 +451,7 @@ fn stamp_crx_key(bytes: &[u8], unpacked_dir: &Path, expected_id: Option<&str>) {
     let candidates = crate::extension_id::crx_proof_ids(bytes);
     if candidates.len() > 1 {
         eprintln!(
-            "pacbrowse: .crx carries {} signing proofs (candidate IDs {candidates:?}); \
+            "grid: .crx carries {} signing proofs (candidate IDs {candidates:?}); \
              package declares {:?} (header field {:?}), selected key derives {derived}",
             candidates.len(),
             crate::extension_id::crx_embedded_id(bytes),
@@ -462,7 +462,7 @@ fn stamp_crx_key(bytes: &[u8], unpacked_dir: &Path, expected_id: Option<&str>) {
         && derived != expected
     {
         eprintln!(
-            "pacbrowse: WARNING: key in .crx for {expected} derives extension ID \
+            "grid: WARNING: key in .crx for {expected} derives extension ID \
              {derived} instead — the package may be mislabelled; stamping its key anyway \
              so it registers under the ID its signature actually implies"
         );
@@ -470,7 +470,7 @@ fn stamp_crx_key(bytes: &[u8], unpacked_dir: &Path, expected_id: Option<&str>) {
     let key_b64 = crate::extension_id::base64_encode(&der);
     if inject_manifest_key(unpacked_dir, &key_b64) == ManifestKeyStatus::Injected {
         eprintln!(
-            "pacbrowse: stamped store key into {} (extension ID {derived})",
+            "grid: stamped store key into {} (extension ID {derived})",
             unpacked_dir.display()
         );
     }
@@ -550,7 +550,7 @@ fn apply_repair_crx(ext_dir: &Path, bytes: &[u8], expected_id: &str) -> Extensio
     };
     if crate::extension_id::extension_id_for_public_key(&der) != expected_id {
         eprintln!(
-            "pacbrowse: WARNING: re-downloaded .crx for {expected_id} selects a key \
+            "grid: WARNING: re-downloaded .crx for {expected_id} selects a key \
              deriving a different extension ID (package declares {:?} via header \
              field {:?}, proof candidates {:?}) — refusing to stamp a mismatched \
              key during repair of {}",
@@ -565,7 +565,7 @@ fn apply_repair_crx(ext_dir: &Path, bytes: &[u8], expected_id: &str) -> Extensio
     match replace_manifest_key(ext_dir, &key_b64) {
         ManifestKeyStatus::Injected => {
             eprintln!(
-                "pacbrowse: repaired missing store key for extension {expected_id} \
+                "grid: repaired missing store key for extension {expected_id} \
                  ({}) — it will re-register under its real ID",
                 ext_dir.display()
             );
@@ -573,7 +573,7 @@ fn apply_repair_crx(ext_dir: &Path, bytes: &[u8], expected_id: &str) -> Extensio
         }
         ManifestKeyStatus::Replaced => {
             eprintln!(
-                "pacbrowse: replaced wrong store key for extension {expected_id} \
+                "grid: replaced wrong store key for extension {expected_id} \
                  ({}) — it will re-register under its real ID",
                 ext_dir.display()
             );
@@ -782,7 +782,7 @@ pub fn parse_manifest(ext_dir: &Path, fallback_id: &str) -> Result<ExtensionMani
 /// Downloads the raw `.crx` bytes for a Web Store extension ID,
 /// trying the current prodversion first, then the legacy one.
 fn download_crx_bytes(clean_id: &str) -> Result<Vec<u8>, String> {
-    let tmp_crx = std::env::temp_dir().join(format!("pacbrowse-ext-{clean_id}.crx"));
+    let tmp_crx = std::env::temp_dir().join(format!("grid-ext-{clean_id}.crx"));
     let _ = std::fs::remove_file(&tmp_crx);
 
     // The update service returns an empty body (HTTP 204) when it offers
@@ -1019,7 +1019,7 @@ mod tests {
 
     #[test]
     fn parses_side_panel_default_path() {
-        let tmp = std::env::temp_dir().join("pacbrowse-manifest-sidepanel-test");
+        let tmp = std::env::temp_dir().join("grid-manifest-sidepanel-test");
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
         std::fs::write(
@@ -1045,7 +1045,7 @@ mod tests {
 
     #[test]
     fn parses_action_popup_options_and_icon() {
-        let tmp = std::env::temp_dir().join("pacbrowse-manifest-ui-test");
+        let tmp = std::env::temp_dir().join("grid-manifest-ui-test");
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(tmp.join("icons")).unwrap();
         std::fs::write(
@@ -1083,7 +1083,7 @@ mod tests {
 
     #[test]
     fn parses_mv2_browser_action_and_options_page() {
-        let tmp = std::env::temp_dir().join("pacbrowse-manifest-mv2-test");
+        let tmp = std::env::temp_dir().join("grid-manifest-mv2-test");
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
         std::fs::write(
@@ -1107,7 +1107,7 @@ mod tests {
 
     #[test]
     fn injects_key_into_keyless_manifest() {
-        let tmp = std::env::temp_dir().join("pacbrowse-key-inject-test");
+        let tmp = std::env::temp_dir().join("grid-key-inject-test");
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
         std::fs::write(
@@ -1135,7 +1135,7 @@ mod tests {
 
     #[test]
     fn existing_manifest_key_is_never_overwritten() {
-        let tmp = std::env::temp_dir().join("pacbrowse-key-preserve-test");
+        let tmp = std::env::temp_dir().join("grid-key-preserve-test");
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
         let original = br#"{"manifest_version": 3, "name": "Dev Build", "version": "0.1", "key": "b3JpZ2luYWwta2V5"}"#;
@@ -1153,7 +1153,7 @@ mod tests {
 
     #[test]
     fn malformed_manifest_is_left_alone() {
-        let tmp = std::env::temp_dir().join("pacbrowse-key-malformed-test");
+        let tmp = std::env::temp_dir().join("grid-key-malformed-test");
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
         let broken = b"{not json at all";
@@ -1178,7 +1178,7 @@ mod tests {
     #[test]
     fn expected_id_prefers_manifest_key_then_folder_name() {
         // Key-derived: "QUJD" is base64 for bytes 0x41 0x42 0x43.
-        let tmp = std::env::temp_dir().join("pacbrowse-expected-id-test");
+        let tmp = std::env::temp_dir().join("grid-expected-id-test");
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
         std::fs::write(
@@ -1195,7 +1195,7 @@ mod tests {
         // Folder-name fallback: a keyless manifest inside a folder named
         // by a store ID expects that ID.
         let named = std::env::temp_dir()
-            .join("pacbrowse-expected-id-test2")
+            .join("grid-expected-id-test2")
             .join("jnakhhjmpmoohbjgfccbccfoifnmbdjd");
         let _ = std::fs::remove_dir_all(named.parent().unwrap());
         std::fs::create_dir_all(&named).unwrap();
@@ -1267,7 +1267,7 @@ mod tests {
     /// body and returns the extension dir.
     fn repair_test_dir(tag: &str, folder_name: &str, manifest: &[u8]) -> PathBuf {
         let dir = std::env::temp_dir()
-            .join(format!("pacbrowse-{tag}-test-{}", std::process::id()))
+            .join(format!("grid-{tag}-test-{}", std::process::id()))
             .join(folder_name);
         let _ = std::fs::remove_dir_all(dir.parent().unwrap());
         std::fs::create_dir_all(&dir).unwrap();
@@ -1277,7 +1277,7 @@ mod tests {
 
     #[test]
     fn replace_manifest_key_overwrites_but_keeps_identical() {
-        let tmp = std::env::temp_dir().join("pacbrowse-key-replace-test");
+        let tmp = std::env::temp_dir().join("grid-key-replace-test");
         let _ = std::fs::remove_dir_all(&tmp);
         std::fs::create_dir_all(&tmp).unwrap();
         let original = br#"{"manifest_version": 3, "name": "Wrong Key", "version": "1.0", "key": "d3Jvbmcta2V5"}"#;
@@ -1486,7 +1486,7 @@ mod tests {
         crx.extend_from_slice(fake_hdr);
         crx.extend_from_slice(&zip_buf);
 
-        let tmp = std::env::temp_dir().join("pacbrowse-crx3-test");
+        let tmp = std::env::temp_dir().join("grid-crx3-test");
         let _ = std::fs::remove_dir_all(&tmp);
         let dir = extract_crx_or_zip_bytes(&crx, &tmp).unwrap();
         let info = parse_manifest(&dir, "fallback").unwrap();

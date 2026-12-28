@@ -237,7 +237,7 @@ fn apply_vpn(enabled: bool, conf_path: &Path) -> Result<String, String> {
     #[cfg(not(any(target_os = "windows", target_os = "linux")))]
     {
         let _ = (enabled, conf_path);
-        Err("WireGuard tunnels are supported on Windows and Linux in GridCade; \
+        Err("WireGuard tunnels are supported on Windows and Linux in Grid; \
              use your OS VPN settings on this platform."
             .to_string())
     }
@@ -372,7 +372,7 @@ pub fn extensions_supported() -> bool {
 pub fn extensions_dir_path() -> std::path::PathBuf {
     dirs::data_dir()
         .unwrap_or_else(|| std::path::PathBuf::from("."))
-        .join("PacBrowse")
+        .join("Grid")
         .join("extensions")
 }
 

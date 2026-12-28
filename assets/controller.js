@@ -4,7 +4,7 @@
 
     // Sites that ship their own controller support use the Web Gamepad API.
     // Detect that from page code and hand control over to the site, instead of
-    // driving PacBrowse's virtual cursor/synthetic clicks on top of it (which
+    // driving Grid's virtual cursor/synthetic clicks on top of it (which
     // otherwise double-controls the page).
     const origGetGamepads = typeof navigator !== 'undefined'
         && typeof navigator.getGamepads === 'function'
@@ -18,10 +18,10 @@
     const GAMEPAD_EVENTS = { gamepadconnected: 1, gamepaddisconnected: 1 };
     let nativeControllerActive = false;
 
-    function isPacBrowseInternal() {
-        // PacBrowse's own arcade pages (Pac-Man + Space Invaders + Chess) implement
+    function isGridInternal() {
+        // Grid's own arcade pages (Pac-Man + Space Invaders + Chess) implement
         // controller support ON TOP of us; they must not trigger the handoff.
-        if (window.__pacbrowsePacApi || window.__pacbrowseInvadersApi || window.__pacbrowseChessApi) return true;
+        if (window.__gridPacApi || window.__gridInvadersApi || window.__gridChessApi) return true;
         if (document.getElementById('pacman-canvas') || document.getElementById('invaders-canvas') || document.getElementById('chess-canvas')) return true;
         if (document.body && document.body.classList && document.body.classList.contains('arcade-only')) return true;
         return false;
@@ -29,7 +29,7 @@
 
     function noteNativeController() {
         if (nativeControllerActive) return;
-        if (isPacBrowseInternal()) return;
+        if (isGridInternal()) return;
         nativeControllerActive = true;
         try { setActive(false); } catch (_) {}
         if (cursorEl) cursorEl.style.display = 'none';
@@ -124,7 +124,9 @@
     function postHost(msg) {
         try {
             const payload = JSON.stringify(msg);
-            if (window.PacBrowseBridge && typeof window.PacBrowseBridge.postMessage === 'function') {
+            if (window.GridBridge && typeof window.GridBridge.postMessage === 'function') {
+                window.GridBridge.postMessage(payload);
+            } else if (window.PacBrowseBridge && typeof window.PacBrowseBridge.postMessage === 'function') {
                 window.PacBrowseBridge.postMessage(payload);
                 return true;
             }
@@ -382,15 +384,15 @@
     const ARCADE_GAMES = ['pacman', 'invaders', 'chess'];
 
     function getActiveArcadeGame() {
-        const g = window.__PACBROWSE_ACTIVE_GAME;
+        const g = window.__GRID_ACTIVE_GAME;
         return g === 'invaders' || g === 'chess' ? g : 'pacman';
     }
 
     function getActiveArcadeApi() {
         const game = getActiveArcadeGame();
-        return game === 'invaders' ? window.__pacbrowseInvadersApi
-            : game === 'chess' ? window.__pacbrowseChessApi
-            : window.__pacbrowsePacApi;
+        return game === 'invaders' ? window.__gridInvadersApi
+            : game === 'chess' ? window.__gridChessApi
+            : window.__gridPacApi;
     }
 
     function isOnHubLanding() {
@@ -448,12 +450,12 @@
 
     function toggleArcadePause() {
         const game = getActiveArcadeGame();
-        if (game === 'invaders' && window.__pacbrowseInvadersApi && typeof window.__pacbrowseInvadersApi.togglePause === 'function') {
-            window.__pacbrowseInvadersApi.togglePause();
-        } else if (game === 'chess' && window.__pacbrowseChessApi && typeof window.__pacbrowseChessApi.togglePause === 'function') {
-            window.__pacbrowseChessApi.togglePause();
-        } else if (game === 'pacman' && window.__pacbrowsePacApi && typeof window.__pacbrowsePacApi.togglePause === 'function') {
-            window.__pacbrowsePacApi.togglePause();
+        if (game === 'invaders' && window.__gridInvadersApi && typeof window.__gridInvadersApi.togglePause === 'function') {
+            window.__gridInvadersApi.togglePause();
+        } else if (game === 'chess' && window.__gridChessApi && typeof window.__gridChessApi.togglePause === 'function') {
+            window.__gridChessApi.togglePause();
+        } else if (game === 'pacman' && window.__gridPacApi && typeof window.__gridPacApi.togglePause === 'function') {
+            window.__gridPacApi.togglePause();
         } else {
             document.getElementById('pac-btn-pause')?.click();
         }
@@ -795,7 +797,7 @@
                 return;
             }
             if (button === 'a') {
-                const pacApi = window.__pacbrowsePacApi;
+                const pacApi = window.__gridPacApi;
                 const isClassic = pacApi && typeof pacApi.isClassicMode === 'function' && pacApi.isClassicMode();
                 if (!isClassic && pacApi && typeof pacApi.triggerBomb === 'function') {
                     const snap = typeof pacApi.getStateSnapshot === 'function' ? pacApi.getStateSnapshot() : null;

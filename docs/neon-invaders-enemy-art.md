@@ -47,7 +47,7 @@ keys cleanly and none of the flock's palette collides with it.
      "$env:USERPROFILE\Downloads\flow-armored.png" `
      "$env:USERPROFILE\Downloads\flow-bomber.png" `
      "$env:USERPROFILE\Downloads\flow-boss.png"
-   cargo build --release --bin pacbrowse
+   cargo build --release --bin grid
    ```
 
    The script keys magenta out (with de-spill), trims, pads to the standard

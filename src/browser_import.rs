@@ -229,7 +229,7 @@ pub fn import_firefox_logins(profile_dir: &Path) -> Vec<(String, String, String)
         return Vec::new();
     }
 
-    let Some(tmp_db) = copy_sqlite_with_wal(&key4, "pacbrowse-key4") else {
+    let Some(tmp_db) = copy_sqlite_with_wal(&key4, "grid-key4") else {
         return Vec::new();
     };
     let mut global_key: Option<Vec<u8>> = None;
@@ -333,7 +333,7 @@ pub fn import_chromium_logins(profile_dir: &Path) -> Vec<(String, String, String
     if !login_db.is_file() {
         return Vec::new();
     }
-    let Some(tmp_db) = copy_sqlite_with_wal(&login_db, "pacbrowse-chr-logins") else {
+    let Some(tmp_db) = copy_sqlite_with_wal(&login_db, "grid-chr-logins") else {
         return Vec::new();
     };
     let mut rows_raw: Vec<(String, String, Vec<u8>)> = Vec::new();

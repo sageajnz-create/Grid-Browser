@@ -1,9 +1,10 @@
 use std::path::Path;
 
-pub const WIN_PROG_ID: &str = "GridCadeHTML";
-pub const WIN_APP_NAME: &str = "GridCade";
-pub const WIN_APP_DESC: &str = "GridCade Web Browser with Ghost-Shield AdBlock & Built-in Arcade";
-pub const LINUX_DESKTOP_ID: &str = "pacbrowse.desktop";
+pub const WIN_PROG_ID: &str = "GridHTML";
+pub const WIN_SAVE_PROG_ID: &str = "GridSave";
+pub const WIN_APP_NAME: &str = "Grid";
+pub const WIN_APP_DESC: &str = "Grid Web Browser with Ghost-Shield AdBlock & Built-in Arcade";
+pub const LINUX_DESKTOP_ID: &str = "grid.desktop";
 
 pub fn format_windows_open_command(exe_path: &Path) -> String {
     format!("\"{}\" \"%1\"", exe_path.display())
@@ -27,7 +28,7 @@ Icon={}\n\
 Categories=Network;WebBrowser;\n\
 MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;\n\
 StartupNotify=true\n\
-StartupWMClass=pacbrowse\n\
+StartupWMClass=grid\n\
 Terminal=false\n",
         icon_path.display()
     )
@@ -204,11 +205,11 @@ mod imp {
         let open_cmd = format_windows_open_command(exe_path);
         let launch_cmd = format!("\"{exe_str}\"");
 
-        // 1. Software\Classes\GridCadeHTML
+        // 1. Software\Classes\GridHTML
         let prog_root = format!(r"Software\Classes\{WIN_PROG_ID}");
-        set_sz(&prog_root, None, "GridCade HTML Document")?;
+        set_sz(&prog_root, None, "Grid HTML Document")?;
         set_sz(&prog_root, Some("URL Protocol"), "")?;
-        set_sz(&prog_root, Some("FriendlyTypeName"), "GridCade HTML Document")?;
+        set_sz(&prog_root, Some("FriendlyTypeName"), "Grid HTML Document")?;
         set_sz(
             &format!(r"{prog_root}\Application"),
             Some("ApplicationName"),
@@ -227,7 +228,15 @@ mod imp {
         set_sz(&format!(r"{prog_root}\DefaultIcon"), None, &icon)?;
         set_sz(&format!(r"{prog_root}\shell\open\command"), None, &open_cmd)?;
 
-        // 2. Software\Clients\StartMenuInternet\GridCade
+        // 1b. Software\Classes\.grid -> GridSave file association
+        set_sz(r"Software\Classes\.grid", None, WIN_SAVE_PROG_ID)?;
+        let save_root = format!(r"Software\Classes\{WIN_SAVE_PROG_ID}");
+        set_sz(&save_root, None, "Grid Save File")?;
+        set_sz(&save_root, Some("FriendlyTypeName"), "Grid Save File")?;
+        set_sz(&format!(r"{save_root}\DefaultIcon"), None, &icon)?;
+        set_sz(&format!(r"{save_root}\shell\open\command"), None, &open_cmd)?;
+
+        // 2. Software\Clients\StartMenuInternet\Grid
         let client_root = format!(r"Software\Clients\StartMenuInternet\{WIN_APP_NAME}");
         set_sz(&client_root, None, WIN_APP_NAME)?;
         let cap_root = format!(r"{client_root}\Capabilities");
@@ -267,7 +276,7 @@ mod imp {
         )?;
 
         // 4. App Paths
-        let app_paths = r"Software\Microsoft\Windows\CurrentVersion\App Paths\pacbrowse.exe";
+        let app_paths = r"Software\Microsoft\Windows\CurrentVersion\App Paths\grid.exe";
         set_sz(app_paths, None, &exe_str)?;
         if let Some(parent) = exe_path.parent() {
             set_sz(app_paths, Some("Path"), &parent.display().to_string())?;
@@ -304,7 +313,7 @@ mod imp {
             .creation_flags(CREATE_NO_WINDOW)
             .spawn()
             .map_err(|e| format!("Failed to open Windows Default Apps: {e}"))?;
-        Ok("Opened Windows Default Apps — click 'Set default' next to GridCade.".to_string())
+        Ok("Opened Windows Default Apps — click 'Set default' next to Grid.".to_string())
     }
 }
 
@@ -383,9 +392,9 @@ mod imp {
             .map(|s| s.success())
             .unwrap_or(false);
         if s1 || s2 || is_default_browser() {
-            Ok("GridCade is now your default browser!".to_string())
+            Ok("Grid is now your default browser!".to_string())
         } else {
-            Ok("Registered GridCade. Select GridCade in your desktop's Default Applications settings.".to_string())
+            Ok("Registered Grid. Select Grid in your desktop's Default Applications settings.".to_string())
         }
     }
 }
@@ -403,7 +412,7 @@ mod imp {
     }
 
     pub fn request_set_default_browser(_exe_path: &Path) -> Result<String, String> {
-        Ok("Set GridCade as your default browser in your operating system settings.".to_string())
+        Ok("Set Grid as your default browser in your operating system settings.".to_string())
     }
 }
 
@@ -425,40 +434,40 @@ mod tests {
 
     #[test]
     fn test_windows_open_command() {
-        let p = Path::new(r"C:\Users\Test\AppData\Local\PacBrowse\pacbrowse.exe");
+        let p = Path::new(r"C:\Users\Test\AppData\Local\Grid\grid.exe");
         assert_eq!(
             format_windows_open_command(p),
-            r#""C:\Users\Test\AppData\Local\PacBrowse\pacbrowse.exe" "%1""#
+            r#""C:\Users\Test\AppData\Local\Grid\grid.exe" "%1""#
         );
     }
 
     #[test]
     fn test_linux_desktop_entry_plain_and_spaces() {
-        let exe = Path::new("/home/user/.local/share/PacBrowse/pacbrowse");
-        let icon = Path::new("/home/user/.local/share/PacBrowse/icon.png");
+        let exe = Path::new("/home/user/.local/share/Grid/grid");
+        let icon = Path::new("/home/user/.local/share/Grid/icon.png");
         let entry = format_linux_desktop_entry(exe, icon);
-        assert!(entry.contains("Name=GridCade"));
-        assert!(entry.contains("Exec=/home/user/.local/share/PacBrowse/pacbrowse %u"));
+        assert!(entry.contains("Name=Grid"));
+        assert!(entry.contains("Exec=/home/user/.local/share/Grid/grid %u"));
         assert!(entry.contains(
             "MimeType=text/html;text/xml;application/xhtml+xml;x-scheme-handler/http;x-scheme-handler/https;"
         ));
         assert!(entry.contains("Categories=Network;WebBrowser;"));
-        assert!(entry.contains("StartupWMClass=pacbrowse"));
+        assert!(entry.contains("StartupWMClass=grid"));
 
-        let spaced = Path::new("/home/my user/PacBrowse/pacbrowse");
+        let spaced = Path::new("/home/my user/Grid/grid");
         let entry2 = format_linux_desktop_entry(spaced, icon);
-        assert!(entry2.contains("Exec=\"/home/my user/PacBrowse/pacbrowse\" %u"));
+        assert!(entry2.contains("Exec=\"/home/my user/Grid/grid\" %u"));
     }
 
     #[test]
     fn test_parse_default_ids() {
-        assert!(parse_default_browser_prog_id("GridCadeHTML"));
-        assert!(parse_default_browser_prog_id("  gridcadehtml \r\n"));
+        assert!(parse_default_browser_prog_id("GridHTML"));
+        assert!(parse_default_browser_prog_id("  gridhtml \r\n"));
         assert!(!parse_default_browser_prog_id("ChromeHTML"));
         assert!(!parse_default_browser_prog_id(""));
 
-        assert!(parse_linux_default_desktop("pacbrowse.desktop"));
-        assert!(parse_linux_default_desktop("  PacBrowse.desktop\n"));
+        assert!(parse_linux_default_desktop("grid.desktop"));
+        assert!(parse_linux_default_desktop("  Grid.desktop\n"));
         assert!(!parse_linux_default_desktop("firefox.desktop"));
     }
 }

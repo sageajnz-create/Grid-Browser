@@ -88,7 +88,7 @@ pub struct Settings {
     /// `Default` impl (a field-level one would give 0.0).
     pub split_ratio: f64,
     /// True once the user has dismissed or accepted the first-launch
-    /// "Make GridCade your default browser?" prompt.
+    /// "Make Grid your default browser?" prompt.
     #[serde(default)]
     pub default_browser_prompt_dismissed: bool,
 }
@@ -117,7 +117,7 @@ impl Default for Settings {
             adblock_enabled: true,
             show_bookmarks_bar: true,
             search_engine: "google".to_string(),
-            homepage: "pacbrowse://newtab".to_string(),
+            homepage: "grid://newtab".to_string(),
             theme_accent: "arcade".to_string(),
             theme_mode: "dark".to_string(),
             crt_enabled: true,
@@ -215,7 +215,7 @@ impl Default for GameStats {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
-pub struct PacBrowseSave {
+pub struct GridSave {
     pub version: u32,
     pub exported_at: DateTime<Utc>,
     pub pacman: PacManStats,
@@ -281,7 +281,7 @@ impl BrowserData {
         }
         dirs::data_dir()
             .unwrap_or_else(|| PathBuf::from("."))
-            .join("PacBrowse")
+            .join("Grid")
     }
 
     pub fn data_file_path() -> PathBuf {
@@ -301,7 +301,7 @@ impl BrowserData {
             .filter(|c| c.is_ascii_alphanumeric() || *c == '_' || *c == '-' || *c == ' ')
             .collect();
         let name = if clean.trim().is_empty() { "Player" } else { clean.trim() };
-        format!("{name}.pacbrowse")
+        format!("{name}.grid")
     }
 
     pub fn load() -> Self {
@@ -343,7 +343,7 @@ impl BrowserData {
                 // was and migration retries on a later save; the logins
                 // remain usable for this session either way.
                 if let Err(e) = data.save_to(path, backend, legacy_plaintext) {
-                    eprintln!("GridCade: could not save profile / migrate saved logins to encrypted storage: {e}");
+                    eprintln!("Grid: could not save profile / migrate saved logins to encrypted storage: {e}");
                 }
             }
             return data;
@@ -396,7 +396,7 @@ impl BrowserData {
                                 kept.push(entry);
                             }
                             Err(e) => {
-                                eprintln!("GridCade: a saved login could not be decrypted and was kept untouched: {e}");
+                                eprintln!("Grid: a saved login could not be decrypted and was kept untouched: {e}");
                                 unreadable.push(entry);
                             }
                         }
@@ -507,7 +507,7 @@ impl BrowserData {
         let mut best: Option<(std::time::SystemTime, PathBuf)> = None;
         for entry in entries.flatten() {
             let p = entry.path();
-            if p.extension().and_then(|e| e.to_str()) == Some("pacbrowse")
+            if matches!(p.extension().and_then(|e| e.to_str()), Some("grid" | "pacbrowse"))
                 && let Ok(meta) = entry.metadata()
                 && let Ok(mtime) = meta.modified()
                 && best.as_ref().is_none_or(|(bt, _)| mtime > *bt)
@@ -542,7 +542,7 @@ impl BrowserData {
         // unavailable, ...), the existing profile file is left untouched
         // rather than writing plaintext passwords back to disk.
         if let Err(e) = self.save_to(&Self::data_file_path(), &PlatformBackend, false) {
-            eprintln!("GridCade: could not save profile: {e}");
+            eprintln!("Grid: could not save profile: {e}");
         }
         self.auto_backup_claimed_profile();
     }
@@ -587,7 +587,7 @@ impl BrowserData {
     }
 
     pub fn add_history(&mut self, title: String, url: String) {
-        if url.starts_with("pacbrowse://") || url.starts_with("about:") || url.is_empty() {
+        if url.starts_with("grid://") || url.starts_with("pacbrowse://") || url.starts_with("about:") || url.is_empty() {
             return;
         }
         // Avoid duplicate consecutive entries
@@ -617,7 +617,7 @@ impl BrowserData {
     }
 
     pub fn export_save_json(&self) -> String {
-        let save = PacBrowseSave {
+        let save = GridSave {
             version: 2,
             exported_at: Utc::now(),
             pacman: self.pacman.clone(),
@@ -630,7 +630,7 @@ impl BrowserData {
 
     pub fn import_save_json(&mut self, raw: &str) -> Result<(), String> {
         let clean = raw.trim_start_matches('\u{feff}').trim();
-        let save: PacBrowseSave =
+        let save: GridSave =
             serde_json::from_str(clean).map_err(|e| format!("Invalid save file: {e}"))?;
         if save.pacman.player_id.trim().is_empty() {
             return Err("Save file is missing a valid player_id".to_string());
@@ -824,7 +824,7 @@ fn collect_chromium_bookmarks(node: &serde_json::Value, out: &mut Vec<(String, S
 fn read_firefox_bookmarks(path: &Path) -> Vec<(String, String)> {
     let tmp_dir = std::env::temp_dir();
     let stamp = format!(
-        "pacbrowse-ff-{}-{}",
+        "grid-ff-{}-{}",
         std::process::id(),
         Utc::now().timestamp_nanos_opt().unwrap_or(0)
     );
@@ -1073,9 +1073,12 @@ pub fn detect_installed_browsers() -> Vec<DetectedBrowser> {
 pub fn resolve_omnibox_input(raw: &str, search_engine: &str) -> String {
     let trimmed = raw.trim();
     if trimmed.is_empty() {
-        return "pacbrowse://newtab".to_string();
+        return "grid://newtab".to_string();
     }
-    if trimmed.starts_with("pacbrowse://")
+    if let Some(rest) = trimmed.strip_prefix("pacbrowse://") {
+        return format!("grid://{rest}");
+    }
+    if trimmed.starts_with("grid://")
         || trimmed.starts_with("http://")
         || trimmed.starts_with("https://")
         || trimmed.starts_with("file://")
@@ -1147,7 +1150,7 @@ mod tests {
 
     #[test]
     fn test_resolve_omnibox_input() {
-        assert_eq!(resolve_omnibox_input("", "google"), "pacbrowse://newtab");
+        assert_eq!(resolve_omnibox_input("", "google"), "grid://newtab");
         assert_eq!(
             resolve_omnibox_input("example.com", "google"),
             "https://example.com"
@@ -1212,7 +1215,7 @@ mod tests {
         assert_eq!(d.saved_credentials[0].password, "p\"ass");
         assert_eq!(d.saved_credentials[1].origin, "accounts.google.com");
 
-        let db_path = std::env::temp_dir().join("pacbrowse_test_places").join("places.sqlite");
+        let db_path = std::env::temp_dir().join("grid_test_places").join("places.sqlite");
         let _ = fs::create_dir_all(db_path.parent().unwrap());
         {
             let conn = rusqlite::Connection::open(&db_path).unwrap();
@@ -1253,7 +1256,7 @@ mod tests {
 
     fn temp_profile_path(tag: &str) -> PathBuf {
         let dir = std::env::temp_dir().join(format!(
-            "gridcade-cred-test-{}-{}-{}",
+            "grid-cred-test-{}-{}-{}",
             tag,
             std::process::id(),
             Utc::now().timestamp_nanos_opt().unwrap_or(0)
@@ -1350,12 +1353,12 @@ mod tests {
     }
 
     #[test]
-    fn test_pacbrowse_save_excludes_credentials() {
+    fn test_grid_save_excludes_credentials() {
         let mut data = BrowserData::default();
         data.pacman.high_score = 12345;
         data.invaders.high_score = 23456;
         data.chess.high_score = 34567;
-        // Synthetic credentials only — must never leak into .pacbrowse exports.
+        // Synthetic credentials only — must never leak into .grid exports.
         data.upsert_credential(
             "secret-vault.example.test".to_string(),
             "synthetic-login-user".to_string(),
@@ -1364,7 +1367,7 @@ mod tests {
         assert_eq!(data.saved_credentials.len(), 1);
 
         let json = data.export_save_json();
-        let parsed: PacBrowseSave = serde_json::from_str(&json).unwrap();
+        let parsed: GridSave = serde_json::from_str(&json).unwrap();
         assert_eq!(parsed.pacman.high_score, 12345);
         assert_eq!(parsed.invaders.high_score, 23456);
         assert_eq!(parsed.chess.high_score, 34567);
@@ -1381,7 +1384,7 @@ mod tests {
         ] {
             assert!(
                 !json.contains(forbidden),
-                ".pacbrowse save export must not contain `{forbidden}`"
+                ".grid save export must not contain `{forbidden}`"
             );
         }
     }

@@ -60,7 +60,12 @@ fn is_enabled_val(val: Option<&str>) -> bool {
 
 #[inline]
 pub fn enabled() -> bool {
-    *ENABLED.get_or_init(|| is_enabled_val(std::env::var("GRIDCADE_PERF").ok().as_deref()))
+    *ENABLED.get_or_init(|| {
+        let val = std::env::var("GRID_PERF")
+            .or_else(|_| std::env::var("GRIDCADE_PERF"))
+            .ok();
+        is_enabled_val(val.as_deref())
+    })
 }
 
 #[inline]
@@ -109,7 +114,8 @@ fn format_json_line(t_ms: f64, span: &str, dur_us: u64, meta: &str) -> String {
 
 fn write_line(line: &str) {
     let sink = LOG_FILE.get_or_init(|| {
-        let writer = std::env::var_os("GRIDCADE_PERF_LOG")
+        let writer = std::env::var_os("GRID_PERF_LOG")
+            .or_else(|| std::env::var_os("GRIDCADE_PERF_LOG"))
             .filter(|p| !p.is_empty())
             .and_then(|path| OpenOptions::new().create(true).append(true).open(path).ok())
             .map(BufWriter::new);
@@ -391,7 +397,7 @@ mod tests {
         assert!(!is_enabled_val(Some("true")));
         assert!(is_enabled_val(Some("1")));
 
-        if std::env::var_os("GRIDCADE_PERF").is_none() {
+        if std::env::var_os("GRID_PERF").is_none() && std::env::var_os("GRIDCADE_PERF").is_none() {
             assert!(!enabled());
             mark("test.mark", "ignored");
             record("test.record", Duration::from_millis(5), "ignored");

@@ -1,4 +1,4 @@
-package com.pacbrowse.app
+package com.grid.app
 
 import org.json.JSONArray
 import org.json.JSONObject
@@ -341,7 +341,7 @@ class BrowserData(
     }.toString()
 
     fun toSaveJson(): String = JSONObject()
-        .put("format", "pacbrowse-save-v1")
+        .put("format", "grid-save-v1")
         .put("exported_at", nowTimestamp())
         .put("pacman", pacman.toJson())
         .put("invaders", invaders.toJson())
@@ -355,7 +355,8 @@ class BrowserData(
     fun importSaveJson(raw: String): Boolean {
         return try {
             val obj = JSONObject(raw)
-            if (obj.optString("format") != "pacbrowse-save-v1") return false
+            val fmt = obj.optString("format")
+            if (fmt != "grid-save-v1" && fmt != "pacbrowse-save-v1") return false
             obj.optJSONObject("pacman")?.let { p ->
                 val parsed = PacManStats.fromJson(p)
                 pacman.username = parsed.username
@@ -422,7 +423,7 @@ class BrowserData(
     }
 
     fun recordHistory(title: String, url: String) {
-        if (url.startsWith("pacbrowse://") || url.isBlank()) return
+        if (url.startsWith("grid://") || url.startsWith("pacbrowse://") || url.isBlank()) return
         if (history.firstOrNull()?.url == url) return
         history.add(0, HistoryEntry(title.ifBlank { url }, url, nowTimestamp()))
         if (history.size > 500) {
@@ -591,8 +592,9 @@ class BrowserData(
 
         fun resolveOmniboxInput(raw: String, searchEngine: String): String {
             val trimmed = raw.trim()
-            if (trimmed.isEmpty()) return "pacbrowse://newtab"
-            if (trimmed.startsWith("pacbrowse://") ||
+            if (trimmed.isEmpty()) return "grid://newtab"
+            if (trimmed.startsWith("pacbrowse://")) return "grid://" + trimmed.removePrefix("pacbrowse://")
+            if (trimmed.startsWith("grid://") ||
                 trimmed.startsWith("http://") ||
                 trimmed.startsWith("https://")
             ) {

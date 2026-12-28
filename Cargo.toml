@@ -1,16 +1,16 @@
 ﻿[package]
-name = "pacbrowse"
-version = "0.5.1"
+name = "grid"
+version = "0.6.0"
 edition = "2024"
-default-run = "pacbrowse"
+default-run = "grid"
 description = "Blazingly fast cross-platform web browser with built-in Ghost-Shield AdBlock, Pac-Man, Neon Invaders & Chess"
 
 [[bin]]
-name = "pacbrowse"
+name = "grid"
 path = "src/main.rs"
 
 [[bin]]
-name = "pacbrowse-setup"
+name = "grid-setup"
 path = "src/bin/installer.rs"
 
 [dependencies]

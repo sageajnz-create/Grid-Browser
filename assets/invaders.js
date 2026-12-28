@@ -26,7 +26,7 @@
 
     const hasLanding = document.body.classList.contains('has-landing');
     const isArcadeOnly = () => document.body.classList.contains('arcade-only');
-    const isMyGame = () => (window.__PACBROWSE_ACTIVE_GAME || 'pacman') === 'invaders';
+    const isMyGame = () => (window.__GRID_ACTIVE_GAME || 'pacman') === 'invaders';
     let pauseMenuIdx = 0;
 
     function getVisiblePauseButtons() {
@@ -55,7 +55,7 @@
         }
     }
 
-    let highScore = Number(window.__PACBROWSE_INVADERS_HIGH || localStorage.getItem('pacbrowse_invaders_high') || 0);
+    let highScore = Number(window.__GRID_INVADERS_HIGH || window.__PACBROWSE_INVADERS_HIGH || localStorage.getItem('grid_invaders_high') || localStorage.getItem('pacbrowse_invaders_high') || 0);
     let prevRunHigh = highScore;
     let newBestTriggered = false;
     let newBestTimer = null;
@@ -92,12 +92,12 @@
     }
     window.addEventListener('resize', resizeCanvas);
 
-    // Lightweight Procedural Web Audio Synth (respects PacBrowse Sound Mixer)
+    // Lightweight Procedural Web Audio Synth (respects Grid Sound Mixer)
     const sfx = {
         ctx: null,
         outNode: null,
         getGain(channel = 'sfx') {
-            const m = window.__pacbrowseGetAudioMixer ? window.__pacbrowseGetAudioMixer() : null;
+            const m = window.__gridGetAudioMixer ? window.__gridGetAudioMixer() : null;
             if (!m) return 0.24;
             if (m.muted) return 0;
             const chMuted = m.mixer && m.mixer.chMuted && m.mixer.chMuted[channel];
@@ -498,8 +498,8 @@
                 entry.canvas = cv;
             };
             // Root-relative: resolves against the internal page origin on
-            // desktop (pacbrowse://newtab or http://pacbrowse.newtab) and on
-            // Android (https://pacbrowse.app). A pacbrowse:// subresource URL
+            // desktop (grid://newtab or http://grid.newtab) and on
+            // Android (https://grid.app). A grid:// subresource URL
             // does not load reliably in the WebView.
             img.src = `/${zone.art}`;
             zoneArtCache.set(key, entry);
@@ -641,13 +641,13 @@
     spawnPlanet(true);
 
     function getTurboMult() {
-        const m = window.__pacbrowseGetAudioMixer ? window.__pacbrowseGetAudioMixer() : null;
+        const m = window.__gridGetAudioMixer ? window.__gridGetAudioMixer() : null;
         const t = m && typeof m.turboStrength === 'number' ? m.turboStrength : 0;
         return 1 + (t / 100) * 0.55;
     }
 
     function getPlayerColor() {
-        const s = (window.__PACBROWSE_PLAYER && window.__PACBROWSE_PLAYER.pac_style) || {};
+        const s = (window.__GRID_PLAYER && window.__GRID_PLAYER.pac_style) || {};
         return /^#[0-9a-fA-F]{3,8}$/.test(s.color || '') ? s.color : '#38bdf8';
     }
 
@@ -685,8 +685,8 @@
         if (score > highScore) {
             const beatPrev = state === 'playing' && !newBestTriggered && prevRunHigh > 0;
             highScore = score;
-            window.__PACBROWSE_INVADERS_HIGH = highScore;
-            try { localStorage.setItem('pacbrowse_invaders_high', String(highScore)); } catch (_) {}
+            window.__GRID_INVADERS_HIGH = highScore;
+            try { localStorage.setItem('grid_invaders_high', String(highScore)); } catch (_) {}
             if (beatPrev) triggerNewBestFeedback();
         }
         updateHUD();
@@ -702,8 +702,8 @@
                 level: wave,
             }));
         }
-        const ep = window.__PACBROWSE_LB_ENDPOINT;
-        const pl = window.__PACBROWSE_PLAYER;
+        const ep = window.__GRID_LB_ENDPOINT;
+        const pl = window.__GRID_PLAYER;
         if (ep && pl && pl.username && pl.player_id) {
             fetch(`${ep}/score`, {
                 method: 'POST',
@@ -1153,7 +1153,7 @@
     }
 
     function startNewGame() {
-        if (hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) return;
+        if (hasLanding && !isArcadeOnly() && window.__gridWorkMode) return;
         sfx.ensureCtx();
         preloadSamples();
         document.body.classList.add('game-active');
@@ -1480,7 +1480,7 @@
             player.x = Math.max(24, Math.min(W - 24, player.x));
             player.y = Math.max(H * 0.45, Math.min(H - 28, player.y));
 
-            const tvAutoFire = !!(window.__PACBROWSE_TV_MODE && !player.overheated && player.heat < 74 && (enemies.length > 0 || boss));
+            const tvAutoFire = !!(window.__GRID_TV_MODE && !player.overheated && player.heat < 74 && (enemies.length > 0 || boss));
             const firing = keys.has(' ') || keys.has('z') || keys.has('Z') || pointerDown || gpFire || tvAutoFire;
             if (firing) {
                 firePlayerWeapon();
@@ -2817,7 +2817,7 @@
     }
 
     function loop(now) {
-        if ((hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) || document.hidden || !isMyGame()) {
+        if ((hasLanding && !isArcadeOnly() && window.__gridWorkMode) || document.hidden || !isMyGame()) {
             rafId = null;
             return;
         }
@@ -2837,7 +2837,7 @@
     // Event Listeners (only active when Invaders is selected)
     window.addEventListener('keydown', (e) => {
         if (!isMyGame()) return;
-        if (hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) return;
+        if (hasLanding && !isArcadeOnly() && window.__gridWorkMode) return;
         const activeTag = document.activeElement && document.activeElement.tagName;
         if (activeTag === 'INPUT' || activeTag === 'TEXTAREA') {
             if ((state === 'paused' || state === 'playing') && (e.key === 'Escape' || (state === 'paused' && e.key === 'ArrowDown'))) {
@@ -3060,13 +3060,13 @@
     };
 
     document.addEventListener('visibilitychange', () => {
-        if (!document.hidden && isMyGame() && !(hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) && rafId === null) {
+        if (!document.hidden && isMyGame() && !(hasLanding && !isArcadeOnly() && window.__gridWorkMode) && rafId === null) {
             lastTime = 0;
             rafId = requestAnimationFrame(loop);
         }
     });
 
-    window.__pacbrowseInvadersApi = {
+    window.__gridInvadersApi = {
         startNewGame,
         togglePause,
         exitToLanding,
@@ -3106,7 +3106,7 @@
                 cancelAnimationFrame(rafId);
                 rafId = null;
             }
-            if (!(hasLanding && !isArcadeOnly() && window.__pacbrowseWorkMode) && !document.hidden) {
+            if (!(hasLanding && !isArcadeOnly() && window.__gridWorkMode) && !document.hidden) {
                 lastTime = 0;
                 rafId = requestAnimationFrame(loop);
             }
@@ -3125,13 +3125,13 @@
                 cancelAnimationFrame(rafId);
                 rafId = null;
             }
-            if (!window.__pacbrowseWorkMode && !document.hidden) {
+            if (!window.__gridWorkMode && !document.hidden) {
                 lastTime = 0;
                 rafId = requestAnimationFrame(loop);
             }
             setTimeout(resizeCanvas, 20);
         } else {
-            window.__pacbrowseInvadersApi.activate();
+            window.__gridInvadersApi.activate();
         }
     }
 })();

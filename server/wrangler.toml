@@ -1,9 +1,9 @@
-name = "pacbrowse-leaderboard"
+name = "grid-leaderboard"
 main = "worker.js"
 compatibility_date = "2025-01-01"
 
-# Create a KV namespace with: npx wrangler kv namespace create PACBROWSE_KV
+# Create a KV namespace with: npx wrangler kv namespace create GRID_KV
 # Then paste its id below before running: npx wrangler deploy
 [[kv_namespaces]]
-binding = "PACBROWSE_KV"
+binding = "GRID_KV"
 id = "bdf2a52943e547ae8ea0105f94e1e8b4"

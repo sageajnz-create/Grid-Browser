@@ -192,8 +192,8 @@ const ENEMY_BOSS_WEBP: &[u8] = include_bytes!("../assets/art/enemy-boss.webp");
 
 const SHORTCUT_INIT_SCRIPT: &str = r#"
 (function() {
-    if (window.__pacbrowseShortcuts) return;
-    window.__pacbrowseShortcuts = true;
+    if (window.__gridShortcuts) return;
+    window.__gridShortcuts = true;
     window.addEventListener('keydown', function(e) {
         if (e.key === 'F11' && !e.ctrlKey && !e.altKey && !e.metaKey) {
             // True fullscreen, like other browsers. The host puts the
@@ -207,9 +207,9 @@ const SHORTCUT_INIT_SCRIPT: &str = r#"
         if (e.key === 'Escape' && !e.ctrlKey && !e.altKey && !e.metaKey) {
             const p = location.protocol || '';
             const h = location.hostname || '';
-            const isChrome = p === 'pacbrowse-chrome:' || h === 'pacbrowse-chrome.index.html';
-            const isNewTab = (p === 'pacbrowse:' && h === 'newtab') || h.startsWith('pacbrowse.newtab');
-            const isArcade = (p === 'pacbrowse:' && h === 'arcade') || h.startsWith('pacbrowse.arcade');
+            const isChrome = p === 'grid-chrome:' || h === 'grid-chrome.index.html' || p === 'pacbrowse-chrome:' || h === 'pacbrowse-chrome.index.html';
+            const isNewTab = (p === 'grid:' && h === 'newtab') || h.startsWith('grid.newtab') || (p === 'pacbrowse:' && h === 'newtab') || h.startsWith('pacbrowse.newtab');
+            const isArcade = (p === 'grid:' && h === 'arcade') || h.startsWith('grid.arcade') || (p === 'pacbrowse:' && h === 'arcade') || h.startsWith('pacbrowse.arcade');
             if (!isChrome && !isNewTab && !isArcade) {
                 window.ipc.postMessage(JSON.stringify({ type: 'shortcut', action: 'escape_focus' }));
             }
@@ -246,11 +246,11 @@ const SHORTCUT_INIT_SCRIPT: &str = r#"
 
 const WEBSTORE_INSTALL_SCRIPT: &str = r#"
 (function() {
-    if (window.__pacbrowseWebstore) return;
+    if (window.__gridWebstore) return;
     const host = location.hostname || '';
     const isCws = host === 'chromewebstore.google.com' || (host === 'chrome.google.com' && location.pathname.startsWith('/webstore'));
     if (!isCws) return;
-    window.__pacbrowseWebstore = true;
+    window.__gridWebstore = true;
 
     let lastExtId = null;
     let installing = false;
@@ -284,12 +284,12 @@ const WEBSTORE_INSTALL_SCRIPT: &str = r#"
             const btn = document.createElement('button');
             btn.id = 'pb-cws-install-btn';
             btn.type = 'button';
-            btn.textContent = '🧩 Add to GridCade';
+            btn.textContent = '🧩 Add to Grid';
             btn.style.cssText = 'background:#df7d44;color:#0c0d10;border:none;border-radius:3px;padding:7px 14px;font-size:13px;font-weight:700;cursor:pointer;white-space:nowrap;font-family:Bahnschrift,Trebuchet MS,sans-serif;';
             const msg = document.createElement('span');
             msg.id = 'pb-cws-status';
             msg.style.cssText = 'max-width:280px;font-size:12px;color:#999182;line-height:1.3;';
-            msg.textContent = 'Install directly via GridCade';
+            msg.textContent = 'Install directly via Grid';
             btn.addEventListener('click', () => {
                 if (installing) return;
                 installing = true;
@@ -313,7 +313,7 @@ const WEBSTORE_INSTALL_SCRIPT: &str = r#"
                 b.dataset.pbCwsAttached = '1';
                 const inlineBtn = document.createElement('button');
                 inlineBtn.type = 'button';
-                inlineBtn.textContent = '🧩 Add to GridCade';
+                inlineBtn.textContent = '🧩 Add to Grid';
                 inlineBtn.style.cssText = 'margin-left:10px;background:#df7d44;color:#0c0d10;border:none;border-radius:3px;padding:10px 18px;font-size:14px;font-weight:700;cursor:pointer;box-shadow:2px 2px 0 rgba(0,0,0,0.6);font-family:Bahnschrift,Trebuchet MS,sans-serif;';
                 inlineBtn.addEventListener('click', (e) => {
                     e.preventDefault();
@@ -333,7 +333,7 @@ const WEBSTORE_INSTALL_SCRIPT: &str = r#"
         const msg = document.getElementById('pb-cws-status');
         if (btn) {
             btn.disabled = false;
-            btn.textContent = ok ? '✓ Installed in GridCade' : '🧩 Retry Install';
+            btn.textContent = ok ? '✓ Installed in Grid' : '🧩 Retry Install';
         }
         if (msg) {
             msg.style.color = ok ? '#6ee7b7' : '#fda4af';
@@ -637,12 +637,15 @@ fn switch_relative_tab(
     }
 }
 
-fn extract_pacbrowse_page<'a>(host: &'a str, path: &'a str) -> &'a str {
+fn extract_grid_page<'a>(host: &'a str, path: &'a str) -> &'a str {
     let trimmed_path = path.trim_matches('/');
     if !trimmed_path.is_empty() {
         trimmed_path.split('/').next().unwrap_or("newtab")
     } else {
-        let h = host.strip_prefix("pacbrowse.").unwrap_or(host);
+        let h = host
+            .strip_prefix("grid.")
+            .or_else(|| host.strip_prefix("pacbrowse."))
+            .unwrap_or(host);
         if h.is_empty() || h == "localhost" {
             "newtab"
         } else {
@@ -694,14 +697,19 @@ fn chess_art_json() -> &'static str {
 }
 
 fn to_webview_url(url: &str) -> String {
+    let normalized = if let Some(rest) = url.strip_prefix("grid://") {
+        format!("grid://{rest}")
+    } else {
+        url.to_string()
+    };
     #[cfg(target_os = "windows")]
-    if let Some(rest) = url.strip_prefix("pacbrowse://") {
+    if let Some(rest) = normalized.strip_prefix("grid://") {
         let split_at = rest.find(['?', '#']).unwrap_or(rest.len());
         let page = rest[..split_at].trim_matches('/');
         let suffix = &rest[split_at..];
-        return format!("http://pacbrowse.{page}/{suffix}");
+        return format!("http://grid.{page}/{suffix}");
     }
-    url.to_string()
+    normalized
 }
 
 /// True when both URLs share scheme, host and port. Used to accept SPA URL
@@ -714,15 +722,22 @@ fn same_origin(claimed: &str, current: &str) -> bool {
 }
 
 fn normalize_display_url(raw: &str) -> String {
+    if let Some(rest) = raw.strip_prefix("grid://") {
+        return format!("grid://{rest}");
+    }
     for prefix in ["http://", "https://"] {
         if let Some(after_scheme) = raw.strip_prefix(prefix) {
-            if let Some(rest) = after_scheme.strip_prefix("pacbrowse.localhost/") {
-                return format!("pacbrowse://{}", rest.trim_end_matches('/'));
+            for host_prefix in ["grid.localhost/", "pacbrowse.localhost/"] {
+                if let Some(rest) = after_scheme.strip_prefix(host_prefix) {
+                    return format!("grid://{}", rest.trim_end_matches('/'));
+                }
             }
-            if let Some(rest) = after_scheme.strip_prefix("pacbrowse.") {
-                let page = rest.split('/').next().unwrap_or("newtab");
-                if !page.is_empty() {
-                    return format!("pacbrowse://{page}");
+            for host_prefix in ["grid.", "pacbrowse."] {
+                if let Some(rest) = after_scheme.strip_prefix(host_prefix) {
+                    let page = rest.split('/').next().unwrap_or("newtab");
+                    if !page.is_empty() {
+                        return format!("grid://{page}");
+                    }
                 }
             }
         }
@@ -801,7 +816,7 @@ fn lookup_sfx_wav(path: &str) -> Option<&'static [u8]> {
     })
 }
 
-/// Raster art embedded in the binary and served through `pacbrowse://<name>`.
+/// Raster art embedded in the binary and served through `grid://<name>`.
 fn lookup_art(name: &str) -> Option<(&'static [u8], &'static str)> {
     Some(match name {
         "arcade-bg.jpg" => (ARCADE_BG_JPG, "image/jpeg"),
@@ -962,7 +977,7 @@ fn render_custom_page(
                 let urls: Vec<&String> = data.pending_restore_session.iter()
                     .filter(|u| !u.is_empty() && *u != "about:blank")
                     .collect();
-                let dominated_by_single_newtab = urls.len() == 1 && urls[0] == "pacbrowse://newtab";
+                let dominated_by_single_newtab = urls.len() == 1 && urls[0] == "grid://newtab";
                 if urls.is_empty() || dominated_by_single_newtab {
                     "[]".to_string()
                 } else {
@@ -1023,7 +1038,7 @@ fn build_tab_webview(
     retry_urls: &Arc<RwLock<HashMap<u64, String>>>,
     shared_blocker: &Arc<RwLock<SharedBlockerState>>,
     proxy: &EventLoopProxy<UserEvent>,
-    register_pacbrowse_protocol: bool,
+    register_grid_protocol: bool,
     active_tab_atomic: &Arc<std::sync::atomic::AtomicU64>,
     extensions: &Arc<RwLock<Vec<platform::BrowserExtensionInfo>>>,
 ) -> Option<WebView> {
@@ -1086,8 +1101,8 @@ fn build_tab_webview(
             wry::NewWindowResponse::Deny
         });
     }
-    if register_pacbrowse_protocol {
-        builder = builder.with_custom_protocol("pacbrowse".to_string(), move |_webview_id, request| {
+    if register_grid_protocol {
+        builder = builder.with_custom_protocol("grid".to_string(), move |_webview_id, request| {
             let path = request.uri().path();
             if let Some(wav) = lookup_sfx_wav(path) {
                 return Response::builder()
@@ -1099,7 +1114,7 @@ fn build_tab_webview(
                     .unwrap();
             }
             let host = request.uri().host().unwrap_or("");
-            let page = extract_pacbrowse_page(host, path);
+            let page = extract_grid_page(host, path);
             let guard = data_proto.read().unwrap();
             let cur_id = active_proto.load(std::sync::atomic::Ordering::Relaxed);
             let retry = retry_proto
@@ -1540,7 +1555,7 @@ fn divider_protocol_response() -> Response<Cow<'static, [u8]>> {
 fn divider_error_path() -> std::path::PathBuf {
     dirs::data_dir()
         .unwrap_or_else(|| std::path::PathBuf::from("."))
-        .join("PacBrowse")
+        .join("Grid")
         .join("divider-error.txt")
 }
 
@@ -1748,7 +1763,7 @@ fn open_downloads_popup(window: &Window, web_context: &mut WebContext, proxy: &E
             size: LogicalSize::new(380.0, 200.0).into(),
         })
         .with_transparent(true)
-        .with_url("pacbrowse-chrome://index.html?popup=downloads")
+        .with_url("grid-chrome://index.html?popup=downloads")
         .with_initialization_script(SHORTCUT_INIT_SCRIPT)
         .with_ipc_handler(move |req| {
             let _ = proxy_popup.send_event(UserEvent::ChromeIpc(req.body().to_string()));
@@ -1814,7 +1829,7 @@ fn open_settings_popup(window: &Window, web_context: &mut WebContext, proxy: &Ev
             size: LogicalSize::new(560.0, 200.0).into(),
         })
         .with_transparent(true)
-        .with_url("pacbrowse-chrome://index.html?popup=settings")
+        .with_url("grid-chrome://index.html?popup=settings")
         .with_initialization_script(SHORTCUT_INIT_SCRIPT)
         .with_ipc_handler(move |req| {
             let _ = proxy_popup.send_event(UserEvent::ChromeIpc(req.body().to_string()));
@@ -2150,7 +2165,7 @@ fn publish_self_window(ipc_port: Option<u16>, tabs: &[Tab], active_tab_id: u64) 
             .iter()
             .find(|t| t.id == active_tab_id)
             .map(|t| t.title.as_str())
-            .unwrap_or("GridCade");
+            .unwrap_or("Grid");
         window_ipc::publish_self(port, title, tabs.len());
     }
 }
@@ -2169,12 +2184,16 @@ fn sync_shared_blocker(shared: &Arc<RwLock<SharedBlockerState>>, data: &BrowserD
 fn cleanup_update_residuals() {
     let tmp = std::env::temp_dir();
     for name in [
+        "grid-update.tar.gz",
+        "grid-update.exe",
+        "GridSetup-update.exe",
         "pacbrowse-update.tar.gz",
         "pacbrowse-update.exe",
         "PacBrowseSetup-update.exe",
     ] {
         let _ = std::fs::remove_file(tmp.join(name));
     }
+    let _ = std::fs::remove_dir_all(tmp.join("grid-update-extract"));
     let _ = std::fs::remove_dir_all(tmp.join("pacbrowse-update-extract"));
 
     if let Ok(exe_path) = std::env::current_exe()
@@ -2193,6 +2212,10 @@ fn cleanup_update_residuals() {
                 .map(|e| e.to_ascii_lowercase())
                 .unwrap_or_default();
             let is_residual = matches!(ext.as_str(), "old" | "bak" | "tmp" | "new")
+                || name.starts_with("grid-update")
+                || name.starts_with("grid-old")
+                || name.starts_with("grid.old")
+                || name.starts_with("gridsetup-update")
                 || name.starts_with("pacbrowse-update")
                 || name.starts_with("pacbrowse-old")
                 || name.starts_with("pacbrowse.old")
@@ -2214,8 +2237,8 @@ fn perform_self_update(url: &str, is_setup_exe: bool) -> Result<(), String> {
         let exe_dir = exe_path
             .parent()
             .ok_or_else(|| "Missing executable parent directory".to_string())?;
-        let tmp_tar = std::env::temp_dir().join("pacbrowse-update.tar.gz");
-        let tmp_dir = std::env::temp_dir().join("pacbrowse-update-extract");
+        let tmp_tar = std::env::temp_dir().join("grid-update.tar.gz");
+        let tmp_dir = std::env::temp_dir().join("grid-update-extract");
         let _ = std::fs::remove_dir_all(&tmp_dir);
         std::fs::create_dir_all(&tmp_dir).map_err(|e| e.to_string())?;
 
@@ -2243,13 +2266,13 @@ fn perform_self_update(url: &str, is_setup_exe: bool) -> Result<(), String> {
             return Err("Failed to extract update archive".to_string());
         }
 
-        let new_bin = tmp_dir.join("pacbrowse");
+        let new_bin = tmp_dir.join("grid");
         if !new_bin.exists() {
             let _ = std::fs::remove_file(&tmp_tar);
             let _ = std::fs::remove_dir_all(&tmp_dir);
-            return Err("Update archive missing pacbrowse binary".to_string());
+            return Err("Update archive missing grid binary".to_string());
         }
-        let staged_bin = exe_dir.join("pacbrowse.new");
+        let staged_bin = exe_dir.join("grid.new");
         std::fs::copy(&new_bin, &staged_bin).map_err(|e| format!("Failed to stage binary: {e}"))?;
         std::fs::set_permissions(&staged_bin, std::fs::Permissions::from_mode(0o755))
             .map_err(|e| format!("Failed to chmod binary: {e}"))?;
@@ -2276,9 +2299,9 @@ fn perform_self_update(url: &str, is_setup_exe: bool) -> Result<(), String> {
         const CREATE_NO_WINDOW: u32 = 0x08000000;
         let exe_path = std::env::current_exe().map_err(|e| e.to_string())?;
         let tmp_file = std::env::temp_dir().join(if is_setup_exe {
-            "PacBrowseSetup-update.exe"
+            "GridSetup-update.exe"
         } else {
-            "pacbrowse-update.exe"
+            "grid-update.exe"
         });
         let dl_cmd = format!(
             "Invoke-WebRequest -Uri '{}' -OutFile '{}' -UseBasicParsing",
@@ -2332,7 +2355,7 @@ fn resolve_cli_url(arg: &str, search_engine: &str) -> String {
     let s = arg.trim();
     if s.starts_with("http://")
         || s.starts_with("https://")
-        || s.starts_with("pacbrowse://")
+        || s.starts_with("grid://")
         || s.starts_with("file://")
     {
         return s.to_string();
@@ -2376,7 +2399,7 @@ fn main() {
         load_app_icon()
     };
     let window_builder = WindowBuilder::new()
-        .with_title("GridCade")
+        .with_title("Grid")
         .with_decorations(false)
         .with_visible(false)
         .with_maximized(true)
@@ -2444,7 +2467,7 @@ fn main() {
 
     let data_dir = dirs::data_dir()
         .unwrap_or_else(|| std::path::PathBuf::from("."))
-        .join("PacBrowse")
+        .join("Grid")
         .join("webview_profile");
     let mut web_context = WebContext::new(Some(data_dir));
 
@@ -2478,14 +2501,14 @@ fn main() {
             position: LogicalPosition::new(0.0, 0.0).into(),
             size: LogicalSize::new(1280.0, init_ch as f64).into(),
         })
-        .with_custom_protocol("pacbrowse-chrome".to_string(), |_id, _req| {
+        .with_custom_protocol("grid-chrome".to_string(), |_id, _req| {
             Response::builder()
                 .status(StatusCode::OK)
                 .header("Content-Type", "text/html; charset=utf-8")
                 .body(Cow::Borrowed(CHROME_HTML.as_bytes()))
                 .unwrap()
         })
-        .with_url("pacbrowse-chrome://index.html")
+        .with_url("grid-chrome://index.html")
         .with_initialization_script(SHORTCUT_INIT_SCRIPT)
         .with_ipc_handler(move |req| {
             let _ = proxy_chrome.send_event(UserEvent::ChromeIpc(req.body().to_string()));
@@ -2528,10 +2551,10 @@ fn main() {
             })
             .with_visible(false)
             .with_background_color((14, 16, 20, 255))
-            .with_custom_protocol("pacbrowse-divider".to_string(), |_id, _req| {
+            .with_custom_protocol("grid-divider".to_string(), |_id, _req| {
                 divider_protocol_response()
             })
-            .with_url("pacbrowse-divider://index.html")
+            .with_url("grid-divider://index.html")
             .with_ipc_handler(move |req| {
                 handle_split_divider_ipc(req.body(), &proxy_divider);
             });
@@ -2560,7 +2583,7 @@ fn main() {
 
     let extensions_dir = dirs::data_dir()
         .unwrap_or_else(|| std::path::PathBuf::from("."))
-        .join("PacBrowse")
+        .join("Grid")
         .join("extensions");
     let cached_extensions: Arc<RwLock<Vec<platform::BrowserExtensionInfo>>> =
         Arc::new(RwLock::new(Vec::new()));
@@ -2569,7 +2592,9 @@ fn main() {
         platform::sync_extensions_folder(&chrome_webview, &extensions_dir, proxy.clone());
     }
     #[cfg(target_os = "linux")]
-    if std::env::var_os("PACBROWSE_DEBUG_CONSOLE").is_some() {
+    if std::env::var_os("GRID_DEBUG_CONSOLE").is_some()
+        || std::env::var_os("PACBROWSE_DEBUG_CONSOLE").is_some()
+    {
         use webkit2gtk::{SettingsExt, WebViewExt};
         use wry::WebViewExtUnix;
         if let Some(s) = WebViewExt::settings(&chrome_webview.webview()) {
@@ -2594,7 +2619,7 @@ fn main() {
             let g = data.read().unwrap();
             resolve_cli_url(&s, &g.settings.search_engine)
         })
-        .unwrap_or_else(|| "pacbrowse://newtab".to_string());
+        .unwrap_or_else(|| "grid://newtab".to_string());
 
     let first_webview = {
         let _s = perf::span("startup.first_webview_build");
@@ -2617,7 +2642,7 @@ fn main() {
 
     let mut tabs = vec![Tab {
         id: first_tab_id,
-        title: if initial_url == "pacbrowse://newtab" { "New Tab".to_string() } else { initial_url.clone() },
+        title: if initial_url == "grid://newtab" { "New Tab".to_string() } else { initial_url.clone() },
         url: initial_url,
         blocked_count: 0,
         zoom: 1.0,
@@ -2856,7 +2881,7 @@ fn main() {
                     }
                     let mut g = data.write().unwrap();
                     if let Some(ref u) = tab_url
-                        && !u.starts_with("pacbrowse://")
+                        && !u.starts_with("grid://")
                         && let Some(entry) = g.history.iter_mut().find(|h| &h.url == u)
                     {
                         entry.title = clean_title;
@@ -2871,7 +2896,7 @@ fn main() {
                     if let Some(t) = tabs.iter_mut().find(|t| t.id == tab_id) {
                         if t.url != url {
                             t.blocked_count = 0;
-                            t.title = if url == "pacbrowse://newtab" {
+                            t.title = if url == "grid://newtab" {
                                 "New Tab".to_string()
                             } else if let Ok(parsed) = url::Url::parse(&url) {
                                 parsed
@@ -2921,9 +2946,9 @@ fn main() {
                         map.insert(tab_id, failed_url);
                     }
                     if let Some(t) = tabs.iter_mut().find(|t| t.id == tab_id) {
-                        t.url = "pacbrowse://offline".to_string();
+                        t.url = "grid://offline".to_string();
                         t.title = "No Internet — Pac-Man".to_string();
-                        let _ = t.webview.load_url(&to_webview_url("pacbrowse://offline"));
+                        let _ = t.webview.load_url(&to_webview_url("grid://offline"));
                     }
                     let g = data.read().unwrap();
                     sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
@@ -2931,7 +2956,7 @@ fn main() {
                 UserEvent::OpenNewTab { url } => {
                     let _s_open = perf::span_with(
                         "tab.open_new",
-                        if url.starts_with("pacbrowse://") {
+                        if url.starts_with("grid://") {
                             url.as_str()
                         } else {
                             "external"
@@ -2976,7 +3001,7 @@ fn main() {
                             return;
                         }
                     };
-                    let is_newtab = url == "pacbrowse://newtab";
+                    let is_newtab = url == "grid://newtab";
                     tabs.push(Tab {
                         id,
                         title: "New Tab".to_string(),
@@ -3082,7 +3107,7 @@ fn main() {
                     sync_downloads_ui(&chrome_webview, &g, dl_bar_open);
                     let dl_json = serde_json::to_string(&g.downloads).unwrap_or_else(|_| "[]".to_string());
                     for t in &tabs {
-                        if t.url.starts_with("pacbrowse://downloads") {
+                        if t.url.starts_with("grid://downloads") {
                             let js = format!("window.__onDownloadsPageUpdated && window.__onDownloadsPageUpdated({dl_json});");
                             let _ = t.webview.evaluate_script(&js);
                         }
@@ -3198,7 +3223,7 @@ fn main() {
                     // extensions panel; settings tabs render the manager.
                     let _ = chrome_webview.evaluate_script(&js);
                     for t in &tabs {
-                        if t.url.starts_with("pacbrowse://settings") {
+                        if t.url.starts_with("grid://settings") {
                             let _ = t.webview.evaluate_script(&js);
                         }
                     }
@@ -3209,7 +3234,7 @@ fn main() {
                         "window.__onDefaultBrowserStatus && window.__onDefaultBrowserStatus({is_default}, {msg_json});"
                     );
                     for t in &tabs {
-                        if t.url.starts_with("pacbrowse://settings") {
+                        if t.url.starts_with("grid://settings") {
                             let _ = t.webview.evaluate_script(&js);
                         }
                     }
@@ -3222,7 +3247,7 @@ fn main() {
                     // in the chrome webview, so it needs the toast too.
                     let _ = chrome_webview.evaluate_script(&settings_js);
                     for t in &tabs {
-                        if t.url.starts_with("pacbrowse://settings") {
+                        if t.url.starts_with("grid://settings") {
                             let _ = t.webview.evaluate_script(&settings_js);
                         } else if t.url.contains("chromewebstore.google.com") || t.url.contains("chrome.google.com/webstore") {
                             let _ = t.webview.evaluate_script(&cws_js);
@@ -3250,7 +3275,7 @@ fn main() {
                     let js = format!("window.__onVpnStatus && window.__onVpnStatus({ok}, {msg_json});");
                     let _ = chrome_webview.evaluate_script(&js);
                     for t in &tabs {
-                        if t.url.starts_with("pacbrowse://settings") {
+                        if t.url.starts_with("grid://settings") {
                             let _ = t.webview.evaluate_script(&js);
                         }
                     }
@@ -3261,7 +3286,7 @@ fn main() {
                         "window.__onDefaultBrowserStatus && window.__onDefaultBrowserStatus({is_default}, {msg_json});"
                     );
                     for t in &tabs {
-                        if t.url.starts_with("pacbrowse://settings") {
+                        if t.url.starts_with("grid://settings") {
                             let _ = t.webview.evaluate_script(&js);
                         }
                     }
@@ -3384,7 +3409,7 @@ fn main() {
                                     let g = data.read().unwrap();
                                     resolve_omnibox_input(&raw, &g.settings.search_engine)
                                 }
-                                None => "pacbrowse://newtab".to_string(),
+                                None => "grid://newtab".to_string(),
                             };
                             let _ = proxy.send_event(UserEvent::OpenNewTab { url: target });
                         }
@@ -3645,7 +3670,7 @@ fn main() {
                             };
                             if !urls.is_empty() {
                                 let single_newtab = tabs.len() == 1
-                                    && tabs[0].url == "pacbrowse://newtab";
+                                    && tabs[0].url == "grid://newtab";
                                 for (i, url) in urls.into_iter().enumerate() {
                                     if i == 0 && single_newtab {
                                         if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
@@ -3723,7 +3748,7 @@ fn main() {
                             };
                             for t in &tabs {
                                 platform::refresh_adblock(&t.webview, &shared_blocker);
-                                if t.url == "pacbrowse://newtab" {
+                                if t.url == "grid://newtab" {
                                     let js = format!(
                                         "window.__onAdblockUpdated && window.__onAdblockUpdated({enabled}, {total});"
                                     );
@@ -3806,10 +3831,10 @@ fn main() {
                             drop(g);
                             let js = format!("window.__onProfileUpdated && window.__onProfileUpdated({});", pac_json);
                             for t in &tabs {
-                                if t.url.starts_with("pacbrowse://newtab")
-                                    || t.url.starts_with("pacbrowse://arcade")
-                                    || t.url.starts_with("pacbrowse://offline")
-                                    || t.url.starts_with("pacbrowse://settings")
+                                if t.url.starts_with("grid://newtab")
+                                    || t.url.starts_with("grid://arcade")
+                                    || t.url.starts_with("grid://offline")
+                                    || t.url.starts_with("grid://settings")
                                 {
                                     let _ = t.webview.evaluate_script(&js);
                                 }
@@ -3838,9 +3863,9 @@ fn main() {
                             drop(g);
                             let js = format!("window.__onInvadersProfileUpdated && window.__onInvadersProfileUpdated({});", inv_json);
                             for t in &tabs {
-                                if t.url.starts_with("pacbrowse://newtab")
-                                    || t.url.starts_with("pacbrowse://arcade")
-                                    || t.url.starts_with("pacbrowse://settings")
+                                if t.url.starts_with("grid://newtab")
+                                    || t.url.starts_with("grid://arcade")
+                                    || t.url.starts_with("grid://settings")
                                 {
                                     let _ = t.webview.evaluate_script(&js);
                                 }
@@ -3869,9 +3894,9 @@ fn main() {
                             drop(g);
                             let js = format!("window.__onChessProfileUpdated && window.__onChessProfileUpdated({});", chess_json);
                             for t in &tabs {
-                                if t.url.starts_with("pacbrowse://newtab")
-                                    || t.url.starts_with("pacbrowse://arcade")
-                                    || t.url.starts_with("pacbrowse://settings")
+                                if t.url.starts_with("grid://newtab")
+                                    || t.url.starts_with("grid://arcade")
+                                    || t.url.starts_with("grid://settings")
                                 {
                                     let _ = t.webview.evaluate_script(&js);
                                 }
@@ -3891,7 +3916,7 @@ fn main() {
                                 sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                                 let pac_json = serde_json::to_string(&g.pacman).unwrap_or_else(|_| "{}".to_string());
                                 if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
-                                    if t.url.starts_with("pacbrowse://settings") {
+                                    if t.url.starts_with("grid://settings") {
                                         let _ = t.webview.evaluate_script("location.reload()");
                                     } else {
                                         let js = format!("window.__onProfileUpdated && window.__onProfileUpdated({});", pac_json);
@@ -3949,9 +3974,9 @@ fn main() {
                         IpcMsg::LoadFromDocuments => {
                             let dir = BrowserData::saves_dir_path();
                             let picked = rfd::FileDialog::new()
-                                .set_title("Load GridCade Save")
+                                .set_title("Load Grid Save")
                                 .set_directory(&dir)
-                                .add_filter("GridCade Save", &["pacbrowse", "json"])
+                                .add_filter("Grid Save", &["grid", "pacbrowse", "json"])
                                 .pick_file();
                             if let Some(path) = picked {
                                 let res = match std::fs::read_to_string(&path) {
@@ -4108,7 +4133,7 @@ fn main() {
                             let js = format!("window.__onExtensionsUpdated && window.__onExtensionsUpdated({list_json});");
                             let _ = chrome_webview.evaluate_script(&js);
                             for t in &tabs {
-                                if t.url.starts_with("pacbrowse://settings") {
+                                if t.url.starts_with("grid://settings") {
                                     let _ = t.webview.evaluate_script(&js);
                                 }
                             }
@@ -4186,7 +4211,7 @@ fn main() {
                                                 // navigating the current page
                                                 // away.
                                                 let _ = proxy.send_event(UserEvent::OpenNewTab {
-                                                    url: "pacbrowse://settings#extensions".to_string(),
+                                                    url: "grid://settings#extensions".to_string(),
                                                 });
                                             }
                                             extensions::ExtensionOpenTarget::SidePanel(rel) => {
@@ -4374,7 +4399,7 @@ fn main() {
                                         });
                                     }
                                     let _ = proxy.send_event(UserEvent::OpenNewTab {
-                                        url: "pacbrowse://settings#extensions".to_string(),
+                                        url: "grid://settings#extensions".to_string(),
                                     });
                                 }
                             }
@@ -4408,7 +4433,7 @@ fn main() {
                             };
                             let js = format!("window.__applyTheme && window.__applyTheme({});", theme_json);
                             for t in &tabs {
-                                if t.url.starts_with("pacbrowse://") {
+                                if t.url.starts_with("grid://") {
                                     let _ = t.webview.evaluate_script(&js);
                                 }
                             }
@@ -4474,7 +4499,7 @@ fn main() {
                             for t in &tabs {
                                 platform::refresh_adblock(&t.webview, &shared_blocker);
                                 platform::set_webview_color_scheme(&t.webview, &g.settings.theme_mode);
-                                if t.url.starts_with("pacbrowse://") {
+                                if t.url.starts_with("grid://") {
                                     let _ = t.webview.evaluate_script(&js);
                                 }
                             }
@@ -4493,7 +4518,7 @@ fn main() {
                             for t in &tabs {
                                 platform::refresh_adblock(&t.webview, &shared_blocker);
                                 platform::set_webview_color_scheme(&t.webview, &g.settings.theme_mode);
-                                if t.url.starts_with("pacbrowse://") {
+                                if t.url.starts_with("grid://") {
                                     let _ = t.webview.evaluate_script(&js);
                                 }
                             }
@@ -4655,7 +4680,7 @@ fn main() {
                                     g.save();
                                     sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                                     if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id)
-                                        && t.url.starts_with("pacbrowse://bookmarks")
+                                        && t.url.starts_with("grid://bookmarks")
                                     {
                                         let _ = t.webview.evaluate_script("location.reload()");
                                     }
@@ -4669,7 +4694,7 @@ fn main() {
                                 g.save();
                                 sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                                 if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id)
-                                    && t.url.starts_with("pacbrowse://bookmarks")
+                                    && t.url.starts_with("grid://bookmarks")
                                 {
                                     let _ = t.webview.evaluate_script("location.reload()");
                                 }
@@ -4684,7 +4709,7 @@ fn main() {
                                     g.save();
                                     sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                                     if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id)
-                                        && t.url.starts_with("pacbrowse://bookmarks")
+                                        && t.url.starts_with("grid://bookmarks")
                                     {
                                         let _ = t.webview.evaluate_script("location.reload()");
                                     }
@@ -4703,7 +4728,7 @@ fn main() {
                                 g.save();
                                 sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                                 if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id)
-                                    && t.url.starts_with("pacbrowse://bookmarks")
+                                    && t.url.starts_with("grid://bookmarks")
                                 {
                                     let _ = t.webview.evaluate_script("location.reload()");
                                 }
@@ -4719,7 +4744,7 @@ fn main() {
                             g.save();
                             sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                             if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id)
-                                && t.url.starts_with("pacbrowse://bookmarks")
+                                && t.url.starts_with("grid://bookmarks")
                             {
                                 let _ = t.webview.evaluate_script("location.reload()");
                             }
@@ -4830,7 +4855,7 @@ fn main() {
                                 }
                             }
                             if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id)
-                                && t.url.starts_with("pacbrowse://settings")
+                                && t.url.starts_with("grid://settings")
                             {
                                 let _ = t.webview.evaluate_script("location.reload()");
                             }
@@ -4854,7 +4879,7 @@ fn main() {
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                             sync_downloads_ui(&chrome_webview, &g, dl_bar_open);
                             if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id)
-                                && t.url.starts_with("pacbrowse://downloads")
+                                && t.url.starts_with("grid://downloads")
                             {
                                 let _ = t.webview.evaluate_script("location.reload()");
                             }
@@ -4899,7 +4924,7 @@ fn main() {
                             sync_downloads_ui(&chrome_webview, &g, dl_bar_open);
                             let dl_json = serde_json::to_string(&g.downloads).unwrap_or_else(|_| "[]".to_string());
                             for t in &tabs {
-                                if t.url.starts_with("pacbrowse://downloads") {
+                                if t.url.starts_with("grid://downloads") {
                                     let js = format!("window.__onDownloadsPageUpdated && window.__onDownloadsPageUpdated({dl_json});");
                                     let _ = t.webview.evaluate_script(&js);
                                 }
@@ -4939,7 +4964,8 @@ fn main() {
                             *control_flow = ControlFlow::Exit;
                         }
                         IpcMsg::InstallUpdate { url, is_setup_exe } => {
-                            let valid = url.starts_with("https://github.com/sageajnz-create/PacBrowse/")
+                            let valid = url.starts_with("https://github.com/sageajnz-create/Grid/")
+                                || url.starts_with("https://github.com/sageajnz-create/PacBrowse/")
                                 || url.starts_with("https://objects.githubusercontent.com/");
                             if !valid {
                                 let _ = proxy.send_event(UserEvent::UpdateStatus {
@@ -5042,9 +5068,9 @@ fn main() {
                                     "window.__onPacSfxData && window.__onPacSfxData({name_json}, {b64_json});"
                                 );
                                 for t in &tabs {
-                                    if t.url.starts_with("pacbrowse://newtab")
-                                        || t.url.starts_with("pacbrowse://offline")
-                                        || t.url.starts_with("pacbrowse://arcade")
+                                    if t.url.starts_with("grid://newtab")
+                                        || t.url.starts_with("grid://offline")
+                                        || t.url.starts_with("grid://arcade")
                                     {
                                         let _ = t.webview.evaluate_script(&js);
                                     }
@@ -5081,7 +5107,7 @@ fn main() {
                         IpcMsg::Shortcut { action } => match action.as_str() {
                             "new_tab" => {
                                 let _ = proxy.send_event(UserEvent::OpenNewTab {
-                                    url: "pacbrowse://newtab".to_string(),
+                                    url: "grid://newtab".to_string(),
                                 });
                             }
                             "close_tab" => {
@@ -5129,7 +5155,7 @@ fn main() {
                                         fullscreen: false,
                                     });
                                 } else if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
-                                    if t.url.starts_with("pacbrowse://newtab") || t.url.starts_with("pacbrowse://arcade") {
+                                    if t.url.starts_with("grid://newtab") || t.url.starts_with("grid://arcade") {
                                         let _ = t.webview.focus();
                                         let _ = t.webview.evaluate_script("window.__focusHomeSearch && window.__focusHomeSearch()");
                                     } else {
@@ -5152,23 +5178,23 @@ fn main() {
                             }
                             "open_history" => {
                                 let _ = proxy.send_event(UserEvent::OpenNewTab {
-                                    url: "pacbrowse://history".to_string(),
+                                    url: "grid://history".to_string(),
                                 });
                             }
                             "open_downloads" => {
                                 let _ = proxy.send_event(UserEvent::OpenNewTab {
-                                    url: "pacbrowse://downloads".to_string(),
+                                    url: "grid://downloads".to_string(),
                                 });
                             }
                             "open_settings" => {
-                                if let Some(t) = tabs.iter().find(|t| t.url.starts_with("pacbrowse://settings")) {
+                                if let Some(t) = tabs.iter().find(|t| t.url.starts_with("grid://settings")) {
                                     let _ = proxy.send_event(UserEvent::ChromeIpc(
                                         serde_json::json!({ "type": "switch_tab", "id": t.id })
                                             .to_string(),
                                     ));
                                 } else {
                                     let _ = proxy.send_event(UserEvent::OpenNewTab {
-                                        url: "pacbrowse://settings".to_string(),
+                                        url: "grid://settings".to_string(),
                                     });
                                 }
                             }
@@ -5272,13 +5298,14 @@ mod tests {
     }
 
     #[test]
-    fn test_extract_pacbrowse_page() {
-        assert_eq!(extract_pacbrowse_page("pacbrowse.settings", "/"), "settings");
-        assert_eq!(extract_pacbrowse_page("pacbrowse.bookmarks", "/"), "bookmarks");
-        assert_eq!(extract_pacbrowse_page("pacbrowse.history", "/"), "history");
-        assert_eq!(extract_pacbrowse_page("pacbrowse.downloads", "/"), "downloads");
-        assert_eq!(extract_pacbrowse_page("pacbrowse.localhost", "/settings"), "settings");
-        assert_eq!(extract_pacbrowse_page("newtab", ""), "newtab");
+    fn test_extract_grid_page() {
+        assert_eq!(extract_grid_page("grid.settings", "/"), "settings");
+        assert_eq!(extract_grid_page("grid.bookmarks", "/"), "bookmarks");
+        assert_eq!(extract_grid_page("grid.history", "/"), "history");
+        assert_eq!(extract_grid_page("grid.downloads", "/"), "downloads");
+        assert_eq!(extract_grid_page("grid.localhost", "/settings"), "settings");
+        assert_eq!(extract_grid_page("pacbrowse.settings", "/"), "settings");
+        assert_eq!(extract_grid_page("newtab", ""), "newtab");
     }
 
     #[cfg(not(target_os = "linux"))]
@@ -5293,8 +5320,10 @@ mod tests {
 
     #[test]
     fn test_normalize_display_url() {
-        assert_eq!(normalize_display_url("http://pacbrowse.settings/"), "pacbrowse://settings");
-        assert_eq!(normalize_display_url("https://pacbrowse.localhost/history/"), "pacbrowse://history");
+        assert_eq!(normalize_display_url("http://grid.settings/"), "grid://settings");
+        assert_eq!(normalize_display_url("https://grid.localhost/history/"), "grid://history");
+        assert_eq!(normalize_display_url("http://pacbrowse.settings/"), "grid://settings");
+        assert_eq!(normalize_display_url("https://pacbrowse.localhost/history/"), "grid://history");
         assert_eq!(normalize_display_url("https://example.com"), "https://example.com");
     }
 
@@ -5311,7 +5340,9 @@ mod tests {
     #[test]
     fn test_to_webview_url() {
         #[cfg(target_os = "windows")]
-        assert_eq!(to_webview_url("pacbrowse://settings"), "http://pacbrowse.settings/");
+        assert_eq!(to_webview_url("grid://settings"), "http://grid.settings/");
+        #[cfg(target_os = "windows")]
+        assert_eq!(to_webview_url("grid://settings"), "http://grid.settings/");
         assert_eq!(to_webview_url("https://www.google.com"), "https://www.google.com");
     }
 

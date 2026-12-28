@@ -3,89 +3,95 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>GridCade — Fast Native Browser with Built-In Pac-Man, Neon Invaders, Chess &amp; Ghost-Shield AdBlock</title>
+<title>Grid — Fast Native Browser with Built-In Arcade &amp; Ghost-Shield AdBlock</title>
+<meta name="description" content="Grid is a blazing-fast, lightweight native web browser built in Rust with Ghost-Shield AdBlock, WireGuard VPN, encrypted logins, Chrome-parity split tabs &amp; downloads, and a built-in arcade (Pac-Man, Neon Invaders &amp; Chess).">
+<meta property="og:title" content="Grid — Native Browser &amp; Built-In Arcade">
+<meta property="og:description" content="Browse fast, block ads with Ghost-Shield, and play Pac-Man, Neon Invaders &amp; Chess on every New Tab and Offline page. Windows, Linux/Bazzite, Android &amp; Android TV.">
+<meta property="og:image" content="showcase.jpg">
 <link rel="icon" type="image/png" href="icon.png">
 <style>
   :root {
     --bg: #030712;
-    --bg-card: rgba(9, 16, 34, 0.84);
-    --border: rgba(56, 189, 248, 0.24);
-    --border-gold: rgba(255, 215, 0, 0.28);
+    --bg-card: rgba(9, 16, 34, 0.82);
+    --bg-elevated: rgba(12, 22, 46, 0.9);
+    --border: rgba(56, 189, 248, 0.22);
+    --border-hover: rgba(56, 189, 248, 0.5);
+    --border-gold: rgba(255, 215, 0, 0.36);
     --gold: #ffd700;
     --cyan: #38bdf8;
     --pink: #f472b6;
     --emerald: #34d399;
-    --text: #e2e8f0;
+    --text: #f1f5f9;
     --muted: #94a3b8;
   }
   * { box-sizing: border-box; margin: 0; padding: 0; }
+  html { scroll-behavior: smooth; }
   body {
-    font-family: 'Segoe UI', -apple-system, BlinkMacSystemFont, Roboto, Inter, sans-serif;
-    background: radial-gradient(circle at 50% 0%, #0b1a3a 0%, var(--bg) 62%);
+    font-family: -apple-system, BlinkMacSystemFont, 'Inter', 'Bahnschrift', Roboto, sans-serif;
+    background: radial-gradient(ellipse 80% 50% at 50% -8%, #0e244c 0%, var(--bg) 62%);
     color: var(--text);
     min-height: 100vh;
     line-height: 1.6;
     overflow-x: hidden;
   }
-  #bg-circuit {
+  #bg-grid {
     position: fixed;
     inset: 0;
     width: 100%;
     height: 100%;
     z-index: 0;
     pointer-events: none;
-    opacity: 0.72;
-  }
-  body::after {
-    content: "";
-    position: fixed;
-    inset: 0;
-    pointer-events: none;
-    background: repeating-linear-gradient(
-      to bottom,
-      rgba(0,0,0,0.18) 0px,
-      rgba(0,0,0,0.18) 1px,
-      transparent 1px,
-      transparent 3px
-    );
-    z-index: 999;
+    opacity: 0.65;
   }
   .wrap {
     position: relative;
     z-index: 1;
-    max-width: 1080px;
+    max-width: 1120px;
     margin: 0 auto;
-    padding: 24px 20px 64px;
+    padding: 20px 22px 72px;
   }
   nav {
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 8px 0 32px;
+    padding: 10px 0 36px;
   }
   .brand {
     display: flex;
     align-items: center;
     gap: 12px;
-    font-family: 'Cascadia Mono', 'Bahnschrift', 'Consolas', sans-serif;
-    font-weight: 900;
-    font-size: 1.24rem;
-    letter-spacing: 1.8px;
-    color: var(--gold);
+    font-family: 'Bahnschrift', 'Cascadia Mono', ui-sans-serif, system-ui, sans-serif;
+    font-weight: 800;
+    font-size: 1.38rem;
+    letter-spacing: 0.22em;
+    color: #f8fafc;
     text-decoration: none;
   }
-  .brand-cyan {
-    background: linear-gradient(135deg, #f8fafc 15%, var(--cyan) 100%);
-    -webkit-background-clip: text;
-    -webkit-text-fill-color: transparent;
-  }
   .brand img {
-    width: 36px;
-    height: 36px;
-    border-radius: 9px;
-    filter: drop-shadow(0 0 10px rgba(255, 215, 0, 0.35));
+    width: 40px;
+    height: 40px;
+    border-radius: 10px;
+    filter: drop-shadow(0 0 12px rgba(56, 189, 248, 0.45));
   }
-  .nav-links { display: flex; gap: 18px; align-items: center; }
+  .brand-word {
+    position: relative;
+    display: inline-block;
+  }
+  .brand-word::after {
+    content: "";
+    position: absolute;
+    left: 0;
+    right: 0.22em;
+    bottom: -3px;
+    height: 2px;
+    border-radius: 2px;
+    background: linear-gradient(90deg, var(--cyan), var(--gold));
+  }
+  .nav-links {
+    display: flex;
+    gap: 20px;
+    align-items: center;
+  }
   .nav-links a {
     color: var(--muted);
     text-decoration: none;
@@ -93,94 +99,106 @@
     font-size: 0.94rem;
     transition: color 0.15s;
   }
-  .nav-links a:hover { color: var(--gold); }
+  .nav-links a:hover { color: #fff; }
   .ver-pill {
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
     font-size: 0.78rem;
     font-weight: 700;
-    padding: 3px 10px;
+    padding: 4px 11px;
     border-radius: 999px;
     background: rgba(56, 189, 248, 0.12);
-    border: 1px solid rgba(56, 189, 248, 0.35);
+    border: 1px solid rgba(56, 189, 248, 0.36);
     color: var(--cyan);
   }
 
   .hero {
     text-align: center;
-    padding: 18px 16px 32px;
+    padding: 8px 12px 38px;
   }
   .badge {
     display: inline-flex;
     align-items: center;
     gap: 8px;
-    background: rgba(255, 215, 0, 0.1);
-    border: 1px solid rgba(255, 215, 0, 0.35);
+    background: rgba(255, 215, 0, 0.08);
+    border: 1px solid rgba(255, 215, 0, 0.32);
     color: var(--gold);
-    padding: 5px 14px;
+    padding: 6px 15px;
     border-radius: 999px;
-    font-size: 0.8rem;
+    font-size: 0.78rem;
     font-weight: 700;
-    letter-spacing: 0.05em;
+    letter-spacing: 0.08em;
     text-transform: uppercase;
-    margin-bottom: 18px;
+    margin-bottom: 22px;
   }
   h1 {
-    font-size: clamp(2.2rem, 5vw, 3.6rem);
+    font-size: clamp(2.4rem, 5.4vw, 4rem);
     font-weight: 900;
-    line-height: 1.1;
-    margin-bottom: 16px;
-    background: linear-gradient(135deg, #ffffff 18%, var(--gold) 65%, var(--cyan) 100%);
+    line-height: 1.07;
+    letter-spacing: -0.02em;
+    margin-bottom: 18px;
+    background: linear-gradient(135deg, #ffffff 15%, var(--cyan) 58%, var(--gold) 100%);
     -webkit-background-clip: text;
     -webkit-text-fill-color: transparent;
   }
   .subtitle {
-    max-width: 700px;
-    margin: 0 auto 26px;
+    max-width: 720px;
+    margin: 0 auto 30px;
     color: var(--muted);
     font-size: 1.08rem;
   }
 
-  .arcade-strip {
+  .hero-actions {
     display: flex;
-    align-items: center;
+    gap: 12px;
     justify-content: center;
-    gap: 14px;
-    margin: 14px auto 28px;
-    height: 28px;
+    flex-wrap: wrap;
+    margin-bottom: 34px;
   }
-  .pac {
-    width: 24px;
-    height: 24px;
-    border-radius: 50%;
-    background: conic-gradient(transparent 35deg, var(--gold) 35deg 325deg, transparent 325deg);
-    animation: chomp 0.36s infinite alternate;
-    filter: drop-shadow(0 0 8px rgba(255, 215, 0, 0.55));
+  .btn-primary {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    background: linear-gradient(135deg, #ffd700 0%, #f59e0b 100%);
+    color: #060b18;
+    padding: 13px 24px;
+    border-radius: 10px;
+    font-weight: 800;
+    text-decoration: none;
+    font-size: 0.98rem;
+    box-shadow: 0 8px 26px rgba(255, 215, 0, 0.28);
+    transition: transform 0.14s, box-shadow 0.14s;
   }
-  @keyframes chomp {
-    from { background: conic-gradient(transparent 35deg, var(--gold) 35deg 325deg, transparent 325deg); }
-    to   { background: conic-gradient(transparent 5deg,  var(--gold) 5deg  355deg, transparent 355deg); }
+  .btn-primary:hover {
+    transform: translateY(-2px);
+    box-shadow: 0 12px 32px rgba(255, 215, 0, 0.36);
   }
-  .dot {
-    width: 7px;
-    height: 7px;
-    border-radius: 50%;
-    background: #fde68a;
-    box-shadow: 0 0 8px rgba(253, 230, 138, 0.5);
+  .btn-secondary {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    background: rgba(56, 189, 248, 0.1);
+    border: 1px solid rgba(56, 189, 248, 0.36);
+    color: var(--cyan);
+    padding: 13px 20px;
+    border-radius: 10px;
+    font-weight: 700;
+    text-decoration: none;
+    font-size: 0.95rem;
+    transition: background 0.14s, transform 0.14s;
   }
-  .dot.power {
-    width: 13px;
-    height: 13px;
-    background: var(--gold);
-    box-shadow: 0 0 14px var(--gold), 0 0 4px #fff;
+  .btn-secondary:hover {
+    background: rgba(56, 189, 248, 0.19);
+    transform: translateY(-1px);
   }
 
   .showcase-frame {
-    max-width: 840px;
-    margin: 0 auto 28px;
+    position: relative;
+    max-width: 920px;
+    margin: 0 auto 42px;
     border-radius: 18px;
     overflow: hidden;
-    border: 1px solid rgba(56, 189, 248, 0.34);
-    box-shadow: 0 22px 60px rgba(0, 0, 0, 0.65), 0 0 32px rgba(255, 215, 0, 0.12);
+    border: 1px solid rgba(56, 189, 248, 0.36);
+    box-shadow: 0 28px 72px rgba(0, 0, 0, 0.7), 0 0 42px rgba(56, 189, 248, 0.14);
   }
   .showcase-frame img {
     display: block;
@@ -189,84 +207,54 @@
   }
 
   .install-card {
-    background: linear-gradient(180deg, rgba(10, 20, 44, 0.9), rgba(6, 11, 24, 0.94));
-    backdrop-filter: blur(14px);
+    background: linear-gradient(180deg, rgba(10, 20, 44, 0.9), rgba(5, 10, 22, 0.95));
+    backdrop-filter: blur(16px);
     border: 1px solid var(--border);
     border-radius: 18px;
-    padding: 26px;
-    max-width: 840px;
-    margin: 0 auto 44px;
-    box-shadow: 0 24px 64px rgba(0,0,0,0.62), 0 0 36px rgba(56, 189, 248, 0.1);
+    padding: 28px;
+    max-width: 860px;
+    margin: 0 auto 56px;
+    box-shadow: 0 24px 64px rgba(0, 0, 0, 0.62), 0 0 36px rgba(56, 189, 248, 0.08);
   }
   .os-tabs {
     display: flex;
     gap: 10px;
     justify-content: center;
-    margin-bottom: 20px;
+    margin-bottom: 22px;
     flex-wrap: wrap;
   }
   .os-tab {
-    background: rgba(255,255,255,0.04);
-    border: 1px solid rgba(255,255,255,0.12);
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.12);
     color: var(--muted);
     padding: 9px 18px;
     border-radius: 10px;
     cursor: pointer;
     font-weight: 700;
-    font-size: 0.95rem;
+    font-size: 0.94rem;
     transition: all 0.15s;
   }
+  .os-tab:hover { border-color: rgba(56, 189, 248, 0.4); color: #e2e8f0; }
   .os-tab.active {
-    background: rgba(255, 215, 0, 0.14);
-    border-color: var(--gold);
-    color: var(--gold);
+    background: rgba(56, 189, 248, 0.14);
+    border-color: var(--cyan);
+    color: #fff;
   }
   .os-panel { display: none; text-align: left; }
   .os-panel.active { display: block; }
-
   .cta-row {
     display: flex;
     gap: 12px;
     flex-wrap: wrap;
     margin-bottom: 18px;
   }
-  .btn-primary {
-    display: inline-flex;
-    align-items: center;
-    gap: 9px;
-    background: linear-gradient(135deg, #ffd700 0%, #f59e0b 100%);
-    color: #070b14;
-    padding: 12px 22px;
-    border-radius: 10px;
-    font-weight: 800;
-    text-decoration: none;
-    font-size: 0.98rem;
-    box-shadow: 0 6px 22px rgba(255,215,0,0.28);
-    transition: transform 0.12s;
-  }
-  .btn-primary:hover { transform: translateY(-1px); }
-  .btn-secondary {
-    display: inline-flex;
-    align-items: center;
-    gap: 8px;
-    background: rgba(56, 189, 248, 0.12);
-    border: 1px solid rgba(56, 189, 248, 0.35);
-    color: var(--cyan);
-    padding: 12px 18px;
-    border-radius: 10px;
-    font-weight: 700;
-    text-decoration: none;
-    font-size: 0.95rem;
-  }
-  .btn-secondary:hover { background: rgba(56, 189, 248, 0.22); }
-
   .cmd-label {
-    font-size: 0.82rem;
+    font-size: 0.78rem;
     color: var(--muted);
-    font-weight: 600;
-    margin-bottom: 6px;
+    font-weight: 700;
+    margin-bottom: 7px;
     text-transform: uppercase;
-    letter-spacing: 0.04em;
+    letter-spacing: 0.06em;
   }
   .cmd-box {
     display: flex;
@@ -278,14 +266,14 @@
     border-radius: 10px;
     padding: 12px 14px;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
-    font-size: 0.88rem;
+    font-size: 0.87rem;
     color: #e2e8f0;
     overflow-x: auto;
   }
   .cmd-box code { white-space: nowrap; }
   .copy-btn {
-    background: rgba(255,215,0,0.15);
-    border: 1px solid rgba(255,215,0,0.4);
+    background: rgba(255, 215, 0, 0.14);
+    border: 1px solid rgba(255, 215, 0, 0.4);
     color: var(--gold);
     padding: 6px 12px;
     border-radius: 7px;
@@ -294,51 +282,32 @@
     cursor: pointer;
     flex-shrink: 0;
   }
-  .copy-btn:hover { background: rgba(255,215,0,0.25); }
+  .copy-btn:hover { background: rgba(255, 215, 0, 0.24); }
 
+  .section-head {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+    flex-wrap: wrap;
+  }
   .section-title {
-    font-size: 1.25rem;
+    font-size: 1.38rem;
     font-weight: 800;
     color: #f8fafc;
-    margin-bottom: 16px;
-    display: flex;
-    align-items: center;
-    gap: 10px;
+    letter-spacing: -0.01em;
   }
-  .grid {
-    display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(290px, 1fr));
-    gap: 16px;
-    margin-bottom: 40px;
-  }
-  .card {
-    background: var(--bg-card);
-    backdrop-filter: blur(10px);
-    border: 1px solid var(--border);
-    border-radius: 14px;
-    padding: 20px;
-    transition: border-color 0.15s, transform 0.15s;
-  }
-  .card:hover {
-    border-color: var(--border-gold);
-    transform: translateY(-2px);
-  }
-  .card-icon { font-size: 1.45rem; margin-bottom: 8px; }
-  .card h3 { color: #fff; font-size: 1.05rem; margin-bottom: 6px; }
-  .card p { color: var(--muted); font-size: 0.91rem; }
-  .card code {
-    color: var(--cyan);
-    background: rgba(56, 189, 248, 0.1);
-    padding: 1px 5px;
-    border-radius: 4px;
-    font-size: 0.84rem;
+  .section-sub {
+    color: var(--muted);
+    font-size: 0.92rem;
   }
 
   .worlds-row {
     display: flex;
     flex-wrap: wrap;
     gap: 10px;
-    margin-bottom: 40px;
+    margin-bottom: 48px;
   }
   .world-chip {
     display: inline-flex;
@@ -348,103 +317,153 @@
     border-radius: 999px;
     background: var(--bg-card);
     border: 1px solid rgba(148, 163, 184, 0.22);
-    font-size: 0.84rem;
+    font-size: 0.82rem;
     font-weight: 700;
     font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
   }
   .world-dot {
-    width: 10px;
-    height: 10px;
+    width: 9px;
+    height: 9px;
     border-radius: 50%;
+    box-shadow: 0 0 8px currentColor;
+  }
+
+  .grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+    gap: 16px;
+    margin-bottom: 48px;
+  }
+  .card {
+    background: var(--bg-card);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--border);
+    border-radius: 14px;
+    padding: 22px;
+    transition: border-color 0.16s, transform 0.16s;
+  }
+  .card:hover {
+    border-color: var(--border-gold);
+    transform: translateY(-2px);
+  }
+  .card-icon {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 38px;
+    height: 38px;
+    border-radius: 10px;
+    background: rgba(56, 189, 248, 0.1);
+    border: 1px solid rgba(56, 189, 248, 0.25);
+    font-size: 1.2rem;
+    margin-bottom: 12px;
+  }
+  .card h3 { color: #fff; font-size: 1.06rem; margin-bottom: 7px; }
+  .card p { color: var(--muted); font-size: 0.92rem; }
+  .card code {
+    color: var(--cyan);
+    background: rgba(56, 189, 248, 0.1);
+    padding: 1px 6px;
+    border-radius: 4px;
+    font-size: 0.84rem;
   }
 
   .shortcuts {
     background: var(--bg-card);
-    backdrop-filter: blur(10px);
+    backdrop-filter: blur(12px);
     border: 1px solid var(--border);
     border-radius: 14px;
-    padding: 22px;
+    padding: 24px;
   }
-  .shortcuts h2 { font-size: 1.18rem; color: var(--gold); margin-bottom: 14px; }
+  .shortcuts h2 {
+    font-size: 1.18rem;
+    color: var(--gold);
+    margin-bottom: 16px;
+    letter-spacing: 0.01em;
+  }
   .sc-grid {
     display: grid;
-    grid-template-columns: repeat(auto-fit, minmax(225px, 1fr));
-    gap: 10px 20px;
-    font-size: 0.89rem;
+    grid-template-columns: repeat(auto-fit, minmax(235px, 1fr));
+    gap: 11px 22px;
+    font-size: 0.9rem;
   }
-  .sc-item { display: flex; justify-content: space-between; align-items: center; gap: 10px; color: var(--muted); }
+  .sc-item {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    gap: 10px;
+    color: var(--muted);
+  }
   kbd {
     background: #03060d;
-    border: 1px solid rgba(56, 189, 248, 0.28);
+    border: 1px solid rgba(56, 189, 248, 0.3);
     border-radius: 5px;
     padding: 1px 7px;
     font-family: ui-monospace, monospace;
-    font-size: 0.8rem;
+    font-size: 0.78rem;
     color: #f8fafc;
   }
   footer {
     text-align: center;
-    margin-top: 44px;
+    margin-top: 52px;
+    padding-top: 22px;
+    border-top: 1px solid rgba(56, 189, 248, 0.14);
     color: var(--muted);
-    font-size: 0.88rem;
+    font-size: 0.89rem;
   }
   footer a { color: var(--cyan); text-decoration: none; }
   footer a:hover { text-decoration: underline; }
 </style>
 </head>
 <body>
-<canvas id="bg-circuit" aria-hidden="true"></canvas>
+<canvas id="bg-grid" aria-hidden="true"></canvas>
 <div class="wrap">
   <nav>
     <a class="brand" href="#">
-      <img src="icon.png" alt="GridCade">
-      <span>GRID<span class="brand-cyan">CADE</span></span>
+      <img src="icon.png" alt="Grid Logo">
+      <span class="brand-word">GRID</span>
     </a>
     <div class="nav-links">
-      <span class="ver-pill" id="ver-pill">v0.2.0</span>
+      <span class="ver-pill" id="ver-pill">v0.6.0</span>
+      <a href="#downloads">Download</a>
+      <a href="#features">Features</a>
       <a href="https://github.com/sageajnz-create/PacBrowse/releases/latest">Releases</a>
       <a href="https://github.com/sageajnz-create/PacBrowse">GitHub</a>
     </div>
   </nav>
 
   <section class="hero">
-    <div class="badge">Rust Native &bull; Windows, Linux / Bazzite, Android &amp; Android TV</div>
-    <h1>Browse Fast. Block Ads.<br>Play Pac-Man, Invaders &amp; Chess Anywhere.</h1>
+    <div class="badge">Rust Native &bull; Windows &bull; Linux / Bazzite &bull; Android &amp; TV</div>
+    <h1>Precision Browsing.<br>Zero Clutter. Built-In Arcade.</h1>
     <p class="subtitle">
-      GridCade (formerly PacBrowse) is a lightweight native web browser built in Rust with Edge WebView2 on Windows, Wayland/X11 WebKit2GTK on Linux, and a native WebView app on Android phones, tablets &amp; TV — featuring Ghost-Shield AdBlock, Chrome-parity split tabs &amp; downloads, and a built-in arcade with Pac-Man, Neon Invaders &amp; Chess on every New Tab &amp; Offline page.
+      <strong>Grid</strong> is a blazing-fast, lightweight native web browser built in Rust with Edge WebView2 on Windows, GTK3 + WebKit2GTK on Linux/Bazzite, and a native Android &amp; Android TV app — featuring Ghost-Shield AdBlock, WireGuard VPN, encrypted logins, Chrome-parity split tabs &amp; downloads, and built-in Pac-Man, Neon Invaders &amp; Chess.
     </p>
-
-    <div class="arcade-strip" aria-hidden="true">
-      <div class="pac"></div>
-      <div class="dot"></div>
-      <div class="dot power"></div>
-      <div class="dot"></div>
-      <span style="font-size:1.15rem;filter:drop-shadow(0 0 8px rgba(56,189,248,0.55))">🚀</span>
-      <div class="dot"></div>
-      <span style="font-size:1.25rem;color:var(--gold);filter:drop-shadow(0 0 8px rgba(255,215,0,0.55))">♞</span>
+    <div class="hero-actions">
+      <a class="btn-primary" href="#downloads">Download Grid</a>
+      <a class="btn-secondary" href="https://github.com/sageajnz-create/PacBrowse">View Source on GitHub</a>
     </div>
 
     <div class="showcase-frame">
-      <img src="showcase.jpg" alt="GridCade Arcade — Pac-Man, Chess, and Neon Invaders">
+      <img src="showcase.jpg" alt="Grid Browser Showcase — Pac-Man, Chess, and Neon Invaders">
     </div>
 
-    <div class="install-card">
+    <div class="install-card" id="downloads">
       <div class="os-tabs">
         <button class="os-tab active" data-os="linux">Linux / Bazzite (x86_64)</button>
         <button class="os-tab" data-os="windows">Windows 10 / 11 (x64)</button>
-        <button class="os-tab" data-os="android">Android (APK)</button>
+        <button class="os-tab" data-os="android">Android / TV (APK)</button>
       </div>
 
       <div class="os-panel active" id="panel-linux">
         <div class="cta-row">
-          <a class="btn-primary" href="https://github.com/sageajnz-create/PacBrowse/releases/latest/download/PacBrowseSetup-linux-x86_64">
-            Download GridCade Setup (Linux)
+          <a class="btn-primary" href="https://github.com/sageajnz-create/PacBrowse/releases/latest/download/GridSetup-linux-x86_64">
+            Download Grid Setup (Linux)
           </a>
-          <a class="btn-secondary" href="https://github.com/sageajnz-create/PacBrowse/releases/latest/download/PacBrowse-linux-x86_64.tar.gz">
+          <a class="btn-secondary" href="https://github.com/sageajnz-create/PacBrowse/releases/latest/download/Grid-linux-x86_64.tar.gz">
             Portable .tar.gz
           </a>
         </div>
-        <div class="cmd-label">One-Step Terminal Install (Bazzite / Fedora / Ubuntu)</div>
+        <div class="cmd-label">One-Step Terminal Install (Bazzite / Fedora / Ubuntu / Arch)</div>
         <div class="cmd-box">
           <code id="cmd-linux">curl -fsSL https://raw.githubusercontent.com/sageajnz-create/PacBrowse/main/install.sh | bash</code>
           <button class="copy-btn" data-copy="cmd-linux">Copy</button>
@@ -453,10 +472,10 @@
 
       <div class="os-panel" id="panel-windows">
         <div class="cta-row">
-          <a class="btn-primary" href="https://github.com/sageajnz-create/PacBrowse/releases/latest/download/PacBrowseSetup.exe">
-            Download GridCade Setup (.exe)
+          <a class="btn-primary" href="https://github.com/sageajnz-create/PacBrowse/releases/latest/download/GridSetup.exe">
+            Download Grid Setup (.exe)
           </a>
-          <a class="btn-secondary" href="https://github.com/sageajnz-create/PacBrowse/releases/latest/download/pacbrowse-windows-x86_64.exe">
+          <a class="btn-secondary" href="https://github.com/sageajnz-create/PacBrowse/releases/latest/download/grid-windows-x86_64.exe">
             Portable .exe
           </a>
           <a class="btn-secondary" href="https://github.com/sageajnz-create/PacBrowse/releases/latest">
@@ -472,57 +491,67 @@
 
       <div class="os-panel" id="panel-android">
         <div class="cta-row">
-          <a class="btn-primary" href="https://github.com/sageajnz-create/PacBrowse/releases/latest/download/PacBrowse-android.apk">
-            Download GridCade Android APK
+          <a class="btn-primary" href="https://github.com/sageajnz-create/PacBrowse/releases/latest/download/Grid-android.apk">
+            Download Grid Android APK
           </a>
           <a class="btn-secondary" href="https://github.com/sageajnz-create/PacBrowse/releases/latest">
             All Release Assets
           </a>
         </div>
-        <div class="cmd-label">Android 8.0+ (API 26+) &bull; Phones, Tablets &amp; Android TV &bull; Multi-tab WebView, Ghost-Shield AdBlock, Pac-Man, Neon Invaders &amp; Chess (D-pad / Remote / Gamepad), Sound Mixer</div>
+        <div class="cmd-label">Android 8.0+ (API 26+) &bull; Phones, Tablets &amp; Android TV &bull; D-pad, Remote, Gamepad &amp; Touch</div>
       </div>
     </div>
   </section>
 
-  <div class="section-title">🌌 5 Animated PCB &amp; ASCII Level Worlds</div>
-  <div class="worlds-row">
-    <div class="world-chip" style="border-color:rgba(56,189,248,0.45);color:#38bdf8"><span class="world-dot" style="background:#38bdf8"></span>LVL 1 &bull; NEON CIRCUIT</div>
-    <div class="world-chip" style="border-color:rgba(244,114,182,0.45);color:#f472b6"><span class="world-dot" style="background:#f472b6"></span>LVL 2 &bull; CYBER SYNTHWAVE</div>
-    <div class="world-chip" style="border-color:rgba(52,211,153,0.45);color:#34d399"><span class="world-dot" style="background:#34d399"></span>LVL 3 &bull; EMERALD MATRIX</div>
-    <div class="world-chip" style="border-color:rgba(251,146,60,0.45);color:#fb923c"><span class="world-dot" style="background:#fb923c"></span>LVL 4 &bull; SOLAR FORGE</div>
-    <div class="world-chip" style="border-color:rgba(186,230,253,0.45);color:#bae6fd"><span class="world-dot" style="background:#bae6fd"></span>LVL 5 &bull; FROSTBITE CORE</div>
-  </div>
+  <section id="features">
+    <div class="section-head">
+      <div class="section-title">Everything You Expect from a Modern Browser — Plus an Arcade</div>
+      <div class="section-sub">Fast native startup, tiny memory footprint, zero telemetry.</div>
+    </div>
 
-  <section class="grid">
-    <div class="card">
-      <div class="card-icon">🕹️</div>
-      <h3>Arcade Pac-Man, Neon Invaders &amp; Chess</h3>
-      <p>Play all three built-in games on <code>pacbrowse://newtab</code> or offline: authentic 1980 arcade audio for Pac-Man, wave-based neon shooting in Invaders, full-rules obsidian-and-gold Chess against 3 AI tiers, a live 4-channel Sound Mini Mixer, custom Pac styles, and separate global leaderboards.</p>
+    <div class="grid">
+      <div class="card">
+        <div class="card-icon">🕹️</div>
+        <h3>Built-In Arcade Hub</h3>
+        <p>Play full-parity <strong>Pac-Man</strong> (7 modes, 10 morphing courses, 5 skins), <strong>Neon Invaders</strong>, and full-rules <strong>Chess</strong> (3 AI levels) right on <code>grid://newtab</code> or offline — complete with sound mixer and global leaderboards.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon">🛡️</div>
+        <h3>Ghost-Shield AdBlock</h3>
+        <p>One-click toolbar shield with live counter, network-level and cosmetic filtering, YouTube ad skipping, popup blocking, per-domain whitelists, and custom rules in <code>grid://settings</code>.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon">⫼</div>
+        <h3>Split View &amp; Window Rejoin</h3>
+        <p>Drag tabs to reorder, drop onto another tab for resizable side-by-side Split View, pop tabs into new windows, or rejoin windows in a single click.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon">⬇️</div>
+        <h3>Chrome-Style Downloads</h3>
+        <p>Toolbar downloads dropdown with a live circular progress ring, plus a dismissible status shelf with pause, resume, cancel, open file, and show-in-folder actions.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon">🔒</div>
+        <h3>WireGuard VPN &amp; Encrypted Logins</h3>
+        <p>Bring-your-own WireGuard <code>.conf</code> for kernel-accelerated system VPN, plus local-only saved logins encrypted with Windows DPAPI or Linux Secret Service.</p>
+      </div>
+      <div class="card">
+        <div class="card-icon">⚡</div>
+        <h3>Native Rust &amp; <code>.grid</code> Saves</h3>
+        <p>Built on <code>tao</code> + <code>wry</code> for instant startup and tiny binaries. Supports browser bookmark import (including Flatpak), portable <code>.grid</code> arcade saves, Work Mode, 5 themes, and one-click self-updates.</p>
+      </div>
     </div>
-    <div class="card">
-      <div class="card-icon">⬇️</div>
-      <h3>Chrome-Style Downloads</h3>
-      <p>Toolbar downloads dropdown with a live circular progress ring, plus a dismissible download status shelf with pause, resume, cancel, open file, and show-in-folder controls.</p>
+
+    <div class="section-head">
+      <div class="section-title">5 Animated PCB &amp; ASCII Arcade Worlds</div>
+      <div class="section-sub">Built into the default Grid PCB skin.</div>
     </div>
-    <div class="card">
-      <div class="card-icon">⫼</div>
-      <h3>Split Tabs &amp; Window Rejoin</h3>
-      <p>Drag tabs to reorder, drop onto another tab for resizable side-by-side Split View, pop tabs out to new windows, or merge windows back together in one click.</p>
-    </div>
-    <div class="card">
-      <div class="card-icon">🛡️</div>
-      <h3>Ghost-Shield AdBlock</h3>
-      <p>One-click network-level and cosmetic ad blocking with live counter, YouTube ad skipping, popup blocking, per-domain whitelists, and custom filter rules.</p>
-    </div>
-    <div class="card">
-      <div class="card-icon">💼</div>
-      <h3>Work Mode &amp; 5 Themes</h3>
-      <p>Toggle Work Mode for a clean interactive ASCII backdrop &amp; clock, choose from 5 color themes + Dark/Light/System modes, and toggle CRT scanlines.</p>
-    </div>
-    <div class="card">
-      <div class="card-icon">⚡</div>
-      <h3>Native Rust &amp; Auto-Update</h3>
-      <p>Built on <code>tao</code> + <code>wry</code> for tiny footprint and instant startup, with browser bookmark migration (including Flatpak), <code>.pacbrowse</code> saves, and one-click self-updates.</p>
+    <div class="worlds-row">
+      <div class="world-chip" style="border-color:rgba(56,189,248,0.45);color:#38bdf8"><span class="world-dot" style="background:#38bdf8"></span>LVL 1 &bull; NEON CIRCUIT</div>
+      <div class="world-chip" style="border-color:rgba(244,114,182,0.45);color:#f472b6"><span class="world-dot" style="background:#f472b6"></span>LVL 2 &bull; CYBER SYNTHWAVE</div>
+      <div class="world-chip" style="border-color:rgba(52,211,153,0.45);color:#34d399"><span class="world-dot" style="background:#34d399"></span>LVL 3 &bull; EMERALD MATRIX</div>
+      <div class="world-chip" style="border-color:rgba(251,146,60,0.45);color:#fb923c"><span class="world-dot" style="background:#fb923c"></span>LVL 4 &bull; SOLAR FORGE</div>
+      <div class="world-chip" style="border-color:rgba(186,230,253,0.45);color:#bae6fd"><span class="world-dot" style="background:#bae6fd"></span>LVL 5 &bull; FROSTBITE CORE</div>
     </div>
   </section>
 
@@ -531,7 +560,7 @@
     <div class="sc-grid">
       <div class="sc-item"><span>New / Close Tab</span><span><kbd>Ctrl</kbd>+<kbd>T</kbd> / <kbd>Ctrl</kbd>+<kbd>W</kbd></span></div>
       <div class="sc-item"><span>Reopen Closed Tab</span><span><kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd></span></div>
-      <div class="sc-item"><span>Focus / Unfocus Address Bar</span><span><kbd>Esc</kbd> / <kbd>Ctrl</kbd>+<kbd>L</kbd></span></div>
+      <div class="sc-item"><span>Focus / Unfocus Address Bar</span><span><kbd>Ctrl</kbd>+<kbd>L</kbd> / <kbd>Esc</kbd></span></div>
       <div class="sc-item"><span>Bookmark / Find</span><span><kbd>Ctrl</kbd>+<kbd>D</kbd> / <kbd>Ctrl</kbd>+<kbd>F</kbd></span></div>
       <div class="sc-item"><span>History / Downloads</span><span><kbd>Ctrl</kbd>+<kbd>H</kbd> / <kbd>Ctrl</kbd>+<kbd>J</kbd></span></div>
       <div class="sc-item"><span>Switch Tabs</span><span><kbd>Ctrl</kbd>+<kbd>←</kbd> / <kbd>→</kbd></span></div>
@@ -543,7 +572,7 @@
   </section>
 
   <footer>
-    <p>GridCade (formerly PacBrowse) &bull; Open Source on <a href="https://github.com/sageajnz-create/PacBrowse">GitHub</a> &bull; Built with Rust</p>
+    <p><strong>Grid</strong> &bull; Open Source on <a href="https://github.com/sageajnz-create/PacBrowse">GitHub</a> &bull; Built with Rust &bull; Verified with SHA-256 Checksums</p>
   </footer>
 </div>
 
@@ -584,12 +613,11 @@
     })
     .catch(() => {});
 
-  // Lightweight animated PCB / ASCII blueprint backdrop
-  const cvs = document.getElementById('bg-circuit');
+  // Subtle animated architectural grid backdrop
+  const cvs = document.getElementById('bg-grid');
   const ctx = cvs && cvs.getContext('2d');
   if (cvs && ctx) {
     let w = 0, h = 0, last = 0;
-    const glyphs = '┌┐└┘┼═║·01:+░';
     function resize() {
       const dpr = Math.min(window.devicePixelRatio || 1, 2);
       w = window.innerWidth;
@@ -603,33 +631,31 @@
 
     function frame(now) {
       requestAnimationFrame(frame);
-      if (document.hidden || now - last < 34) return;
+      if (document.hidden || now - last < 40) return;
       last = now;
       ctx.clearRect(0, 0, w, h);
 
-      const step = 34;
+      const step = 48;
       const cols = Math.ceil(w / step);
       const rows = Math.ceil(h / step);
-      const t = now * 0.0012;
+      const t = now * 0.0009;
 
-      ctx.strokeStyle = 'rgba(56, 189, 248, 0.06)';
+      ctx.strokeStyle = 'rgba(56, 189, 248, 0.065)';
       ctx.lineWidth = 1;
       ctx.beginPath();
       for (let c = 0; c <= cols; c++) { ctx.moveTo(c * step, 0); ctx.lineTo(c * step, h); }
       for (let r = 0; r <= rows; r++) { ctx.moveTo(0, r * step); ctx.lineTo(w, r * step); }
       ctx.stroke();
 
-      ctx.font = '600 10px ui-monospace, Consolas, monospace';
-      ctx.textAlign = 'center';
-      ctx.textBaseline = 'middle';
       for (let r = 0; r <= rows; r++) {
         for (let c = 0; c <= cols; c++) {
-          const wave = 0.5 + 0.5 * Math.sin(c * 0.36 - t * 1.3 + r * 0.24);
-          if (wave < 0.58) continue;
-          const idx = Math.floor(wave * glyphs.length + c + r + t * 0.4) % glyphs.length;
-          ctx.globalAlpha = (wave - 0.52) * 0.45;
-          ctx.fillStyle = (c + r) % 7 === 0 ? '#ffd700' : '#38bdf8';
-          ctx.fillText(glyphs[idx], c * step + step * 0.5, r * step + step * 0.5);
+          const pulse = 0.5 + 0.5 * Math.sin(c * 0.55 - t * 1.4 + r * 0.35);
+          if (pulse < 0.84) continue;
+          ctx.globalAlpha = (pulse - 0.82) * 3.0;
+          ctx.fillStyle = (c + r) % 5 === 0 ? '#ffd700' : '#38bdf8';
+          ctx.beginPath();
+          ctx.arc(c * step, r * step, 1.8, 0, Math.PI * 2);
+          ctx.fill();
         }
       }
       ctx.globalAlpha = 1;

@@ -1,4 +1,4 @@
-package com.pacbrowse.app
+package com.grid.app
 
 import android.view.KeyEvent
 import org.json.JSONArray
@@ -62,7 +62,7 @@ object ControllerSupport {
     }
 
     /**
-     * Maps gamepad and Android TV remote keycodes into PacBrowse controller actions.
+     * Maps gamepad and Android TV remote keycodes into Grid controller actions.
      * TV remotes frequently emit SOURCE_KEYBOARD instead of SOURCE_DPAD and use
      * KEYCODE_ENTER / KEYCODE_MENU / KEYCODE_CHANNEL_* alongside DPAD keys.
      */

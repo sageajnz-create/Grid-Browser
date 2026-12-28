@@ -3,7 +3,7 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
-<title>New Tab — GridCade</title>
+<title>New Tab — Grid</title>
 <style>
     :root {
         --font-display: 'Bahnschrift', 'Franklin Gothic Medium', 'Trebuchet MS', sans-serif;
@@ -1380,10 +1380,10 @@
         <canvas id="work-bg-canvas"></canvas>
         <div class="landing-hub" id="landing-hub">
             <div class="brand-header">
-                <img class="brand-logo" src="/*ICON_DATA_URI*/" alt="GridCade" />
+                <img class="brand-logo" src="/*ICON_DATA_URI*/" alt="Grid" />
                 <div class="brand-wordmark">
-                    <span class="brand-title"><span class="bt-pac">GRID</span><span class="bt-browse">CADE</span></span>
-                    <span class="brand-sub">ARCADE &bull; CHESS &bull; SHIELD</span>
+                    <span class="brand-title"><span class="bt-browse">GRID</span></span>
+                    <span class="brand-sub">BROWSER &bull; ARCADE &bull; SHIELD</span>
                 </div>
             </div>
 
@@ -1614,7 +1614,7 @@
     </div>
 
 <script>
-    window.__PACBROWSE_HIGH_SCORE = /*HIGH_SCORE*/0;
+    window.__GRID_HIGH_SCORE = /*HIGH_SCORE*/0;
     let initPacStats = /*PACMAN_STATS_JSON*/{};
     let initInvadersStats = /*INVADERS_STATS_JSON*/{};
     let initChessStats = /*CHESS_STATS_JSON*/{};
@@ -1627,27 +1627,27 @@
         const dismiss = document.getElementById('restore-session-dismiss');
         if (!bar || !btn || !dismiss) return;
         const hasSession = Array.isArray(initRestoreSession) && initRestoreSession.length > 0;
-        const shown = sessionStorage.getItem('pacbrowse_restore_prompt_shown') === '1';
+        const shown = sessionStorage.getItem('grid_restore_prompt_shown') === '1';
         if (hasSession && !shown) {
             bar.style.display = 'inline-flex';
             bar.classList.add('show');
-            sessionStorage.setItem('pacbrowse_restore_prompt_shown', '1');
+            sessionStorage.setItem('grid_restore_prompt_shown', '1');
         }
         btn.addEventListener('click', () => {
             bar.style.display = 'none';
-            sessionStorage.setItem('pacbrowse_restore_prompt_shown', '1');
+            sessionStorage.setItem('grid_restore_prompt_shown', '1');
             try { window.ipc.postMessage(JSON.stringify({ type: 'restore_session' })); } catch (_) {}
         });
         dismiss.addEventListener('click', () => {
             bar.style.display = 'none';
-            sessionStorage.setItem('pacbrowse_restore_prompt_shown', '1');
+            sessionStorage.setItem('grid_restore_prompt_shown', '1');
             try { window.ipc.postMessage(JSON.stringify({ type: 'dismiss_restore_session' })); } catch (_) {}
         });
     })();
-    window.__PACBROWSE_LB_ENDPOINT = LB_ENDPOINT;
-    window.__PACBROWSE_PLAYER = initPacStats;
-    window.__PACBROWSE_INVADERS_HIGH = initInvadersStats.high_score || 0;
-    window.__PACBROWSE_CHESS_HIGH = initChessStats.high_score || 0;
+    window.__GRID_LB_ENDPOINT = LB_ENDPOINT;
+    window.__GRID_PLAYER = initPacStats;
+    window.__GRID_INVADERS_HIGH = initInvadersStats.high_score || 0;
+    window.__GRID_CHESS_HIGH = initChessStats.high_score || 0;
     const initParams = (() => {
         try { return new URLSearchParams(location.search); } catch (_) { return null; }
     })();
@@ -1656,11 +1656,11 @@
         return g === 'pacman' || g === 'invaders' || g === 'chess' ? g : null;
     })();
     const initQueryPlay = !!(initParams && initParams.get('play') === '1');
-    window.__PACBROWSE_INIT_GAME = initQueryGame;
-    window.__PACBROWSE_INIT_PLAY = initQueryPlay;
-    window.__PACBROWSE_ACTIVE_GAME = initQueryGame || (() => {
+    window.__GRID_INIT_GAME = initQueryGame;
+    window.__GRID_INIT_PLAY = initQueryPlay;
+    window.__GRID_ACTIVE_GAME = initQueryGame || (() => {
         try {
-            const saved = localStorage.getItem('pacbrowse_arcade_game');
+            const saved = localStorage.getItem('grid_arcade_game') || localStorage.getItem('pacbrowse_arcade_game');
             return saved === 'invaders' || saved === 'chess' ? saved : 'pacman';
         } catch (_) { return 'pacman'; }
     })();
@@ -1671,7 +1671,7 @@
         return mode === 'light' ? 'light' : 'dark';
     }
     let currentThemeCfg = initTheme || {};
-    window.__pacbrowseWorkMode = !currentThemeCfg.arcade_only && !!currentThemeCfg.work_mode;
+    window.__gridWorkMode = !currentThemeCfg.arcade_only && !!currentThemeCfg.work_mode;
     const THEME_ALIASES = { matrix: 'emerald', amber: 'crimson', frost: 'midnight' };
     function normalizeThemeAccent(accent) {
         return THEME_ALIASES[accent] || accent || 'arcade';
@@ -1689,7 +1689,7 @@
 
     const workReducedMotion = window.matchMedia ? window.matchMedia('(prefers-reduced-motion: reduce)') : null;
     function isWorkReducedMotion() {
-        return !!(workReducedMotion && workReducedMotion.matches);
+        return false;
     }
     function hexToRgba(hex, alpha) {
         const clean = String(hex || '').replace('#', '');
@@ -1721,19 +1721,19 @@
         rainDrops = Array.from({ length: cols }, (_, i) => ((i * 7) % 35) * 24);
     }
     window.addEventListener('resize', () => {
-        if (window.__pacbrowseWorkMode) {
+        if (window.__gridWorkMode) {
             resizeWorkCanvas();
             if (isWorkReducedMotion() && !document.hidden) drawWorkFrame(0, true);
         }
     });
 
     function spawnWorkRipple(x, y) {
-        if (!window.__pacbrowseWorkMode || isWorkReducedMotion()) return;
+        if (!window.__gridWorkMode || isWorkReducedMotion()) return;
         workRipples.push({ x, y, r: 0, alpha: 1.0 });
         if (workRipples.length > 6) workRipples.shift();
     }
     window.addEventListener('pointermove', (e) => {
-        if (!window.__pacbrowseWorkMode || isWorkReducedMotion()) return;
+        if (!window.__gridWorkMode || isWorkReducedMotion()) return;
         workPointer.vx = e.clientX - workPointer.x;
         workPointer.vy = e.clientY - workPointer.y;
         workPointer.x = e.clientX;
@@ -1741,7 +1741,7 @@
         workPointer.active = true;
     }, { passive: true });
     window.addEventListener('pointerdown', (e) => {
-        if (!window.__pacbrowseWorkMode || isWorkReducedMotion()) return;
+        if (!window.__gridWorkMode || isWorkReducedMotion()) return;
         if (e.target.closest('input, button, a, select, textarea, .landing-hub')) return;
         workPointer.x = e.clientX;
         workPointer.y = e.clientY;
@@ -1762,10 +1762,10 @@
             workClockMeta.textContent = `${day} • ${themeName} ASCII`;
         }
     }
-    setInterval(() => { if (window.__pacbrowseWorkMode) updateWorkClock(); }, 1000);
+    setInterval(() => { if (window.__gridWorkMode) updateWorkClock(); }, 1000);
 
     function drawWorkFrame(now, forceStatic = false) {
-        if (!window.__pacbrowseWorkMode || !workCtx || !workCanvas || document.hidden) {
+        if (!window.__gridWorkMode || !workCtx || !workCanvas || document.hidden) {
             workRafId = null;
             return;
         }
@@ -1933,7 +1933,7 @@
         } else if (document.body.classList.contains('arcade-only')) {
             on = false;
         }
-        window.__pacbrowseWorkMode = !!on;
+        window.__gridWorkMode = !!on;
         document.body.classList.toggle('work-mode', !!on);
         if (window.__setPacWorkMode) window.__setPacWorkMode(!!on);
         if (on && !document.hidden) {
@@ -1952,7 +1952,7 @@
             // Re-assert for a short window after first paint so a late host
             // __applyTheme(arcade) on launch can't keep .landing-hub hidden.
             const reassert = (n) => {
-                if (window.__pacbrowseWorkMode && !document.body.classList.contains('arcade-only')) {
+                if (window.__gridWorkMode && !document.body.classList.contains('arcade-only')) {
                     document.body.classList.remove('game-active');
                     document.body.classList.add('work-mode');
                     if (n > 0) requestAnimationFrame(() => reassert(n - 1));
@@ -1970,7 +1970,7 @@
                 cancelAnimationFrame(workRafId);
                 workRafId = null;
             }
-        } else if (window.__pacbrowseWorkMode) {
+        } else if (window.__gridWorkMode) {
             resizeWorkCanvas();
             updateWorkClock();
             if (isWorkReducedMotion()) {
@@ -1983,12 +1983,12 @@
     });
     if (workReducedMotion && workReducedMotion.addEventListener) {
         workReducedMotion.addEventListener('change', () => {
-            if (window.__pacbrowseWorkMode && !document.hidden) syncWorkMode(true);
+            if (window.__gridWorkMode && !document.hidden) syncWorkMode(true);
         });
     }
 
     window.__setTvMode = (on) => {
-        window.__PACBROWSE_TV_MODE = !!on;
+        window.__GRID_TV_MODE = !!on;
         document.body.classList.toggle('tv-mode', !!on);
     };
 
@@ -2054,7 +2054,7 @@
     const scoreboardTitleEl = document.getElementById('scoreboard-title');
 
     function getActiveGame() {
-        const g = window.__PACBROWSE_ACTIVE_GAME;
+        const g = window.__GRID_ACTIVE_GAME;
         return g === 'invaders' || g === 'chess' ? g : 'pacman';
     }
     function getStatsForGame(game) {
@@ -2246,8 +2246,8 @@
     if (dailyPlayBtn) {
         dailyPlayBtn.addEventListener('click', (e) => {
             e.stopPropagation();
-            if (window.__pacbrowseWorkMode) return;
-            window.__pacbrowsePacApi?.startDailyChallenge?.();
+            if (window.__gridWorkMode) return;
+            window.__gridPacApi?.startDailyChallenge?.();
         });
     }
 
@@ -2436,7 +2436,7 @@
     window.__onProfileUpdated = (updatedStats) => {
         const prevUsername = (initPacStats && initPacStats.username) || '';
         initPacStats = updatedStats;
-        window.__PACBROWSE_PLAYER = updatedStats;
+        window.__GRID_PLAYER = updatedStats;
         renderClaimArea();
         refreshVisibleBoard();
         const nextUsername = (initPacStats && initPacStats.username) || '';
@@ -2447,7 +2447,7 @@
 
     window.__onInvadersProfileUpdated = (updatedInvStats) => {
         initInvadersStats = updatedInvStats || {};
-        window.__PACBROWSE_INVADERS_HIGH = initInvadersStats.high_score || 0;
+        window.__GRID_INVADERS_HIGH = initInvadersStats.high_score || 0;
         refreshVisibleBoard();
         if (LB_ENDPOINT && getActiveGame() === 'invaders') {
             renderScoreboard();
@@ -2456,7 +2456,7 @@
 
     window.__onChessProfileUpdated = (updatedChessStats) => {
         initChessStats = updatedChessStats || {};
-        window.__PACBROWSE_CHESS_HIGH = initChessStats.high_score || 0;
+        window.__GRID_CHESS_HIGH = initChessStats.high_score || 0;
         refreshVisibleBoard();
         if (LB_ENDPOINT && getActiveGame() === 'chess') {
             renderScoreboard();
@@ -2498,27 +2498,27 @@
         const isArcadeOnly = document.body.classList.contains('arcade-only');
         const wasActive = document.body.classList.contains('game-active');
         const keepActive = isArcadeOnly || wasActive || !!autoStart;
-        window.__PACBROWSE_ACTIVE_GAME = next;
-        try { localStorage.setItem('pacbrowse_arcade_game', next); } catch (_) {}
+        window.__GRID_ACTIVE_GAME = next;
+        try { localStorage.setItem('grid_arcade_game', next); } catch (_) {}
         if (prev !== next) {
-            if (prev === 'pacman' && window.__pacbrowsePacApi) {
-                window.__pacbrowsePacApi.stopForSwitch();
-            } else if (prev === 'invaders' && window.__pacbrowseInvadersApi) {
-                window.__pacbrowseInvadersApi.stopForSwitch();
-            } else if (prev === 'chess' && window.__pacbrowseChessApi) {
-                window.__pacbrowseChessApi.stopForSwitch();
+            if (prev === 'pacman' && window.__gridPacApi) {
+                window.__gridPacApi.stopForSwitch();
+            } else if (prev === 'invaders' && window.__gridInvadersApi) {
+                window.__gridInvadersApi.stopForSwitch();
+            } else if (prev === 'chess' && window.__gridChessApi) {
+                window.__gridChessApi.stopForSwitch();
             }
         }
         syncArcadeGameUI(next);
-        if (next === 'pacman' && window.__pacbrowsePacApi) {
-            window.__pacbrowsePacApi.activate();
-            if (autoStart) window.__pacbrowsePacApi.startNewGame();
-        } else if (next === 'invaders' && window.__pacbrowseInvadersApi) {
-            window.__pacbrowseInvadersApi.activate();
-            if (autoStart) window.__pacbrowseInvadersApi.startNewGame();
-        } else if (next === 'chess' && window.__pacbrowseChessApi) {
-            window.__pacbrowseChessApi.activate();
-            if (autoStart) window.__pacbrowseChessApi.startNewGame();
+        if (next === 'pacman' && window.__gridPacApi) {
+            window.__gridPacApi.activate();
+            if (autoStart) window.__gridPacApi.startNewGame();
+        } else if (next === 'invaders' && window.__gridInvadersApi) {
+            window.__gridInvadersApi.activate();
+            if (autoStart) window.__gridInvadersApi.startNewGame();
+        } else if (next === 'chess' && window.__gridChessApi) {
+            window.__gridChessApi.activate();
+            if (autoStart) window.__gridChessApi.startNewGame();
         }
         if (!keepActive) {
             // invaders.js / chess.js activate() unconditionally sets body.game-active;
@@ -2755,7 +2755,7 @@
     function savePacStyle(patch) {
         const next = { ...getCurrentPacStyle(), ...patch };
         initPacStats.pac_style = next;
-        window.__PACBROWSE_PLAYER = initPacStats;
+        window.__GRID_PLAYER = initPacStats;
         syncPacModalButtons();
         renderClaimArea();
         refreshVisibleBoard();
@@ -2792,7 +2792,7 @@
     const siteCounts = new Map();
     const siteMeta = new Map();
     (initHistory || []).forEach(h => {
-        if (!h.url || h.url.startsWith('pacbrowse://')) return;
+        if (!h.url || h.url.startsWith('grid://') || h.url.startsWith('pacbrowse://')) return;
         try {
             const u = new URL(h.url);
             const key = u.hostname.replace(/^www\./, '');
@@ -2862,7 +2862,7 @@
     }
 
     function displayTitle(title, url) {
-        if (title && title !== 'New Tab' && title !== 'New Tab — GridCade' && title !== 'New Tab — PacBrowse') return title;
+        if (title && title !== 'New Tab' && title !== 'New Tab — Grid' && title !== 'New Tab — GridCade' && title !== 'New Tab — PacBrowse') return title;
         try {
             const u = new URL(url);
             if (u.protocol === 'http:' || u.protocol === 'https:') {
@@ -3038,7 +3038,7 @@
     window.addEventListener('keydown', (e) => {
         if (e.ctrlKey || e.altKey || e.metaKey) return;
         if (document.body.classList.contains('game-active')) return;
-        if (document.body.classList.contains('work-mode') || window.__pacbrowseWorkMode) return;
+        if (document.body.classList.contains('work-mode') || window.__gridWorkMode) return;
         if (document.body.classList.contains('arcade-only')) return;
         if (pacModal && pacModal.classList.contains('open')) return;
         const active = document.activeElement;
@@ -3081,7 +3081,7 @@
     })();
     ntInput.addEventListener('blur', () => setTimeout(() => ntSugg.classList.remove('visible'), 120));
     setTimeout(() => {
-        if (!document.body.classList.contains('game-active') && !document.body.classList.contains('arcade-only') && !(initQueryPlay && !window.__pacbrowseWorkMode)) {
+        if (!document.body.classList.contains('game-active') && !document.body.classList.contains('arcade-only') && !(initQueryPlay && !window.__gridWorkMode)) {
             ntInput.focus();
             ntInput.select();
         }
@@ -3153,10 +3153,10 @@
 <script>
     (function () {
         if (typeof window.__onDailyUpdated === 'function') {
-            window.__onDailyUpdated(window.__pacbrowsePacApi?.getDailyStatus?.() || null);
+            window.__onDailyUpdated(window.__gridPacApi?.getDailyStatus?.() || null);
         }
-        if (window.__PACBROWSE_INIT_PLAY && !window.__pacbrowseWorkMode) {
-            const target = window.__PACBROWSE_INIT_GAME || window.__PACBROWSE_ACTIVE_GAME || 'pacman';
+        if (window.__GRID_INIT_PLAY && !window.__gridWorkMode) {
+            const target = window.__GRID_INIT_GAME || window.__GRID_ACTIVE_GAME || 'pacman';
             if (typeof window.__setArcadeGame === 'function') {
                 window.__setArcadeGame(target, true);
             }

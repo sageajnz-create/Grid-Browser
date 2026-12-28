@@ -3,7 +3,7 @@
 //!
 //! The Muse extension pairs fine in Chrome, Edge and Opera GX but
 //! its pairing POST (`https://muse.ai/api/hatch/extension-pairing`)
-//! is instantly refused with a bare HTTP 403 inside GridCade, and
+//! is instantly refused with a bare HTTP 403 inside Grid, and
 //! neither the response body nor the extension service worker's
 //! console is visible from outside the browser. Two host-side levers
 //! exist, both applied through the `WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS`

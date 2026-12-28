@@ -1,6 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <style name="Theme.PacBrowse" parent="Theme.Material3.Dark.NoActionBar">
+    <style name="Theme.Grid" parent="Theme.Material3.Dark.NoActionBar">
         <item name="android:statusBarColor">@color/pac_bg</item>
         <item name="android:navigationBarColor">@color/pac_bg</item>
         <item name="android:windowBackground">@color/pac_bg</item>

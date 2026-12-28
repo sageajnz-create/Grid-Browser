@@ -266,7 +266,9 @@ impl AdBlocker {
         if !enabled {
             return false;
         }
-        if request_url.starts_with("pacbrowse://")
+        if request_url.starts_with("grid://")
+            || request_url.starts_with("grid-chrome://")
+            || request_url.starts_with("pacbrowse://")
             || request_url.starts_with("pacbrowse-chrome://")
             || request_url.starts_with("data:")
             || request_url.starts_with("blob:")
@@ -313,7 +315,13 @@ impl AdBlocker {
             host_raw
         };
 
-        if host == "pacbrowse.localhost" || host.starts_with("pacbrowse.") || host == "pacbrowse-chrome.index.html" {
+        if host == "grid.localhost"
+            || host.starts_with("grid.")
+            || host == "grid-chrome.index.html"
+            || host == "pacbrowse.localhost"
+            || host.starts_with("pacbrowse.")
+            || host == "pacbrowse-chrome.index.html"
+        {
             return false;
         }
 
@@ -774,6 +782,7 @@ mod tests {
         assert!(!s.contains("adBreakHeartbeatParams"));
         assert!(s.contains("'adPlacements', 'playerAds', 'adSlots'"));
         assert!(s.contains("enumerable: false"));
+        assert!(!s.contains("window.__grid"));
         assert!(!s.contains("window.__pacbrowse"));
         // YouTube feeds synthetic payloads through JSON.parse and
         // Response.prototype.json (j.s_/r.s_): both must stay pristine.
@@ -801,7 +810,9 @@ mod tests {
     #[test]
     fn test_cosmetic_script_no_bait_or_rate_tampering() {
         let s = AdBlocker::cosmetic_css(&HashSet::new());
+        assert!(!s.contains("__grid"));
         assert!(!s.contains("__pacbrowse"));
+        assert!(!s.contains("grid-adblock-cosmetic"));
         assert!(!s.contains("pacbrowse-adblock-cosmetic"));
         assert!(!s.contains("pbAdChecked"));
         assert!(!s.contains("dataset"));

@@ -311,7 +311,13 @@ pub fn install_tab_hooks(
                         })
                         .unwrap_or_else(|| "https://www.google.com".to_string());
 
-                    if !failed_url.contains("pacbrowse") && !failed_url.starts_with("about:") {
+                    if !failed_url.starts_with("grid://")
+                        && !failed_url.starts_with("http://grid.")
+                        && !failed_url.starts_with("https://grid.")
+                        && !failed_url.starts_with("grid-chrome://")
+                        && !failed_url.contains("pacbrowse")
+                        && !failed_url.starts_with("about:")
+                    {
                         let _ = proxy_nav.send_event(UserEvent::NavigationOffline {
                             tab_id,
                             failed_url,
@@ -331,7 +337,7 @@ pub fn install_tab_hooks(
     // 3. New window requests are handled by wry's `with_new_window_req_handler`
     //    (set in `build_tab_webview`), which can allow real popups for OAuth.
 
-    // 4. DownloadStarting -> suppress default WebView2 UI & track downloads in PacBrowse
+    // 4. DownloadStarting -> suppress default WebView2 UI & track downloads in Grid
     unsafe {
         if let Ok(core4) = core.cast::<ICoreWebView2_4>() {
             let mut token = 0i64;
@@ -688,7 +694,7 @@ fn read_extension_info(ext: &ICoreWebView2BrowserExtension) -> Option<BrowserExt
 fn extensions_dir() -> PathBuf {
     dirs::data_dir()
         .unwrap_or_else(|| PathBuf::from("."))
-        .join("PacBrowse")
+        .join("Grid")
         .join("extensions")
 }
 
@@ -857,7 +863,7 @@ pub fn sync_extensions_folder(webview: &WebView, dir: &Path, proxy: EventLoopPro
                                 && expected != registered_id
                             {
                                 eprintln!(
-                                    "pacbrowse: extension {} is registered under {registered_id}, expected {expected}, but no manifest key is available to migrate it",
+                                    "grid: extension {} is registered under {registered_id}, expected {expected}, but no manifest key is available to migrate it",
                                     path.display()
                                 );
                             }

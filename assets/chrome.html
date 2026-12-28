@@ -1064,7 +1064,7 @@
         max-width: 260px;
     }
 
-    /* GridCade Main Browser Menu (Comet-style with left flyout submenus) */
+    /* Grid Main Browser Menu (Comet-style with left flyout submenus) */
     /* Separate popup window for the settings menu: match original menu styling,
        only hide everything except the dropdown. Submenus use original .pm-submenu. */
     html.popup-settings { background: transparent; }
@@ -2170,13 +2170,15 @@
 <div class="chrome-root">
     <!-- Custom Frameless Titlebar & Tabs -->
     <div class="titlebar-row" id="titlebar-row">
-        <div class="brand-badge" id="brand-drag" title="GridCade">
-            <svg width="22" height="22" viewBox="0 0 38 38" fill="none">
-                <rect x="2" y="2" width="34" height="34" rx="6" style="fill:var(--c-chassis);stroke:var(--accent-2)" stroke-width="2"/>
-                <polygon points="13.5,12.5 12.2,8.2 16,10.5 18.2,7.2 20.5,11 18.8,12.5" style="fill:var(--accent)"/>
-                <path d="M20 19 L27 14.2 A9 9 0 0 0 18.5 11.5 C14.5 11.8 11.8 15 11.5 19 L14.8 20.4 L11.5 22.8 L13.2 26.5 L11.5 28.5 H23.5 L22 25.8 A9 9 0 0 0 27 23.8 Z" style="fill:var(--accent)"/>
-                <path d="M27.3 14.8 A9 9 0 0 1 27.3 23.2" style="stroke:var(--accent-2)" stroke-width="1.6" stroke-linecap="round"/>
-                <circle cx="20.5" cy="14.5" r="1.7" style="fill:var(--accent-2)"/>
+        <div class="brand-badge" id="brand-drag" title="Grid">
+            <svg width="22" height="22" viewBox="0 0 38 38" fill="none" aria-hidden="true">
+                <rect x="2" y="2" width="34" height="34" rx="7" style="fill:var(--c-chassis);stroke:var(--accent-2)" stroke-width="2"/>
+                <path d="M19 6.5 L19 31.5 M6.5 19 L31.5 19" style="stroke:var(--accent-2)" stroke-width="0.9" stroke-opacity="0.22"/>
+                <path d="M26.5 13.5 L22.5 9.5 H14.5 L9.5 14.5 V23.5 L14.5 28.5 H23.5 L28.5 23.5 V18.5 H19.5" style="stroke:var(--accent-2)" stroke-width="3.2" stroke-linecap="square" stroke-linejoin="miter"/>
+                <path d="M27.8 11.8 L22.5 9.5 L15.5 9.5 M10.8 25.2 L14.5 28.5 H23.5 L28.5 23.5 V18.5 H20" style="stroke:var(--accent)" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="miter"/>
+                <circle cx="20" cy="18.5" r="2" style="fill:var(--accent)"/>
+                <circle cx="26.5" cy="13.5" r="1.4" style="fill:var(--accent-2)"/>
+                <circle cx="14.5" cy="28.5" r="1.3" style="fill:var(--accent-2)"/>
             </svg>
         </div>
         <div class="tab-strip" id="tab-bar"></div>
@@ -2208,7 +2210,7 @@
         <button class="icon-btn" id="btn-reload" title="Reload (Ctrl+R)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
         </button>
-        <button class="icon-btn" id="btn-home" title="Home (GridCade Arcade New Tab)">
+        <button class="icon-btn" id="btn-home" title="Home (Grid Arcade New Tab)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
         </button>
 
@@ -2280,7 +2282,7 @@
     <div class="default-browser-bar hidden" id="default-browser-bar">
         <div class="db-bar-left">
             <span style="color:var(--accent);font-weight:700">★</span>
-            <span>Make GridCade your default browser?</span>
+            <span>Make Grid your default browser?</span>
         </div>
         <div class="db-bar-actions">
             <button type="button" class="db-bar-btn db-bar-btn-primary" id="db-bar-set">Set as Default</button>
@@ -2337,7 +2339,7 @@
     <div class="ctrl-cmd-backdrop" id="ctrl-cmd-backdrop">
         <div class="ctrl-cmd-panel" role="dialog" aria-label="Controller Menu">
             <div class="ctrl-cmd-head">
-                <span>🎮 GridCade Controls</span>
+                <span>🎮 Grid Controls</span>
                 <span class="ctrl-cmd-hints">[D-Pad] Move • [A] Select • [B/Start] Close</span>
             </div>
             <div class="ctrl-cmd-grid" id="ctrl-cmd-grid"></div>
@@ -2357,7 +2359,7 @@
         </div>
     </div>
 
-    <!-- GridCade Main Browser Menu -->
+    <!-- Grid Main Browser Menu -->
     <div class="settings-dropdown" id="settings-dropdown">
         <div class="pm-item">
             <div class="pm-left">
@@ -2666,7 +2668,7 @@
     document.getElementById('btn-back').addEventListener('click', () => sendIpc({ type: 'nav_back' }));
     document.getElementById('btn-forward').addEventListener('click', () => sendIpc({ type: 'nav_forward' }));
     document.getElementById('btn-reload').addEventListener('click', () => sendIpc({ type: 'nav_reload' }));
-    document.getElementById('btn-home').addEventListener('click', () => sendIpc({ type: 'navigate', url: 'pacbrowse://newtab' }));
+    document.getElementById('btn-home').addEventListener('click', () => sendIpc({ type: 'navigate', url: 'grid://newtab' }));
     document.getElementById('btn-star').addEventListener('click', () => sendIpc({ type: 'toggle_bookmark' }));
     document.getElementById('btn-adblock').addEventListener('click', () => sendIpc({ type: 'toggle_adblock' }));
     const sdVpnEl = document.getElementById('sd-vpn');
@@ -2677,7 +2679,7 @@
         if (targetOn && !cfg) {
             if (sdVpnEl) sdVpnEl.checked = false;
             closeSettingsDropdown();
-            sendIpc({ type: 'navigate', url: 'pacbrowse://settings' });
+            sendIpc({ type: 'navigate', url: 'grid://settings' });
             return;
         }
         if (sdVpnStatus) sdVpnStatus.textContent = targetOn ? 'Connecting VPN…' : 'Disconnecting VPN…';
@@ -2690,12 +2692,12 @@
         sdVpnEl.addEventListener('change', () => toggleVpnFromMenu(sdVpnEl.checked));
     }
     const pmVpnCfg = document.getElementById('pm-vpn-config');
-    if (pmVpnCfg) pmVpnCfg.addEventListener('click', () => { closeSettingsDropdown(); sendIpc({ type: 'navigate', url: 'pacbrowse://settings' }); });
+    if (pmVpnCfg) pmVpnCfg.addEventListener('click', () => { closeSettingsDropdown(); sendIpc({ type: 'navigate', url: 'grid://settings' }); });
     document.getElementById('btn-workmode').addEventListener('click', () => sendIpc({ type: 'toggle_work_mode' }));
     const btnBmNav = document.getElementById('btn-bookmarks');
-    if (btnBmNav) btnBmNav.addEventListener('click', () => sendIpc({ type: 'navigate', url: 'pacbrowse://bookmarks' }));
+    if (btnBmNav) btnBmNav.addEventListener('click', () => sendIpc({ type: 'navigate', url: 'grid://bookmarks' }));
     const btnHistNav = document.getElementById('btn-history');
-    if (btnHistNav) btnHistNav.addEventListener('click', () => sendIpc({ type: 'navigate', url: 'pacbrowse://history' }));
+    if (btnHistNav) btnHistNav.addEventListener('click', () => sendIpc({ type: 'navigate', url: 'grid://history' }));
     const downloadsDrop = document.getElementById('downloads-dropdown');
     const downloadsBtn = document.getElementById('btn-downloads');
     const dlBar = document.getElementById('download-bar');
@@ -3211,7 +3213,7 @@
     if (extPanel) extPanel.addEventListener('click', (e) => e.stopPropagation());
     const extManageGo = () => {
         closeExtPanel();
-        sendIpc({ type: 'navigate', url: 'pacbrowse://settings#extensions' });
+        sendIpc({ type: 'navigate', url: 'grid://settings#extensions' });
     };
     const extManageBtn = document.getElementById('ext-panel-manage');
     if (extManageBtn) extManageBtn.addEventListener('click', extManageGo);
@@ -3269,13 +3271,13 @@
     sendIpc({ type: 'get_extensions' });
     document.getElementById('dl-drop-all').addEventListener('click', () => {
         closeDownloadsDropdown();
-        sendIpc({ type: 'navigate', url: 'pacbrowse://downloads' });
+        sendIpc({ type: 'navigate', url: 'grid://downloads' });
     });
     document.getElementById('dl-drop-clear').addEventListener('click', () => {
         sendIpc({ type: 'clear_downloads' });
     });
     document.getElementById('dl-bar-all').addEventListener('click', () => {
-        sendIpc({ type: 'navigate', url: 'pacbrowse://downloads' });
+        sendIpc({ type: 'navigate', url: 'grid://downloads' });
     });
     document.getElementById('dl-bar-close').addEventListener('click', () => {
         sendIpc({ type: 'download_bar_toggled', open: false });
@@ -3501,7 +3503,7 @@
     });
     function openPacCustomizer() {
         closeSettingsDropdown();
-        sendIpc({ type: 'navigate', url: 'pacbrowse://newtab?customize=pac' });
+        sendIpc({ type: 'navigate', url: 'grid://newtab?customize=pac' });
     }
     document.getElementById('pm-claim-tag').addEventListener('click', async () => {
         closeSettingsDropdown();
@@ -3526,7 +3528,7 @@
     });
     document.getElementById('pm-extensions').addEventListener('click', () => {
         closeSettingsDropdown();
-        sendIpc({ type: 'navigate', url: 'pacbrowse://settings#extensions' });
+        sendIpc({ type: 'navigate', url: 'grid://settings#extensions' });
     });
     document.getElementById('pm-debug-targets').addEventListener('click', () => {
         closeSettingsDropdown();
@@ -3534,11 +3536,11 @@
     });
     document.getElementById('sd-full-btn').addEventListener('click', () => {
         closeSettingsDropdown();
-        sendIpc({ type: 'navigate', url: 'pacbrowse://settings' });
+        sendIpc({ type: 'navigate', url: 'grid://settings' });
     });
     document.getElementById('pm-new-tab').addEventListener('click', () => {
         closeSettingsDropdown();
-        sendIpc({ type: 'new_tab', url: 'pacbrowse://newtab' });
+        sendIpc({ type: 'new_tab', url: 'grid://newtab' });
     });
     document.getElementById('pm-close-tab').addEventListener('click', () => {
         closeSettingsDropdown();
@@ -3553,20 +3555,20 @@
     });
     document.getElementById('pm-bm-mgr').addEventListener('click', () => {
         closeSettingsDropdown();
-        sendIpc({ type: 'navigate', url: 'pacbrowse://bookmarks' });
+        sendIpc({ type: 'navigate', url: 'grid://bookmarks' });
     });
     document.getElementById('pm-history').addEventListener('click', (e) => {
         if (e.target.closest('.pm-submenu')) return;
         closeSettingsDropdown();
-        sendIpc({ type: 'navigate', url: 'pacbrowse://history' });
+        sendIpc({ type: 'navigate', url: 'grid://history' });
     });
     document.getElementById('pm-hist-all').addEventListener('click', () => {
         closeSettingsDropdown();
-        sendIpc({ type: 'navigate', url: 'pacbrowse://history' });
+        sendIpc({ type: 'navigate', url: 'grid://history' });
     });
     document.getElementById('pm-downloads').addEventListener('click', () => {
         closeSettingsDropdown();
-        sendIpc({ type: 'navigate', url: 'pacbrowse://downloads' });
+        sendIpc({ type: 'navigate', url: 'grid://downloads' });
     });
     document.getElementById('pm-find').addEventListener('click', () => {
         closeSettingsDropdown();
@@ -3574,11 +3576,11 @@
     });
     document.getElementById('pm-import-bm').addEventListener('click', () => {
         closeSettingsDropdown();
-        sendIpc({ type: 'navigate', url: 'pacbrowse://bookmarks' });
+        sendIpc({ type: 'navigate', url: 'grid://bookmarks' });
     });
     document.getElementById('pm-pacman').addEventListener('click', () => {
         closeSettingsDropdown();
-        sendIpc({ type: 'navigate', url: 'pacbrowse://newtab' });
+        sendIpc({ type: 'navigate', url: 'grid://newtab' });
     });
     document.getElementById('pm-exit').addEventListener('click', () => {
         closeSettingsDropdown();
@@ -3602,7 +3604,7 @@
     }
 
     function displayTitle(title, url) {
-        if (title && title !== 'New Tab' && title !== 'New Tab — GridCade' && title !== 'New Tab — PacBrowse') return title;
+        if (title && title !== 'New Tab' && title !== 'New Tab — Grid' && title !== 'New Tab — GridCade' && title !== 'New Tab — PacBrowse') return title;
         try {
             const u = new URL(url);
             if (u.protocol === 'http:' || u.protocol === 'https:') {
@@ -3765,7 +3767,7 @@
         renderOmniDropdown([]);
         clearTimeout(omniFetchTimer);
         const q = omnibox.value.trim();
-        if (!q || q.startsWith('http://') || q.startsWith('https://') || q.startsWith('pacbrowse://')) return;
+        if (!q || q.startsWith('http://') || q.startsWith('https://') || q.startsWith('grid://') || q.startsWith('grid://')) return;
         omniFetchTimer = setTimeout(() => {
             const old = document.getElementById('pac-omni-jsonp');
             if (old) old.remove();
@@ -3904,13 +3906,13 @@
                 let asset = null;
                 let isSetupExe = false;
                 if (currentPlatform === 'windows') {
-                    asset = assets.find(a => a.name === 'pacbrowse-windows-x86_64.exe');
+                    asset = assets.find(a => a.name === 'grid-windows-x86_64.exe') || assets.find(a => a.name === 'pacbrowse-windows-x86_64.exe');
                     if (!asset) {
-                        asset = assets.find(a => a.name === 'PacBrowseSetup.exe');
+                        asset = assets.find(a => a.name === 'GridSetup.exe') || assets.find(a => a.name === 'PacBrowseSetup.exe');
                         isSetupExe = true;
                     }
                 } else {
-                    asset = assets.find(a => a.name === 'PacBrowse-linux-x86_64.tar.gz');
+                    asset = assets.find(a => a.name === 'Grid-linux-x86_64.tar.gz') || assets.find(a => a.name === 'PacBrowse-linux-x86_64.tar.gz');
                 }
                 if (asset && asset.browser_download_url) {
                     pendingUpdate = { version: tag, url: asset.browser_download_url, isSetupExe };
@@ -4400,7 +4402,7 @@
             plus.className = 'new-tab-btn';
             plus.title = 'New Tab (Ctrl+T)';
             plus.textContent = '+';
-            plus.addEventListener('click', () => sendIpc({ type: 'new_tab', url: 'pacbrowse://newtab' }));
+            plus.addEventListener('click', () => sendIpc({ type: 'new_tab', url: 'grid://newtab' }));
             tabBar.appendChild(plus);
 
             const rejoinBtn = document.createElement('button');
@@ -4428,7 +4430,7 @@
         }
 
         if (document.activeElement !== omnibox) {
-            omnibox.value = state.activeUrl === 'pacbrowse://newtab' ? '' : (state.activeUrl || '');
+            omnibox.value = state.activeUrl === 'grid://newtab' ? '' : (state.activeUrl || '');
         }
         starBtn.classList.toggle('bookmarked', !!state.isBookmarked);
 
@@ -4917,10 +4919,10 @@
                 { icon: '✕', label: 'Close Tab', run: () => sendIpc({ type: 'close_tab', id: cachedActiveTabId }) },
                 { icon: '★', label: 'Bookmark', run: () => sendIpc({ type: 'shortcut', action: 'toggle_bookmark' }) },
                 { icon: isWork ? '🕹️' : '💼', label: isWork ? 'Arcade Mode' : 'Work Mode', run: () => sendIpc({ type: 'toggle_work_mode' }) },
-                { icon: '⭐', label: 'Bookmarks', run: () => sendIpc({ type: 'navigate', url: 'pacbrowse://bookmarks' }) },
-                { icon: '🕒', label: 'History', run: () => sendIpc({ type: 'navigate', url: 'pacbrowse://history' }) },
-                { icon: '⬇', label: 'Downloads', run: () => sendIpc({ type: 'navigate', url: 'pacbrowse://downloads' }) },
-                { icon: '⚙', label: 'Settings', run: () => sendIpc({ type: 'navigate', url: 'pacbrowse://settings' }) },
+                { icon: '⭐', label: 'Bookmarks', run: () => sendIpc({ type: 'navigate', url: 'grid://bookmarks' }) },
+                { icon: '🕒', label: 'History', run: () => sendIpc({ type: 'navigate', url: 'grid://history' }) },
+                { icon: '⬇', label: 'Downloads', run: () => sendIpc({ type: 'navigate', url: 'grid://downloads' }) },
+                { icon: '⚙', label: 'Settings', run: () => sendIpc({ type: 'navigate', url: 'grid://settings' }) },
                 { icon: '🛡', label: adOn ? 'AdBlock ON' : 'AdBlock OFF', run: () => sendIpc({ type: 'toggle_adblock' }) },
                 { icon: '🎨', label: 'Next Theme', run: () => {
                     const order = ['arcade', 'cyber', 'emerald', 'crimson', 'midnight'];
@@ -4940,7 +4942,7 @@
                         work_mode: !!cachedSettings.work_mode,
                     });
                 }},
-                { icon: '🎮', label: 'Arcade Hub', run: () => sendIpc({ type: 'navigate', url: 'pacbrowse://newtab' }) },
+                { icon: '🎮', label: 'Arcade Hub', run: () => sendIpc({ type: 'navigate', url: 'grid://newtab' }) },
                 { icon: '🔍', label: 'Find in Page', run: () => toggleFindBar(true) },
             ];
         }

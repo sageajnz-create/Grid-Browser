@@ -1,4 +1,4 @@
-package com.pacbrowse.app
+package com.grid.app
 
 import android.content.res.AssetManager
 import android.webkit.WebResourceResponse
@@ -9,14 +9,17 @@ import java.nio.charset.StandardCharsets
 
 object PageRenderer {
 
-    const val INTERNAL_ORIGIN = "https://pacbrowse.app"
+    const val INTERNAL_ORIGIN = "https://grid.app"
+    const val LEGACY_INTERNAL_ORIGIN = "https://pacbrowse.app"
 
     private val IPC_SHIM = """
         <script>
         if (!window.ipc) {
             window.ipc = {
                 postMessage: function(msg) {
-                    if (window.PacBrowseBridge && typeof window.PacBrowseBridge.postMessage === 'function') {
+                    if (window.GridBridge && typeof window.GridBridge.postMessage === 'function') {
+                        window.GridBridge.postMessage(typeof msg === 'string' ? msg : JSON.stringify(msg));
+                    } else if (window.PacBrowseBridge && typeof window.PacBrowseBridge.postMessage === 'function') {
                         window.PacBrowseBridge.postMessage(typeof msg === 'string' ? msg : JSON.stringify(msg));
                     }
                 }
@@ -26,21 +29,31 @@ object PageRenderer {
     """.trimIndent()
 
     fun toWebViewUrl(url: String): String {
-        if (!url.startsWith("pacbrowse://")) return url
-        val page = url.removePrefix("pacbrowse://").trimStart('/')
+        val page = when {
+            url.startsWith("grid://") -> url.removePrefix("grid://").trimStart('/')
+            url.startsWith("pacbrowse://") -> url.removePrefix("pacbrowse://").trimStart('/')
+            else -> return url
+        }
         return if (page.isEmpty()) "$INTERNAL_ORIGIN/newtab" else "$INTERNAL_ORIGIN/$page"
     }
 
     fun toDisplayUrl(url: String): String {
         if (url.startsWith(INTERNAL_ORIGIN)) {
             val path = url.removePrefix(INTERNAL_ORIGIN).trimStart('/')
-            return if (path.isEmpty()) "pacbrowse://newtab" else "pacbrowse://$path"
+            return if (path.isEmpty()) "grid://newtab" else "grid://$path"
+        }
+        if (url.startsWith(LEGACY_INTERNAL_ORIGIN)) {
+            val path = url.removePrefix(LEGACY_INTERNAL_ORIGIN).trimStart('/')
+            return if (path.isEmpty()) "grid://newtab" else "grid://$path"
+        }
+        if (url.startsWith("pacbrowse://")) {
+            return "grid://" + url.removePrefix("pacbrowse://")
         }
         return url
     }
 
     fun isInternalUrl(url: String): Boolean =
-        url.startsWith("pacbrowse://") || url.startsWith(INTERNAL_ORIGIN)
+        url.startsWith("grid://") || url.startsWith("pacbrowse://") || url.startsWith(INTERNAL_ORIGIN) || url.startsWith(LEGACY_INTERNAL_ORIGIN)
 
     fun interceptInternalRequest(
         url: String,
@@ -50,8 +63,10 @@ object PageRenderer {
         isDefaultBrowser: Boolean = false
     ): WebResourceResponse? {
         val rawPath = when {
+            url.startsWith("grid://") -> url.removePrefix("grid://").trimStart('/')
             url.startsWith("pacbrowse://") -> url.removePrefix("pacbrowse://").trimStart('/')
             url.startsWith(INTERNAL_ORIGIN) -> url.removePrefix(INTERNAL_ORIGIN).trimStart('/')
+            url.startsWith(LEGACY_INTERNAL_ORIGIN) -> url.removePrefix(LEGACY_INTERNAL_ORIGIN).trimStart('/')
             else -> return null
         }
         val path = rawPath.substringBefore('?').substringBefore('#')
@@ -209,6 +224,8 @@ object PageRenderer {
                     .replace("/*CHESS_ART_JSON*/{}", chessArtJson)
                     .replace("/*ICON_DATA_URI*/", "/icon.png")
                     .replace("/*ARCADE_BG_DATA_URI*/", "/arcade-bg.jpg")
+                    .replace("grid://icon.png", "/icon.png")
+                    .replace("grid://arcade-bg.jpg", "/arcade-bg.jpg")
                     .replace("pacbrowse://icon.png", "/icon.png")
                     .replace("pacbrowse://arcade-bg.jpg", "/arcade-bg.jpg")
                     .replace("/*HIGH_SCORE*/0", data.pacman.highScore.toString())
@@ -228,12 +245,12 @@ object PageRenderer {
         <!DOCTYPE html>
         <html>
         <head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-        <title>PacBrowse</title>
+        <title>Grid</title>
         <style>body{background:#080A14;color:#F1F5F9;font-family:sans-serif;padding:24px;}h2{color:#FFD700;}code{color:#38BDF8;}</style>
         </head>
         <body>
-        <h2>PacBrowse Page Unavailable</h2>
-        <p>Could not load internal page <code>pacbrowse://${page}</code>.</p>
+        <h2>Grid Page Unavailable</h2>
+        <p>Could not load internal page <code>grid://${page}</code>.</p>
         <p><code>${message.replace("<", "&lt;")}</code></p>
         </body>
         </html>

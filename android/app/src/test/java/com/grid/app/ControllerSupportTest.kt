@@ -1,4 +1,4 @@
-package com.pacbrowse.app
+package com.grid.app
 
 import android.view.KeyEvent
 import org.junit.Assert.assertEquals
@@ -47,15 +47,15 @@ class ControllerSupportTest {
 
     @Test
     fun parseGoogleSuggestJson_extractsSuggestionsSafely() {
-        val raw = """["pacbrowse",["pacbrowse github","pacbrowse android","pacbrowse theme"]]"""
+        val raw = """["grid",["grid github","grid android","grid theme"]]"""
         val parsed = ControllerSupport.parseGoogleSuggestJson(raw)
-        assertEquals(listOf("pacbrowse github", "pacbrowse android", "pacbrowse theme"), parsed)
+        assertEquals(listOf("grid github", "grid android", "grid theme"), parsed)
         assertEquals(emptyList<String>(), ControllerSupport.parseGoogleSuggestJson("not-json"))
     }
 
     @Test
     fun buildSyncedSuggestions_combinesBookmarksHistoryAndWeb() {
-        val bookmarks = listOf(Bookmark("1", "PacBrowse Repo", "https://github.com/sageajnz-create/PacBrowse", "2026-01-01"))
+        val bookmarks = listOf(Bookmark("1", "Grid Repo", "https://github.com/sageajnz-create/PacBrowse", "2026-01-01"))
         val history = listOf(HistoryEntry("GitHub Search", "https://github.com/explore", "2026-01-01"))
         val res = ControllerSupport.buildSyncedSuggestions(
             query = "git",
@@ -65,7 +65,7 @@ class ControllerSupportTest {
             history = history,
             webSuggestions = listOf("git clone", "github status")
         )
-        assertTrue(res.any { it.badge == "★" && it.value.contains("PacBrowse") })
+        assertTrue(res.any { it.badge == "★" && it.value.contains("Grid") })
         assertTrue(res.any { it.badge == "🕒" && it.value.contains("explore") })
         assertTrue(res.any { it.badge == "🔍" && it.value == "git clone" })
         assertTrue(res.any { it.badge == "🌐" && it.value == "https://git.com" })

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-echo "=== PacBrowse Linux / Bazzite Builder ==="
+echo "=== Grid Linux / Bazzite Builder ==="
 echo "Checking dependencies (gtk3, webkit2gtk-4.1, rustc/cargo)..."
 
 if ! command -v cargo >/dev/null 2>&1; then
@@ -18,27 +18,27 @@ if ! pkg-config --exists webkit2gtk-4.1 gtk+-3.0; then
     exit 1
 fi
 
-echo "Building PacBrowse browser (release)..."
-cargo build --release --bin pacbrowse
+echo "Building Grid browser (release)..."
+cargo build --release --bin grid
 
-echo "Building PacBrowse all-in-one setup (release)..."
-cargo build --release --bin pacbrowse-setup
+echo "Building Grid all-in-one setup (release)..."
+cargo build --release --bin grid-setup
 
 mkdir -p dist
-cp target/release/pacbrowse-setup dist/PacBrowseSetup-linux-x86_64
-chmod +x dist/PacBrowseSetup-linux-x86_64
+cp target/release/grid-setup dist/GridSetup-linux-x86_64
+chmod +x dist/GridSetup-linux-x86_64
 
-PKG_DIR="dist/pacbrowse-linux-pkg"
+PKG_DIR="dist/grid-linux-pkg"
 rm -rf "$PKG_DIR"
 mkdir -p "$PKG_DIR"
-cp target/release/pacbrowse "$PKG_DIR/pacbrowse"
-cp target/release/pacbrowse-setup "$PKG_DIR/PacBrowseSetup"
+cp target/release/grid "$PKG_DIR/grid"
+cp target/release/grid-setup "$PKG_DIR/GridSetup"
 cp assets/icon.png "$PKG_DIR/icon.png"
-chmod +x "$PKG_DIR/pacbrowse" "$PKG_DIR/PacBrowseSetup"
-tar -czf dist/PacBrowse-linux-x86_64.tar.gz -C "$PKG_DIR" .
+chmod +x "$PKG_DIR/grid" "$PKG_DIR/GridSetup"
+tar -czf dist/Grid-linux-x86_64.tar.gz -C "$PKG_DIR" .
 rm -rf "$PKG_DIR"
 
 echo ""
 echo "Done! Linux artifacts created:"
-echo "  dist/PacBrowseSetup-linux-x86_64   (all-in-one GUI installer)"
-echo "  dist/PacBrowse-linux-x86_64.tar.gz (portable archive)"
+echo "  dist/GridSetup-linux-x86_64   (all-in-one GUI installer)"
+echo "  dist/Grid-linux-x86_64.tar.gz (portable archive)"

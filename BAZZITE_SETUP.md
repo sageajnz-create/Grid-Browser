@@ -1,4 +1,4 @@
-# PacBrowse — Bazzite / Linux Build & Packaging Handoff
+# Grid — Bazzite / Linux Build & Packaging Handoff
 
 When opening this project from **Bazzite**, everything is already configured to build the Linux browser binary and all-in-one GUI installer.
 
@@ -13,11 +13,11 @@ chmod +x build-linux.sh
 ```
 
 ## Outputs
-`build-linux.sh` will compile `pacbrowse` and `pacbrowse-setup` in release mode and generate:
-- `dist/PacBrowseSetup-linux-x86_64` — all-in-one themed GUI installer (embeds `pacbrowse`, detects `~/.config` & Flatpak `~/.var/app` browsers for bookmark import, creates `.desktop` shortcuts)
-- `dist/PacBrowse-linux-x86_64.tar.gz` — portable Linux archive (`pacbrowse`, `PacBrowseSetup`, `icon.png`)
+`build-linux.sh` will compile `grid` and `grid-setup` in release mode and generate:
+- `dist/GridSetup-linux-x86_64` — all-in-one themed GUI installer (embeds `grid`, detects `~/.config` & Flatpak `~/.var/app` browsers for bookmark import, creates `.desktop` shortcuts)
+- `dist/Grid-linux-x86_64.tar.gz` — portable Linux archive (`grid`, `GridSetup`, `icon.png`)
 
 ## Notes for the Agent in Bazzite
 - Verify `cargo test` passes on Linux.
-- Ensure `dist/PacBrowseSetup-linux-x86_64` and `dist/PacBrowse-linux-x86_64.tar.gz` are built cleanly, and test launching `PacBrowseSetup-linux-x86_64`.
+- Ensure `dist/GridSetup-linux-x86_64` and `dist/Grid-linux-x86_64.tar.gz` are built cleanly, and test launching `GridSetup-linux-x86_64`.
 - Keep the user's personal `profiles/` directory excluded from any packaged release.

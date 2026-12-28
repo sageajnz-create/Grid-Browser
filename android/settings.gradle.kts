@@ -20,5 +20,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "PacBrowse"
+rootProject.name = "Grid"
 include(":app")
