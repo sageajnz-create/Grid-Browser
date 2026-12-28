@@ -38,7 +38,7 @@ class PageRendererTest {
         val data = BrowserData()
         val loader: (String) -> String = { name -> File(assetsRoot, name).readText() }
 
-        val newtab = PageRenderer.renderFromLoader("newtab", data, "", loader)
+        val newtab = PageRenderer.renderFromLoader("newtab", data, "", readAsset = loader)
         assertTrue(newtab.contains("PacBrowseBridge.postMessage"))
         assertFalse(newtab.contains("/*ICON_DATA_URI*/"))
         assertFalse(newtab.contains("/*ARCADE_BG_DATA_URI*/"))
@@ -49,7 +49,7 @@ class PageRendererTest {
         assertFalse(newtab.contains("/*CHESS_STATS_JSON*/{}"))
         assertTrue(newtab.contains("\"arcade_only\":false"))
 
-        val arcade = PageRenderer.renderFromLoader("arcade", data, "", loader)
+        val arcade = PageRenderer.renderFromLoader("arcade", data, "", readAsset = loader)
         assertTrue(arcade.contains("PacBrowseBridge.postMessage"))
         assertFalse(arcade.contains("/*ICON_DATA_URI*/"))
         assertFalse(arcade.contains("/*ARCADE_BG_DATA_URI*/"))
@@ -65,12 +65,12 @@ class PageRendererTest {
         assertTrue(arcade.contains("\"arcade_only\":true"))
         assertTrue(arcade.contains("\"work_mode\":false"))
 
-        val offline = PageRenderer.renderFromLoader("offline", data, "https://example.com", loader)
+        val offline = PageRenderer.renderFromLoader("offline", data, "https://example.com", readAsset = loader)
         assertTrue(offline.contains("https://example.com"))
         assertFalse(offline.contains("/*PACMAN_JS*/"))
         assertFalse(offline.contains("/*ARCADE_BG_DATA_URI*/"))
 
-        val settings = PageRenderer.renderFromLoader("settings", data, "", loader)
+        val settings = PageRenderer.renderFromLoader("settings", data, "", readAsset = loader)
         assertTrue(settings.contains("PacBrowseBridge.postMessage"))
         assertFalse(settings.contains("/*BROWSER_DATA_JSON*/{}"))
     }
