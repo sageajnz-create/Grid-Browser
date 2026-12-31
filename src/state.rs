@@ -331,8 +331,7 @@ impl BrowserData {
                 dirty = true;
             }
             for dl in &mut data.downloads {
-                if dl.status == "In Progress" || dl.status == "Started" || dl.status == "Paused" {
-                    dl.status = "Interrupted".to_string();
+                if reconcile_stale_download(dl) {
                     dirty = true;
                 }
             }
@@ -786,6 +785,38 @@ impl BrowserData {
             self.save();
         }
         added
+    }
+}
+
+/// Returns true when a download file exists at `path` with the exact
+/// expected `total_bytes`, all bytes have been received, and no sibling
+/// `.crdownload` temporary file remains.
+pub fn is_download_finalized_on_disk(path: &str, bytes_received: u64, total_bytes: u64) -> bool {
+    if path.trim().is_empty() || total_bytes == 0 || bytes_received < total_bytes {
+        return false;
+    }
+    let Ok(meta) = fs::metadata(path) else {
+        return false;
+    };
+    if !meta.is_file() || meta.len() != total_bytes {
+        return false;
+    }
+    !PathBuf::from(format!("{path}.crdownload")).exists()
+}
+
+/// Reconciles an in-flight download record loaded from disk after a previous
+/// session closed. Returns true if `dl.status` was changed.
+pub fn reconcile_stale_download(dl: &mut DownloadEntry) -> bool {
+    if matches!(dl.status.as_str(), "In Progress" | "Started" | "Paused") {
+        dl.status = if is_download_finalized_on_disk(&dl.path, dl.bytes_received, dl.total_bytes) {
+            "Completed"
+        } else {
+            "Interrupted"
+        }
+        .to_string();
+        true
+    } else {
+        false
     }
 }
 
@@ -1387,5 +1418,63 @@ mod tests {
                 ".grid save export must not contain `{forbidden}`"
             );
         }
+    }
+
+    #[test]
+    fn test_download_finalized_and_stale_reconciliation() {
+        let dir = std::env::temp_dir().join(format!(
+            "grid-dl-reconcile-test-{}",
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let final_path = dir.join("setup.exe");
+        let payload = b"hello world 12345";
+        fs::write(&final_path, payload).unwrap();
+        let path_str = final_path.to_string_lossy().to_string();
+        let len = payload.len() as u64;
+
+        let make_dl = |status: &str, path: &str, recv: u64, tot: u64| DownloadEntry {
+            id: "dl-test".to_string(),
+            filename: "setup.exe".to_string(),
+            url: "https://example.com/setup.exe".to_string(),
+            path: path.to_string(),
+            status: status.to_string(),
+            started_at: Utc::now(),
+            bytes_received: recv,
+            total_bytes: tot,
+        };
+
+        // Exact-size file without .crdownload reconciles to Completed.
+        assert!(is_download_finalized_on_disk(&path_str, len, len));
+        let mut dl = make_dl("In Progress", &path_str, len, len);
+        assert!(reconcile_stale_download(&mut dl));
+        assert_eq!(dl.status, "Completed");
+
+        // Already Completed entry is untouched.
+        assert!(!reconcile_stale_download(&mut dl));
+        assert_eq!(dl.status, "Completed");
+
+        // Wrong size reconciles to Interrupted.
+        assert!(!is_download_finalized_on_disk(&path_str, len + 10, len + 10));
+        let mut dl_short = make_dl("Paused", &path_str, len + 10, len + 10);
+        assert!(reconcile_stale_download(&mut dl_short));
+        assert_eq!(dl_short.status, "Interrupted");
+
+        // Missing file reconciles to Interrupted.
+        let missing = dir.join("missing.exe").to_string_lossy().to_string();
+        assert!(!is_download_finalized_on_disk(&missing, len, len));
+        let mut dl_missing = make_dl("Started", &missing, len, len);
+        assert!(reconcile_stale_download(&mut dl_missing));
+        assert_eq!(dl_missing.status, "Interrupted");
+
+        // Sibling .crdownload file prevents marking Completed.
+        let crdl = PathBuf::from(format!("{path_str}.crdownload"));
+        fs::write(&crdl, b"partial").unwrap();
+        assert!(!is_download_finalized_on_disk(&path_str, len, len));
+        let mut dl_crdl = make_dl("In Progress", &path_str, len, len);
+        assert!(reconcile_stale_download(&mut dl_crdl));
+        assert_eq!(dl_crdl.status, "Interrupted");
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }

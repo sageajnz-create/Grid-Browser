@@ -16,8 +16,20 @@ use webview2_com::{
 use windows::core::{BOOL, HSTRING, Interface, PWSTR, w};
 use wry::{WebView, WebViewExtWindows};
 
+struct TrackedDownload {
+    op: ICoreWebView2DownloadOperation,
+    path: String,
+    finished: Arc<std::sync::atomic::AtomicBool>,
+    full_bytes_since: Option<std::time::Instant>,
+}
+
+static ACTIVE_DOWNLOAD_COUNT: std::sync::atomic::AtomicUsize =
+    std::sync::atomic::AtomicUsize::new(0);
+static POLL_THREAD_RUNNING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
+
 thread_local! {
-    static ACTIVE_DOWNLOADS: std::cell::RefCell<std::collections::HashMap<String, ICoreWebView2DownloadOperation>> =
+    static ACTIVE_DOWNLOADS: std::cell::RefCell<std::collections::HashMap<String, TrackedDownload>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
     /// Registration ids of the document-start AdBlock scripts, keyed by the
     /// underlying ICoreWebView2 object pointer, so refresh can remove and
@@ -26,12 +38,115 @@ thread_local! {
         std::cell::RefCell::new(std::collections::HashMap::new());
 }
 
-/// (Re)registers the document-start scripts (YouTube player-response prune +
-/// cosmetic CSS/skipper) with the current blocker state baked in. Runs before
-/// any page script on every navigation, unlike the old post-load
-/// NavigationCompleted injection which YouTube's own scripts had already
-/// beaten. Called from `install_tab_hooks` and on every AdBlock toggle /
-/// settings save / whitelist change via `platform::refresh_adblock`.
+fn ensure_download_poller(proxy: &EventLoopProxy<UserEvent>) {
+    use std::sync::atomic::Ordering;
+    if POLL_THREAD_RUNNING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    let proxy_poll = proxy.clone();
+    std::thread::spawn(move || {
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(400));
+            if ACTIVE_DOWNLOAD_COUNT.load(Ordering::SeqCst) == 0 {
+                POLL_THREAD_RUNNING.store(false, Ordering::SeqCst);
+                if ACTIVE_DOWNLOAD_COUNT.load(Ordering::SeqCst) == 0 {
+                    break;
+                }
+                if POLL_THREAD_RUNNING.swap(true, Ordering::SeqCst) {
+                    break;
+                }
+            }
+            if proxy_poll.send_event(UserEvent::PollActiveDownloads).is_err() {
+                POLL_THREAD_RUNNING.store(false, Ordering::SeqCst);
+                break;
+            }
+        }
+    });
+}
+
+fn handle_download_state(
+    id: &str,
+    dl_op: &ICoreWebView2DownloadOperation,
+    finished: &Arc<std::sync::atomic::AtomicBool>,
+    proxy: &EventLoopProxy<UserEvent>,
+) {
+    use std::sync::atomic::Ordering;
+    let (status, remove_active, recv, tot, final_path) = unsafe {
+        let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
+        let _ = dl_op.State(&mut state);
+        let mut recv_i64 = 0i64;
+        let mut tot_i64 = 0i64;
+        let _ = dl_op.BytesReceived(&mut recv_i64);
+        let _ = dl_op.TotalBytesToReceive(&mut tot_i64);
+        let recv = recv_i64.max(0) as u64;
+        let tot = tot_i64.max(0) as u64;
+
+        let mut reason = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
+        let _ = dl_op.InterruptReason(&mut reason);
+
+        let (status, remove_active) = if state == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS {
+            ("In Progress".to_string(), false)
+        } else if state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED {
+            ("Completed".to_string(), true)
+        } else if reason == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED {
+            ("Paused".to_string(), false)
+        } else if reason == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED {
+            ("Cancelled".to_string(), true)
+        } else {
+            ("Failed".to_string(), true)
+        };
+
+        let final_path = {
+            let mut p = PWSTR::null();
+            dl_op.ResultFilePath(&mut p).ok().map(|_| take_pwstr(p))
+        };
+        (status, remove_active, recv, tot, final_path)
+    };
+
+    if remove_active {
+        if finished.swap(true, Ordering::AcqRel) {
+            return;
+        }
+        ACTIVE_DOWNLOADS.with(|map| {
+            let mut m = map.borrow_mut();
+            m.remove(id);
+            ACTIVE_DOWNLOAD_COUNT.store(m.len(), Ordering::SeqCst);
+        });
+    } else if finished.load(Ordering::Acquire) {
+        return;
+    }
+
+    let _ = proxy.send_event(UserEvent::DownloadStateChanged {
+        id: id.to_string(),
+        status,
+        bytes_received: recv,
+        total_bytes: if tot > 0 { tot } else { recv },
+        path: final_path,
+    });
+}
+
+/// Applies shared WebView2 profile defaults. Microsoft requires
+/// `IsReputationCheckingRequired` to be disabled on EVERY WebView sharing the
+/// user data folder; otherwise SmartScreen stays enabled for the profile and
+/// holds handled downloads in `IN_PROGRESS` waiting for a hidden "Keep" prompt.
+pub fn configure_webview_defaults(webview: &WebView) {
+    let controller = webview.controller();
+    unsafe {
+        if let Ok(core) = controller.CoreWebView2()
+            && let Ok(settings) = core.Settings()
+            && let Ok(settings8) = settings.cast::<ICoreWebView2Settings8>()
+        {
+            let _ = settings8.SetIsReputationCheckingRequired(false);
+        }
+    }
+}
+
+/// (Re)registers the document-start scripts (YouTube player-response prune,
+/// cosmetic CSS/skipper, and popup shield) with the current blocker state baked
+/// in. Runs before any page script on every navigation, unlike the old
+/// post-load NavigationCompleted injection which YouTube's own scripts had
+/// already beaten. Called from `install_tab_hooks` and on every AdBlock toggle
+/// / settings save / whitelist change via `platform::refresh_adblock`.
 pub fn refresh_adblock(webview: &WebView, shared: &Arc<RwLock<SharedBlockerState>>) {
     let controller = webview.controller();
     let core: ICoreWebView2 = unsafe {
@@ -46,22 +161,29 @@ pub fn refresh_adblock(webview: &WebView, shared: &Arc<RwLock<SharedBlockerState
             let _ = core.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(old_id.as_str()));
         }
     }
-    let (enabled, cosmetic, wl) = shared
+    let (enabled, cosmetic, block_popups, wl) = shared
         .read()
         .map(|g| {
             (
                 g.adblock_enabled,
                 g.cosmetic_filtering,
+                g.block_popups,
                 g.whitelisted_domains.clone(),
             )
         })
-        .unwrap_or((true, true, Default::default()));
-    if !enabled {
-        return;
+        .unwrap_or((true, true, true, Default::default()));
+    let mut script = String::new();
+    if enabled {
+        script.push_str(&AdBlocker::yt_early_prune_script(&wl));
+        if cosmetic {
+            script.push_str(&AdBlocker::cosmetic_css(&wl));
+        }
     }
-    let mut script = AdBlocker::yt_early_prune_script(&wl);
-    if cosmetic {
-        script.push_str(&AdBlocker::cosmetic_css(&wl));
+    if block_popups {
+        script.push_str(&AdBlocker::popup_shield_script(&wl));
+    }
+    if script.is_empty() {
+        return;
     }
     // NOTE: webview2-com converts PCWSTR completed-handler args to owned
     // Strings (see ClosureArg for PCWSTR) — `id` here is already a String.
@@ -205,6 +327,10 @@ pub fn install_tab_hooks(
             Err(_) => return,
         }
     };
+
+    // Disable SmartScreen reputation checks so handled downloads don't hang
+    // waiting on a hidden "Keep" prompt and get deleted on browser close.
+    configure_webview_defaults(webview);
 
     // Enable built-in password saving and form autofill so logins persist seamlessly
     unsafe {
@@ -374,10 +500,22 @@ pub fn install_tab_hooks(
 
                 let seq = DL_SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
                 let dl_id = format!("dl-{}-{seq}", chrono::Utc::now().timestamp_millis());
+                let finished = Arc::new(std::sync::atomic::AtomicBool::new(false));
 
                 ACTIVE_DOWNLOADS.with(|map| {
-                    map.borrow_mut().insert(dl_id.clone(), op.clone());
+                    let mut m = map.borrow_mut();
+                    m.insert(
+                        dl_id.clone(),
+                        TrackedDownload {
+                            op: op.clone(),
+                            path: path.clone(),
+                            finished: finished.clone(),
+                            full_bytes_since: None,
+                        },
+                    );
+                    ACTIVE_DOWNLOAD_COUNT.store(m.len(), std::sync::atomic::Ordering::SeqCst);
                 });
+                ensure_download_poller(&proxy_dl);
 
                 let _ = proxy_dl.send_event(UserEvent::DownloadStarted {
                     id: dl_id.clone(),
@@ -390,6 +528,7 @@ pub fn install_tab_hooks(
                 let last_emit_ms = Arc::new(std::sync::atomic::AtomicI64::new(0));
                 let proxy_prog = proxy_dl.clone();
                 let id_prog = dl_id.clone();
+                let finished_prog = finished.clone();
                 let mut tok_bytes = 0i64;
                 let _ = op.add_BytesReceivedChanged(
                     &BytesReceivedChangedEventHandler::create(Box::new(move |dl_op, _| {
@@ -410,63 +549,38 @@ pub fn install_tab_hooks(
                                 total_bytes: tot,
                             });
                         }
+                        let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
+                        if dl_op.State(&mut state).is_ok()
+                            && state != COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS
+                        {
+                            handle_download_state(&id_prog, &dl_op, &finished_prog, &proxy_prog);
+                        }
                         Ok(())
                     })),
                     &mut tok_bytes,
                 );
 
                 let proxy_state = proxy_dl.clone();
-                let id_state = dl_id;
+                let id_state = dl_id.clone();
+                let finished_state = finished.clone();
                 let mut tok_state = 0i64;
                 let _ = op.add_StateChanged(
                     &StateChangedEventHandler::create(Box::new(move |dl_op, _| {
                         let Some(dl_op) = dl_op else { return Ok(()) };
-                        let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
-                        let _ = dl_op.State(&mut state);
-                        let mut recv_i64 = 0i64;
-                        let mut tot_i64 = 0i64;
-                        let _ = dl_op.BytesReceived(&mut recv_i64);
-                        let _ = dl_op.TotalBytesToReceive(&mut tot_i64);
-                        let recv = recv_i64.max(0) as u64;
-                        let tot = tot_i64.max(0) as u64;
-
-                        let mut reason = COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON::default();
-                        let _ = dl_op.InterruptReason(&mut reason);
-
-                        let (status, remove_active) = if state == COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS {
-                            ("In Progress".to_string(), false)
-                        } else if state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED {
-                            ("Completed".to_string(), true)
-                        } else if reason == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_PAUSED {
-                            ("Paused".to_string(), false)
-                        } else if reason == COREWEBVIEW2_DOWNLOAD_INTERRUPT_REASON_USER_CANCELED {
-                            ("Cancelled".to_string(), true)
-                        } else {
-                            ("Failed".to_string(), true)
-                        };
-
-                        if remove_active {
-                            ACTIVE_DOWNLOADS.with(|map| {
-                                map.borrow_mut().remove(&id_state);
-                            });
-                        }
-
-                        let final_path = {
-                            let mut p = PWSTR::null();
-                            dl_op.ResultFilePath(&mut p).ok().map(|_| take_pwstr(p))
-                        };
-
-                        let _ = proxy_state.send_event(UserEvent::DownloadStateChanged {
-                            id: id_state.clone(),
-                            status,
-                            bytes_received: recv,
-                            total_bytes: if tot > 0 { tot } else { recv },
-                            path: final_path,
-                        });
+                        handle_download_state(&id_state, &dl_op, &finished_state, &proxy_state);
                         Ok(())
                     })),
                     &mut tok_state,
                 );
+
+                // Close the fast/instant-download race where the operation
+                // reaches a terminal state before `add_StateChanged` is wired.
+                let mut init_state = COREWEBVIEW2_DOWNLOAD_STATE::default();
+                if op.State(&mut init_state).is_ok()
+                    && init_state != COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS
+                {
+                    handle_download_state(&dl_id, &op, &finished, &proxy_dl);
+                }
 
                 Ok(())
             }));
@@ -502,11 +616,177 @@ pub fn install_tab_hooks(
     }
 }
 
+pub fn poll_active_downloads(proxy: &EventLoopProxy<UserEvent>) {
+    use std::sync::atomic::Ordering;
+    let keys: Vec<String> = ACTIVE_DOWNLOADS.with(|map| map.borrow().keys().cloned().collect());
+    for id in keys {
+        enum PollOutcome {
+            None,
+            Terminal {
+                op: ICoreWebView2DownloadOperation,
+                finished: Arc<std::sync::atomic::AtomicBool>,
+            },
+            DiskCompleted {
+                recv: u64,
+                tot: u64,
+                path: String,
+            },
+        }
+        let outcome = ACTIVE_DOWNLOADS.with(|map| {
+            let mut m = map.borrow_mut();
+            let Some(entry) = m.get_mut(&id) else {
+                return PollOutcome::None;
+            };
+            unsafe {
+                let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
+                if entry.op.State(&mut state).is_ok()
+                    && state != COREWEBVIEW2_DOWNLOAD_STATE_IN_PROGRESS
+                {
+                    return PollOutcome::Terminal {
+                        op: entry.op.clone(),
+                        finished: entry.finished.clone(),
+                    };
+                }
+                let mut recv_i64 = 0i64;
+                let mut tot_i64 = 0i64;
+                let _ = entry.op.BytesReceived(&mut recv_i64);
+                let _ = entry.op.TotalBytesToReceive(&mut tot_i64);
+                let recv = recv_i64.max(0) as u64;
+                let tot = tot_i64.max(0) as u64;
+                let final_path = {
+                    let mut p = PWSTR::null();
+                    entry
+                        .op
+                        .ResultFilePath(&mut p)
+                        .ok()
+                        .map(|_| take_pwstr(p))
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| entry.path.clone())
+                };
+                if crate::state::is_download_finalized_on_disk(&final_path, recv, tot) {
+                    let since = entry
+                        .full_bytes_since
+                        .get_or_insert_with(std::time::Instant::now);
+                    if since.elapsed() >= std::time::Duration::from_secs(1)
+                        && !entry.finished.swap(true, Ordering::AcqRel)
+                    {
+                        m.remove(&id);
+                        ACTIVE_DOWNLOAD_COUNT.store(m.len(), Ordering::SeqCst);
+                        return PollOutcome::DiskCompleted {
+                            recv,
+                            tot,
+                            path: final_path,
+                        };
+                    }
+                } else {
+                    entry.full_bytes_since = None;
+                }
+            }
+            PollOutcome::None
+        });
+        match outcome {
+            PollOutcome::None => {}
+            PollOutcome::Terminal { op, finished } => {
+                handle_download_state(&id, &op, &finished, proxy);
+            }
+            PollOutcome::DiskCompleted { recv, tot, path } => {
+                let _ = proxy.send_event(UserEvent::DownloadStateChanged {
+                    id,
+                    status: "Completed".to_string(),
+                    bytes_received: recv,
+                    total_bytes: tot,
+                    path: Some(path),
+                });
+            }
+        }
+    }
+    ACTIVE_DOWNLOADS.with(|map| {
+        ACTIVE_DOWNLOAD_COUNT.store(map.borrow().len(), Ordering::SeqCst);
+    });
+}
+
+pub fn reconcile_downloads_on_exit(data: &Arc<RwLock<crate::state::BrowserData>>) {
+    use std::sync::atomic::Ordering;
+    let updates: Vec<(String, bool, u64, u64, String)> = ACTIVE_DOWNLOADS.with(|map| {
+        let mut m = map.borrow_mut();
+        let mut out = Vec::new();
+        let mut to_remove = Vec::new();
+        for (id, entry) in m.iter() {
+            unsafe {
+                let mut state = COREWEBVIEW2_DOWNLOAD_STATE::default();
+                let _ = entry.op.State(&mut state);
+                let mut recv_i64 = 0i64;
+                let mut tot_i64 = 0i64;
+                let _ = entry.op.BytesReceived(&mut recv_i64);
+                let _ = entry.op.TotalBytesToReceive(&mut tot_i64);
+                let recv = recv_i64.max(0) as u64;
+                let tot = tot_i64.max(0) as u64;
+                let final_path = {
+                    let mut p = PWSTR::null();
+                    entry
+                        .op
+                        .ResultFilePath(&mut p)
+                        .ok()
+                        .map(|_| take_pwstr(p))
+                        .filter(|s| !s.is_empty())
+                        .unwrap_or_else(|| entry.path.clone())
+                };
+                let completed = state == COREWEBVIEW2_DOWNLOAD_STATE_COMPLETED
+                    || crate::state::is_download_finalized_on_disk(&final_path, recv, tot);
+                if completed {
+                    entry.finished.store(true, Ordering::Release);
+                    to_remove.push(id.clone());
+                }
+                out.push((id.clone(), completed, recv, tot, final_path));
+            }
+        }
+        for id in to_remove {
+            m.remove(&id);
+        }
+        ACTIVE_DOWNLOAD_COUNT.store(m.len(), Ordering::SeqCst);
+        out
+    });
+    if updates.is_empty() {
+        return;
+    }
+    if let Ok(mut g) = data.write() {
+        let mut changed = false;
+        for (id, completed, recv, tot, path) in updates {
+            if let Some(entry) = g.downloads.iter_mut().find(|d| d.id == id) {
+                if recv > entry.bytes_received {
+                    entry.bytes_received = recv;
+                    changed = true;
+                }
+                if tot > 0 && entry.total_bytes != tot {
+                    entry.total_bytes = tot;
+                    changed = true;
+                }
+                if !path.is_empty() && entry.path != path {
+                    entry.filename = Path::new(&path)
+                        .file_name()
+                        .and_then(|n| n.to_str())
+                        .unwrap_or(&entry.filename)
+                        .to_string();
+                    entry.path = path;
+                    changed = true;
+                }
+                if completed && entry.status != "Completed" {
+                    entry.status = "Completed".to_string();
+                    changed = true;
+                }
+            }
+        }
+        if changed {
+            g.save();
+        }
+    }
+}
+
 pub fn cancel_download(id: &str) {
     ACTIVE_DOWNLOADS.with(|map| {
-        if let Some(op) = map.borrow().get(id) {
+        if let Some(entry) = map.borrow().get(id) {
             unsafe {
-                let _ = op.Cancel();
+                let _ = entry.op.Cancel();
             }
         }
     });
@@ -514,9 +794,9 @@ pub fn cancel_download(id: &str) {
 
 pub fn pause_download(id: &str) {
     ACTIVE_DOWNLOADS.with(|map| {
-        if let Some(op) = map.borrow().get(id) {
+        if let Some(entry) = map.borrow().get(id) {
             unsafe {
-                let _ = op.Pause();
+                let _ = entry.op.Pause();
             }
         }
     });
@@ -524,9 +804,9 @@ pub fn pause_download(id: &str) {
 
 pub fn resume_download(id: &str) {
     ACTIVE_DOWNLOADS.with(|map| {
-        if let Some(op) = map.borrow().get(id) {
+        if let Some(entry) = map.borrow().get(id) {
             unsafe {
-                let _ = op.Resume();
+                let _ = entry.op.Resume();
             }
         }
     });

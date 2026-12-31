@@ -36,6 +36,8 @@ thread_local! {
         std::cell::RefCell::new(std::collections::HashMap::new());
     static COSMETIC_SCRIPTS: std::cell::RefCell<std::collections::HashMap<usize, UserScript>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
+    static POPUP_SHIELD_SCRIPTS: std::cell::RefCell<std::collections::HashMap<usize, UserScript>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
     static EXT_SCRIPTS: std::cell::RefCell<std::collections::HashMap<usize, Vec<UserScript>>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
     static EXT_STYLES: std::cell::RefCell<std::collections::HashMap<usize, Vec<UserStyleSheet>>> =
@@ -129,17 +131,18 @@ fn apply_content_blocker(wk: &webkit2gtk::WebView, shared: &Arc<RwLock<SharedBlo
     let Some(ucm) = wk.user_content_manager() else {
         return;
     };
-    let (enabled, cosmetic, wl, rules) = shared
+    let (enabled, cosmetic, block_popups, wl, rules) = shared
         .read()
         .map(|g| {
             (
                 g.adblock_enabled,
                 g.cosmetic_filtering,
+                g.block_popups,
                 g.whitelisted_domains.clone(),
                 g.custom_block_rules.clone(),
             )
         })
-        .unwrap_or((true, true, Default::default(), Vec::new()));
+        .unwrap_or((true, true, true, Default::default(), Vec::new()));
 
     ucm.remove_all_filters();
     let ucm_ptr: *mut webkit2gtk_sys::WebKitUserContentManager = ucm.to_glib_none().0;
@@ -154,9 +157,11 @@ fn apply_content_blocker(wk: &webkit2gtk::WebView, shared: &Arc<RwLock<SharedBlo
             ucm.remove_script(&prev);
         }
     });
-    if !enabled {
-        return;
-    }
+    POPUP_SHIELD_SCRIPTS.with(|map| {
+        if let Some(prev) = map.borrow_mut().remove(&ucm_key) {
+            ucm.remove_script(&prev);
+        }
+    });
 
     let mut block_patterns: Vec<String> = Vec::new();
     for d in &wl {
@@ -167,6 +172,24 @@ fn apply_content_blocker(wk: &webkit2gtk::WebView, shared: &Arc<RwLock<SharedBlo
         }
     }
     let block_refs: Vec<&str> = block_patterns.iter().map(|s| s.as_str()).collect();
+
+    if block_popups {
+        let popup_script = UserScript::new(
+            &AdBlocker::popup_shield_script(&wl),
+            UserContentInjectedFrames::TopFrame,
+            UserScriptInjectionTime::Start,
+            &["http://*/*", "https://*/*"],
+            &block_refs,
+        );
+        ucm.add_script(&popup_script);
+        POPUP_SHIELD_SCRIPTS.with(|map| {
+            map.borrow_mut().insert(ucm_key, popup_script);
+        });
+    }
+
+    if !enabled {
+        return;
+    }
     let yt_script = UserScript::new(
         &AdBlocker::yt_early_prune_script(&wl),
         UserContentInjectedFrames::TopFrame,
@@ -513,7 +536,15 @@ pub fn install_tab_hooks(
                             })
                             .unwrap_or((true, true, Default::default(), Vec::new(), None));
                         if block_popups
-                            && AdBlocker::should_block(adblock_on, &u, page_url.as_deref(), &wl, &rules)
+                            && AdBlocker::should_block_popup(
+                                block_popups,
+                                adblock_on,
+                                &u,
+                                page_url.as_deref(),
+                                &wl,
+                                &rules,
+                                false,
+                            )
                         {
                             let _ = popup_proxy.send_event(UserEvent::AdBlocked { tab_id });
                         } else {
@@ -543,7 +574,15 @@ pub fn install_tab_hooks(
             })
             .unwrap_or((true, true, Default::default(), Vec::new(), None));
         if block_popups
-            && AdBlocker::should_block(adblock_on, &target_url, page_url.as_deref(), &wl, &rules)
+            && AdBlocker::should_block_popup(
+                block_popups,
+                adblock_on,
+                &target_url,
+                page_url.as_deref(),
+                &wl,
+                &rules,
+                false,
+            )
         {
             let _ = proxy_pop.send_event(UserEvent::AdBlocked { tab_id });
             return None;

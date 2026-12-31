@@ -93,7 +93,14 @@ pub fn is_auth_popup_url(url: &str) -> bool {
             | "login.live.com"
             | "appleid.apple.com"
             | "id.twitch.tv"
-    ) || (host == "github.com" && path.starts_with("/login/oauth"))
+            | "auth0.com"
+            | "okta.com"
+            | "paypal.com"
+            | "checkout.stripe.com"
+    ) || host.ends_with(".auth0.com")
+        || host.ends_with(".okta.com")
+        || host.ends_with(".paypal.com")
+        || (host == "github.com" && path.starts_with("/login/oauth"))
         || (host.ends_with("facebook.com") && path.contains("/oauth"))
         || (host == "discord.com" && path.starts_with("/oauth"))
         || (host == "twitter.com" && path.contains("/oauth"))
@@ -103,6 +110,36 @@ pub fn is_auth_popup_url(url: &str) -> bool {
         || path.contains("/oauth")
         || path.contains("/gsi/")
         || path.contains("/sso/")
+}
+
+pub fn configure_webview_defaults(webview: &WebView) {
+    #[cfg(target_os = "windows")]
+    windows::configure_webview_defaults(webview);
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = webview;
+    }
+}
+
+pub fn poll_active_downloads(proxy: &EventLoopProxy<UserEvent>) {
+    #[cfg(target_os = "windows")]
+    windows::poll_active_downloads(proxy);
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = proxy;
+    }
+}
+
+pub fn reconcile_downloads_on_exit(data: &Arc<RwLock<crate::state::BrowserData>>) {
+    #[cfg(target_os = "windows")]
+    windows::reconcile_downloads_on_exit(data);
+
+    #[cfg(not(target_os = "windows"))]
+    {
+        let _ = data;
+    }
 }
 
 pub fn install_tab_hooks(

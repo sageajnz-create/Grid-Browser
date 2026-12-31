@@ -68,9 +68,64 @@ const BLOCKED_DOMAINS: &[&str] = &[
     "adsterra.com",
     "exoclick.com",
     "juicyads.com",
+    "juicyads.net",
     "trafficjunky.net",
     "hilltopads.net",
     "clickadu.com",
+    "monetag.com",
+    "alwingulla.com",
+    "acscdn.com",
+    "wpadmngr.com",
+    "tsyndicate.com",
+    "tsyndicate.net",
+    "onclickalgo.com",
+    "onclckds.com",
+    "onclickperformance.com",
+    "onclicksuper.com",
+    "onclkds.com",
+    "betteradsystem.com",
+    "clksite.com",
+    "adsco.re",
+    "galaksion.com",
+    "trafficstars.com",
+    "exosrv.com",
+    "realsrv.com",
+    "magsrv.com",
+    "pemsrv.com",
+    "exdynsrv.com",
+    "a-ads.com",
+    "profitablegatecpm.com",
+    "highcpmgate.com",
+    "highrevenuegate.com",
+    "effectivegatecpm.com",
+    "topcreativeformat.com",
+    "adskeeper.com",
+    "admaven.com",
+    "adcash.com",
+    "popunder.net",
+    "popmyads.com",
+    "zeroredirect.com",
+    "pushame.com",
+    "notifpush.com",
+    "xlirdr.com",
+    "mybetterdl.com",
+    "dolohen.com",
+    "glizauvo.net",
+    "whugesto.net",
+    "tzegilo.com",
+    "luglawhaulsano.net",
+    "bidgear.com",
+    "richpush.co",
+    "evadav.com",
+    "rollerads.com",
+    "clickaine.com",
+    "bidvertiser.com",
+    "infolinks.com",
+    "revrtb.com",
+    "adspyglass.com",
+    "plugrush.com",
+    "ero-advertising.com",
+    "adtng.com",
     // Social & Analytics Trackers
     "scorecardresearch.com",
     "quantserve.com",
@@ -138,6 +193,72 @@ const BLOCKED_PATH_PATTERNS: &[&str] = &[
     "/show_ads.js",
     "/adsbygoogle.js",
 ];
+
+/// Path/query patterns strongly indicative of popunder/click-redirector URLs.
+const BLOCKED_POPUP_PATTERNS: &[&str] = &[
+    "/afu.php",
+    "/popunder",
+    "/pop.php",
+    "/pu.php",
+    "/in/multi?",
+    "/click.php?",
+    "/clck.php",
+    "/redirect.php?",
+    "/out.php?",
+    "/go.php?",
+    "zoneid=",
+    "zone_id=",
+    "subid=",
+    "clickid=",
+    "adzone=",
+    "pop_id=",
+    "banner_id=",
+    "format=popunder",
+    "utm_source=pop",
+];
+
+/// Lowercased eTLD+1 approximation handling common two-part ccSLDs.
+pub fn base_domain(host: &str) -> String {
+    let clean = host.trim().trim_end_matches('.').to_ascii_lowercase();
+    let parts: Vec<&str> = clean.split('.').filter(|p| !p.is_empty()).collect();
+    if parts.len() <= 2 {
+        return parts.join(".");
+    }
+    let last2 = format!("{}.{}", parts[parts.len() - 2], parts[parts.len() - 1]);
+    let is_two_part_sld = matches!(
+        last2.as_str(),
+        "co.uk"
+            | "com.au"
+            | "co.nz"
+            | "com.br"
+            | "co.jp"
+            | "org.uk"
+            | "net.au"
+            | "gov.uk"
+            | "ac.uk"
+    );
+    if is_two_part_sld && parts.len() >= 3 {
+        parts[parts.len() - 3..].join(".")
+    } else {
+        last2
+    }
+}
+
+/// Returns true when `url_a` and `url_b` share the same registrable base domain.
+pub fn same_site(url_a: &str, url_b: Option<&str>) -> bool {
+    let Some(b) = url_b else {
+        return false;
+    };
+    let (Ok(ua), Ok(ub)) = (Url::parse(url_a), Url::parse(b)) else {
+        return false;
+    };
+    let (Some(ha), Some(hb)) = (ua.host_str(), ub.host_str()) else {
+        return false;
+    };
+    let ba = base_domain(ha);
+    let bb = base_domain(hb);
+    !ba.is_empty() && ba == bb
+}
 
 #[cfg(target_os = "linux")]
 fn regex_escape_basic(s: &str) -> String {
@@ -366,6 +487,401 @@ impl AdBlocker {
         }
 
         false
+    }
+
+    /// Returns true if a popup / new-window request should be blocked.
+    pub fn should_block_popup(
+        block_popups: bool,
+        adblock_enabled: bool,
+        popup_url: &str,
+        page_url: Option<&str>,
+        whitelisted_domains: &HashSet<String>,
+        custom_rules: &[String],
+        has_window_features: bool,
+    ) -> bool {
+        if !block_popups {
+            return false;
+        }
+        if !whitelisted_domains.is_empty()
+            && let Some(top) = page_url
+            && page_host_is_whitelisted(top, whitelisted_domains)
+        {
+            return false;
+        }
+        let lower = popup_url.trim().to_ascii_lowercase();
+        if lower.starts_with("grid://")
+            || lower.starts_with("grid-chrome://")
+            || lower.starts_with("pacbrowse://")
+            || lower.starts_with("chrome-extension://")
+            || lower.starts_with("extension://")
+            || lower.starts_with("magnet:")
+            || lower.starts_with("mailto:")
+        {
+            return false;
+        }
+        if crate::platform::is_auth_popup_url(popup_url) {
+            return false;
+        }
+        if lower == "about:blank" {
+            return !has_window_features;
+        }
+        if Self::should_block(
+            adblock_enabled || block_popups,
+            popup_url,
+            page_url,
+            whitelisted_domains,
+            custom_rules,
+        ) {
+            return true;
+        }
+        if !same_site(popup_url, page_url) {
+            if has_window_features {
+                return true;
+            }
+            for &pattern in BLOCKED_POPUP_PATTERNS {
+                if lower.contains(pattern) {
+                    return true;
+                }
+            }
+        }
+        false
+    }
+
+    /// Returns true if a URL should not be recorded into browser history
+    /// (blank/js pseudo-URLs, known ad/tracker domains, custom rules, or
+    /// popunder redirector patterns).
+    pub fn is_polluting_history_url(
+        url: &str,
+        block_popups: bool,
+        adblock_enabled: bool,
+        whitelisted_domains: &HashSet<String>,
+        custom_rules: &[String],
+    ) -> bool {
+        let trimmed = url.trim();
+        if trimmed.is_empty() {
+            return true;
+        }
+        let lower = trimmed.to_ascii_lowercase();
+        if lower.starts_with("about:") || lower.starts_with("javascript:") {
+            return true;
+        }
+        if block_popups || adblock_enabled {
+            return Self::should_block_popup(
+                true,
+                true,
+                trimmed,
+                None,
+                whitelisted_domains,
+                custom_rules,
+                false,
+            );
+        }
+        false
+    }
+
+    /// Document-start behavioral popup & click-hijack shield injected on
+    /// non-whitelisted, non-YouTube `http:`/`https:` pages when `block_popups`
+    /// is enabled.
+    pub fn popup_shield_script(whitelisted_domains: &HashSet<String>) -> String {
+        const JS: &str = r#"
+        (function() {
+            if (!/^https?:$/.test(location.protocol)) return;
+            var host = (location.hostname || '').toLowerCase();
+            if (!host) return;
+            if (host === 'youtube.com' || host.endsWith('.youtube.com') || host === 'youtube-nocookie.com' || host.endsWith('.youtube-nocookie.com')) return;
+            var WL = __WL__;
+            for (var i = 0; i < WL.length; i++) {
+                var w = WL[i];
+                if (w && (host === w || host.endsWith('.' + w))) return;
+            }
+            if (window.__gcPop) return;
+            try { Object.defineProperty(window, '__gcPop', { value: 1, configurable: true, enumerable: false }); } catch (_) { try { window.__gcPop = 1; } catch (__) {} }
+
+            var notifyBlocked = function() {
+                try {
+                    if (window.ipc && typeof window.ipc.postMessage === 'function') {
+                        window.ipc.postMessage(JSON.stringify({ type: 'popup_blocked' }));
+                    }
+                } catch (_) {}
+            };
+
+            var twoPartSlds = {
+                'co.uk': 1, 'com.au': 1, 'co.nz': 1, 'com.br': 1,
+                'co.jp': 1, 'org.uk': 1, 'net.au': 1, 'gov.uk': 1, 'ac.uk': 1
+            };
+            var baseDomain = function(h) {
+                var clean = String(h || '').toLowerCase().replace(/\.+$/, '');
+                var parts = clean.split('.').filter(Boolean);
+                if (parts.length <= 2) return parts.join('.');
+                var last2 = parts[parts.length - 2] + '.' + parts[parts.length - 1];
+                if (twoPartSlds[last2] && parts.length >= 3) {
+                    return parts.slice(parts.length - 3).join('.');
+                }
+                return last2;
+            };
+            var isSameSite = function(rawUrl) {
+                try {
+                    var u = new URL(rawUrl, location.href);
+                    if (u.protocol !== 'http:' && u.protocol !== 'https:') return true;
+                    return baseDomain(u.hostname) === baseDomain(location.hostname);
+                } catch (_) {
+                    return false;
+                }
+            };
+            var isAuthOrPay = function(rawUrl) {
+                try {
+                    var u = new URL(rawUrl, location.href);
+                    var h = (u.hostname || '').toLowerCase();
+                    var p = (u.pathname || '').toLowerCase();
+                    if (
+                        h === 'accounts.google.com' ||
+                        h === 'accounts.youtube.com' ||
+                        h === 'login.microsoftonline.com' ||
+                        h === 'login.live.com' ||
+                        h === 'appleid.apple.com' ||
+                        h === 'id.twitch.tv' ||
+                        h === 'auth0.com' || h.endsWith('.auth0.com') ||
+                        h === 'okta.com' || h.endsWith('.okta.com') ||
+                        h === 'paypal.com' || h.endsWith('.paypal.com') ||
+                        h === 'checkout.stripe.com' ||
+                        h === 'api.twitter.com'
+                    ) return true;
+                    if (h === 'github.com' && p.indexOf('/login/oauth') === 0) return true;
+                    if (h.endsWith('facebook.com') && p.indexOf('/oauth') !== -1) return true;
+                    if (h === 'discord.com' && p.indexOf('/oauth') === 0) return true;
+                    if ((h === 'twitter.com' || h === 'twitch.tv') && p.indexOf('/oauth') !== -1) return true;
+                    return p.indexOf('/oauth') !== -1 || p.indexOf('/gsi/') !== -1 || p.indexOf('/sso/') !== -1;
+                } catch (_) {
+                    return false;
+                }
+            };
+            var getOrigin = function(rawUrl) {
+                try { return new URL(rawUrl, location.href).origin; } catch (_) { return ''; }
+            };
+            var isInteractiveSafe = function(el) {
+                return !!(el && el.querySelector && el.querySelector('input,textarea,select,button,video,audio,canvas,form,dialog'));
+            };
+            var isTransparentBg = function(bg) {
+                if (!bg || bg === 'transparent') return true;
+                var m = bg.match(/^rgba?\(([^)]+)\)$/i);
+                if (!m) return false;
+                var parts = m[1].split(',').map(function(s) { return parseFloat(s.trim()); });
+                return parts.length >= 4 && parts[3] < 0.05;
+            };
+            var isClickHijackOverlay = function(el) {
+                if (!el || el.nodeType !== 1) return null;
+                var cur = el;
+                var steps = 0;
+                var vw = window.innerWidth || document.documentElement.clientWidth || 1;
+                var vh = window.innerHeight || document.documentElement.clientHeight || 1;
+                while (cur && cur !== document.body && cur !== document.documentElement && steps < 4) {
+                    steps++;
+                    var tag = cur.tagName;
+                    if (tag === 'DIV' || tag === 'A' || tag === 'SPAN' || tag === 'INS' || tag === 'IFRAME' || tag === 'ASIDE') {
+                        if (!isInteractiveSafe(cur)) {
+                            var cs = window.getComputedStyle(cur);
+                            if (cs && (cs.position === 'fixed' || cs.position === 'absolute') && cs.pointerEvents !== 'none' && cs.visibility !== 'hidden' && cs.display !== 'none') {
+                                var rect = cur.getBoundingClientRect();
+                                var isBlankAnchor = tag === 'A' && /^(_blank|_new)$/i.test(cur.getAttribute('target') || '');
+                                var minRatio = isBlankAnchor ? 0.30 : 0.45;
+                                if (rect.width >= vw * minRatio && rect.height >= vh * minRatio) {
+                                    var op = parseFloat(cs.opacity);
+                                    var invisible = (Number.isFinite(op) && op < 0.05) || (isTransparentBg(cs.backgroundColor) && (!cs.backgroundImage || cs.backgroundImage === 'none'));
+                                    var hasText = !!(cur.innerText && cur.innerText.trim().length > 0);
+                                    var hasMedia = !!(cur.querySelector && cur.querySelector('img,svg,video,audio,canvas,picture'));
+                                    var z = parseInt(cs.zIndex, 10);
+                                    var highZ = Number.isFinite(z) && z >= 100;
+                                    var topChild = cur.parentElement === document.body || cur.parentElement === document.documentElement;
+                                    if (invisible && !hasText && !hasMedia && (highZ || (topChild && tag !== 'A') || isBlankAnchor)) {
+                                        return cur;
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    cur = cur.parentElement;
+                }
+                return null;
+            };
+            var removeOverlay = function(el) {
+                try {
+                    el.style.setProperty('pointer-events', 'none', 'important');
+                    el.style.setProperty('display', 'none', 'important');
+                    if (el.parentNode) el.parentNode.removeChild(el);
+                } catch (_) {}
+            };
+
+            var lastGesture = { ts: 0, anchor: null, href: '', blockedPopupInTick: false };
+            var forwardingClick = false;
+
+            var handlePointerDown = function(e) {
+                if (!e || !e.isTrusted) return;
+                var ov = isClickHijackOverlay(e.target);
+                if (ov) {
+                    removeOverlay(ov);
+                    notifyBlocked();
+                }
+            };
+            window.addEventListener('pointerdown', handlePointerDown, true);
+            window.addEventListener('mousedown', handlePointerDown, true);
+
+            var handleClickCapture = function(e) {
+                if (!e || !e.isTrusted || forwardingClick) return;
+                var ov = isClickHijackOverlay(e.target);
+                if (ov) {
+                    e.preventDefault();
+                    e.stopImmediatePropagation();
+                    removeOverlay(ov);
+                    notifyBlocked();
+                    var beneath = null;
+                    try { beneath = document.elementFromPoint(e.clientX, e.clientY); } catch (_) {}
+                    if (beneath && beneath !== ov && beneath !== document.body && beneath !== document.documentElement) {
+                        forwardingClick = true;
+                        try {
+                            if (typeof beneath.focus === 'function') beneath.focus();
+                            if (typeof beneath.click === 'function') beneath.click();
+                        } catch (_) {}
+                        forwardingClick = false;
+                    }
+                    return;
+                }
+                var anchor = (e.target && e.target.closest) ? e.target.closest('a[href]') : null;
+                var href = '';
+                if (anchor) {
+                    try { href = anchor.href || ''; } catch (_) { href = ''; }
+                }
+                var gesture = { ts: Date.now(), anchor: anchor, href: href, blockedPopupInTick: false };
+                lastGesture = gesture;
+                if (anchor && href) {
+                    var rawAttr = (anchor.getAttribute('href') || '').trim();
+                    var targetAttr = (anchor.getAttribute('target') || '').trim().toLowerCase();
+                    if (
+                        rawAttr &&
+                        rawAttr.charAt(0) !== '#' &&
+                        !/^javascript:/i.test(rawAttr) &&
+                        (!targetAttr || targetAttr === '_self') &&
+                        isSameSite(href)
+                    ) {
+                        var startHref = location.href;
+                        setTimeout(function() {
+                            if (gesture.blockedPopupInTick && e.defaultPrevented && location.href === startHref) {
+                                try { location.assign(href); } catch (_) {}
+                            }
+                        }, 0);
+                    }
+                }
+            };
+            window.addEventListener('click', handleClickCapture, true);
+            window.addEventListener('auxclick', handleClickCapture, true);
+
+            var makeDummyWindow = function() {
+                var noop = function() {};
+                var dummyLoc = { href: 'about:blank', assign: noop, replace: noop, reload: noop };
+                var dummyDoc = { open: noop, write: noop, writeln: noop, close: noop, body: {}, head: {} };
+                return {
+                    closed: false,
+                    opener: null,
+                    location: dummyLoc,
+                    document: dummyDoc,
+                    focus: noop,
+                    blur: noop,
+                    close: noop,
+                    postMessage: noop
+                };
+            };
+
+            var origOpen = window.open;
+            if (typeof origOpen === 'function') {
+                window.open = function(url, target, features) {
+                    var rawUrl = (url === undefined || url === null) ? '' : String(url).trim();
+                    var lowerUrl = rawUrl.toLowerCase();
+                    var featStr = (features === undefined || features === null) ? '' : String(features).toLowerCase();
+                    var recent = (Date.now() - lastGesture.ts) <= 1500;
+                    var hasDialogSize = false;
+                    var wm = featStr.match(/(?:^|,|\s)width\s*=\s*(\d+)/);
+                    var hm = featStr.match(/(?:^|,|\s)height\s*=\s*(\d+)/);
+                    if (wm && hm) {
+                        var fw = parseInt(wm[1], 10);
+                        var fh = parseInt(hm[1], 10);
+                        hasDialogSize = fw > 0 && fw <= 1050 && fh > 0 && fh <= 1050;
+                    }
+                    if (rawUrl && isAuthOrPay(rawUrl)) {
+                        return origOpen.apply(this, arguments);
+                    }
+                    if (!rawUrl || lowerUrl === 'about:blank') {
+                        if (recent && hasDialogSize) {
+                            return origOpen.apply(this, arguments);
+                        }
+                    } else if (
+                        lowerUrl.indexOf('blob:') === 0 ||
+                        lowerUrl.indexOf('data:') === 0 ||
+                        lowerUrl.indexOf('magnet:') === 0 ||
+                        lowerUrl.indexOf('mailto:') === 0
+                    ) {
+                        if (recent) return origOpen.apply(this, arguments);
+                    } else if (recent && isSameSite(rawUrl)) {
+                        return origOpen.apply(this, arguments);
+                    } else if (recent && lastGesture.href && getOrigin(rawUrl) && getOrigin(rawUrl) === getOrigin(lastGesture.href)) {
+                        return origOpen.apply(this, arguments);
+                    }
+                    lastGesture.blockedPopupInTick = true;
+                    notifyBlocked();
+                    return makeDummyWindow();
+                };
+            }
+
+            var isNewWinTarget = function(t) {
+                var clean = String(t || '').trim().toLowerCase();
+                return clean !== '' && clean !== '_self' && clean !== '_parent' && clean !== '_top';
+            };
+
+            var origAnchorClick = HTMLAnchorElement.prototype.click;
+            if (typeof origAnchorClick === 'function') {
+                HTMLAnchorElement.prototype.click = function() {
+                    if (!forwardingClick && this && isNewWinTarget(this.getAttribute('target')) && !this.hasAttribute('download')) {
+                        var href = '';
+                        try { href = this.href || ''; } catch (_) { href = ''; }
+                        if (/^https?:/i.test(href) && !isSameSite(href) && !isAuthOrPay(href)) {
+                            var rect = null;
+                            try { rect = this.getBoundingClientRect(); } catch (_) {}
+                            var detached = !this.isConnected;
+                            var zeroSize = !rect || rect.width < 1 || rect.height < 1;
+                            var recent = (Date.now() - lastGesture.ts) <= 1500;
+                            var matchesGesture = recent && (lastGesture.anchor === this || (lastGesture.href && getOrigin(href) === getOrigin(lastGesture.href)));
+                            if (detached || zeroSize || !matchesGesture) {
+                                lastGesture.blockedPopupInTick = true;
+                                notifyBlocked();
+                                return;
+                            }
+                        }
+                    }
+                    return origAnchorClick.apply(this, arguments);
+                };
+            }
+
+            var origFormSubmit = HTMLFormElement.prototype.submit;
+            if (typeof origFormSubmit === 'function') {
+                HTMLFormElement.prototype.submit = function() {
+                    if (this && isNewWinTarget(this.getAttribute('target'))) {
+                        var action = '';
+                        try { action = this.action || location.href; } catch (_) { action = ''; }
+                        if (/^https?:/i.test(action) && !isSameSite(action) && !isAuthOrPay(action)) {
+                            var rect = null;
+                            try { rect = this.getBoundingClientRect(); } catch (_) {}
+                            var hiddenOrDetached = !this.isConnected || !rect || rect.width < 1 || rect.height < 1;
+                            if (hiddenOrDetached) {
+                                lastGesture.blockedPopupInTick = true;
+                                notifyBlocked();
+                                return;
+                            }
+                        }
+                    }
+                    return origFormSubmit.apply(this, arguments);
+                };
+            }
+        })();
+        "#;
+        JS.replace("__WL__", &whitelist_json(whitelisted_domains))
     }
 
     /// Generates WebKit Content Blocker JSON rules for Linux/WebKitGTK network-level blocking.
@@ -951,5 +1467,181 @@ mod tests {
         assert!(!s.contains("playbackRate"));
         assert!(s.contains("ytd-app ytd-rich-item-renderer"));
         assert!(s.contains("#movie_player"));
+    }
+
+    #[test]
+    fn test_same_site_and_base_domain() {
+        assert_eq!(base_domain("WWW.Example.COM"), "example.com");
+        assert_eq!(base_domain("sub.site.co.uk"), "site.co.uk");
+        assert_eq!(base_domain("cdn.foo.com.au"), "foo.com.au");
+        assert!(same_site(
+            "https://sub.example.com/a",
+            Some("https://www.example.com/b")
+        ));
+        assert!(!same_site(
+            "https://pop.evil.test/x",
+            Some("https://1337x.to/torrent/1")
+        ));
+        assert!(!same_site("https://example.com", None));
+    }
+
+    #[test]
+    fn test_should_block_popup_rules() {
+        let wl = HashSet::new();
+        let mut wl_site = HashSet::new();
+        wl_site.insert("1337x.to".to_string());
+
+        // Known popunder network domains blocked.
+        assert!(AdBlocker::should_block_popup(
+            true,
+            true,
+            "https://cdn.monetag.com/tag.js",
+            Some("https://1337x.to/"),
+            &wl,
+            &[],
+            false
+        ));
+        assert!(AdBlocker::should_block_popup(
+            true,
+            false,
+            "https://example-pop.com/afu.php?zoneid=123",
+            Some("https://1337x.to/"),
+            &wl,
+            &[],
+            false
+        ));
+        // Cross-site scripted popup with window features blocked.
+        assert!(AdBlocker::should_block_popup(
+            true,
+            true,
+            "https://rotating-domain.xyz/landing",
+            Some("https://1337x.to/"),
+            &wl,
+            &[],
+            true
+        ));
+        // about:blank without dialog features blocked; with features allowed.
+        assert!(AdBlocker::should_block_popup(
+            true,
+            true,
+            "about:blank",
+            Some("https://1337x.to/"),
+            &wl,
+            &[],
+            false
+        ));
+        assert!(!AdBlocker::should_block_popup(
+            true,
+            true,
+            "about:blank",
+            Some("https://1337x.to/"),
+            &wl,
+            &[],
+            true
+        ));
+        // OAuth popups allowed even with features.
+        assert!(!AdBlocker::should_block_popup(
+            true,
+            true,
+            "https://accounts.google.com/o/oauth2/v2/auth?client_id=x",
+            Some("https://example.com/"),
+            &wl,
+            &[],
+            true
+        ));
+        // Legitimate cross-site <a target="_blank"> without features/patterns allowed.
+        assert!(!AdBlocker::should_block_popup(
+            true,
+            true,
+            "https://github.com/rust-lang/rust",
+            Some("https://example.com/docs"),
+            &wl,
+            &[],
+            false
+        ));
+        // Whitelisted page and block_popups=false exempt popups.
+        assert!(!AdBlocker::should_block_popup(
+            true,
+            true,
+            "https://rotating-domain.xyz/landing",
+            Some("https://1337x.to/"),
+            &wl_site,
+            &[],
+            true
+        ));
+        assert!(!AdBlocker::should_block_popup(
+            false,
+            true,
+            "https://cdn.monetag.com/tag.js",
+            Some("https://1337x.to/"),
+            &wl,
+            &[],
+            true
+        ));
+    }
+
+    #[test]
+    fn test_is_polluting_history_url() {
+        let wl = HashSet::new();
+        assert!(AdBlocker::is_polluting_history_url("", true, true, &wl, &[]));
+        assert!(AdBlocker::is_polluting_history_url(
+            "about:blank",
+            true,
+            true,
+            &wl,
+            &[]
+        ));
+        assert!(AdBlocker::is_polluting_history_url(
+            "javascript:void(0)",
+            true,
+            true,
+            &wl,
+            &[]
+        ));
+        assert!(AdBlocker::is_polluting_history_url(
+            "https://ad.monetag.com/go",
+            true,
+            true,
+            &wl,
+            &[]
+        ));
+        assert!(AdBlocker::is_polluting_history_url(
+            "https://random-rotator.xyz/afu.php?zoneid=99",
+            true,
+            true,
+            &wl,
+            &[]
+        ));
+        assert!(!AdBlocker::is_polluting_history_url(
+            "https://1337x.to/torrent/12345/example/",
+            true,
+            true,
+            &wl,
+            &[]
+        ));
+        assert!(!AdBlocker::is_polluting_history_url(
+            "https://github.com/rust-lang/rust",
+            true,
+            true,
+            &wl,
+            &[]
+        ));
+    }
+
+    #[test]
+    fn test_popup_shield_script_contracts() {
+        let mut wl = HashSet::new();
+        wl.insert("trusted.example".to_string());
+        let s = AdBlocker::popup_shield_script(&wl);
+        assert!(s.contains("\"trusted.example\""));
+        assert!(!s.contains("__WL__"));
+        assert!(!s.contains("__pacbrowse"));
+        assert!(!s.contains("__grid"));
+        assert!(s.contains("youtube.com"));
+        assert!(s.contains("isClickHijackOverlay"));
+        assert!(s.contains("window.open = function"));
+        assert!(s.contains("HTMLAnchorElement.prototype.click"));
+        assert!(s.contains("HTMLFormElement.prototype.submit"));
+        assert!(s.contains("popup_blocked"));
     }
 }

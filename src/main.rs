@@ -378,6 +378,9 @@ enum IpcMsg {
     /// Sent by the injected history hook when an SPA changes the address
     /// without a real navigation. The host validates the origin before use.
     UrlChanged { url: String },
+    /// Sent by the injected popup shield when a popup or click-hijack overlay
+    /// is suppressed inside a page.
+    PopupBlocked,
     NewTab { url: Option<String> },
     CloseTab { id: u64 },
     SwitchTab { id: u64 },
@@ -1070,15 +1073,17 @@ fn build_tab_webview(
         // This is the hook that decides Allow (real popup), Deny or tab.
         let shared_pop = shared_blocker.clone();
         let proxy_pop = proxy.clone();
-        builder = builder.with_new_window_req_handler(move |uri, _features| {
+        let last_cross_site_popup_ms = std::sync::atomic::AtomicI64::new(0);
+        builder = builder.with_new_window_req_handler(move |uri, features| {
             // OAuth / SSO popups must stay real popups so the provider can
-            // hand the token back to the opener script. `about:blank` is
-            // included because Google Identity Services opens a blank popup
-            // first and navigates it from the opener; WebView2 only raises
-            // this event after user activation.
-            if uri == "about:blank" || platform::is_auth_popup_url(&uri) {
+            // hand the token back to the opener script.
+            if platform::is_auth_popup_url(&uri) {
                 return wry::NewWindowResponse::Allow;
             }
+            let has_dialog_size = features
+                .size
+                .is_some_and(|s| s.width > 0.0 && s.height > 0.0 && s.width <= 1050.0 && s.height <= 950.0);
+            let has_window_features = features.size.is_some() || features.position.is_some();
             let (block_popups, adblock_on, wl, rules, page_url) = shared_pop
                 .read()
                 .map(|g| {
@@ -1091,13 +1096,39 @@ fn build_tab_webview(
                     )
                 })
                 .unwrap_or((true, true, Default::default(), Vec::new(), None));
-            if block_popups
-                && adblock::AdBlocker::should_block(adblock_on, &uri, page_url.as_deref(), &wl, &rules)
-            {
+            // `about:blank` is used both by Google Identity Services (sized
+            // dialog) and by popunders (no dialog size). Only allow when popup
+            // blocking is off or the window requested dialog dimensions.
+            if uri == "about:blank" {
+                if !block_popups || has_dialog_size {
+                    return wry::NewWindowResponse::Allow;
+                }
                 let _ = proxy_pop.send_event(UserEvent::AdBlocked { tab_id });
-            } else {
-                let _ = proxy_pop.send_event(UserEvent::OpenNewTab { url: uri });
+                return wry::NewWindowResponse::Deny;
             }
+            if adblock::AdBlocker::should_block_popup(
+                block_popups,
+                adblock_on,
+                &uri,
+                page_url.as_deref(),
+                &wl,
+                &rules,
+                has_window_features,
+            ) {
+                let _ = proxy_pop.send_event(UserEvent::AdBlocked { tab_id });
+                return wry::NewWindowResponse::Deny;
+            }
+            // Burst guard: block rapid cross-site popup floods from the same tab.
+            if block_popups && !adblock::same_site(&uri, page_url.as_deref()) {
+                let now_ms = chrono::Utc::now().timestamp_millis();
+                let prev = last_cross_site_popup_ms.load(std::sync::atomic::Ordering::Relaxed);
+                if prev > 0 && now_ms - prev < 600 {
+                    let _ = proxy_pop.send_event(UserEvent::AdBlocked { tab_id });
+                    return wry::NewWindowResponse::Deny;
+                }
+                last_cross_site_popup_ms.store(now_ms, std::sync::atomic::Ordering::Relaxed);
+            }
+            let _ = proxy_pop.send_event(UserEvent::OpenNewTab { url: uri });
             wry::NewWindowResponse::Deny
         });
     }
@@ -1145,13 +1176,21 @@ fn build_tab_webview(
                     g.tab_urls.insert(tab_id, clean.clone());
                 }
             }
-            let _ = proxy_nav.send_event(UserEvent::PageUrlChanged { tab_id, url: clean });
+            let _ = proxy_nav.send_event(UserEvent::PageUrlChanged {
+                tab_id,
+                url: clean,
+                record_history: false,
+            });
             true
         })
         .with_on_page_load_handler(move |event, url| {
             if matches!(event, wry::PageLoadEvent::Finished) {
                 let clean = normalize_display_url(&url);
-                let _ = proxy_url.send_event(UserEvent::PageUrlChanged { tab_id, url: clean });
+                let _ = proxy_url.send_event(UserEvent::PageUrlChanged {
+                    tab_id,
+                    url: clean,
+                    record_history: true,
+                });
             }
         })
         .with_initialization_script(
@@ -1270,7 +1309,9 @@ fn build_ext_popup_overlay(
     }
     #[cfg(not(target_os = "windows"))]
     let _ = proxy_newwin;
-    host.build(builder).map_err(|e| e.to_string())
+    let wv = host.build(builder).map_err(|e| e.to_string())?;
+    platform::configure_webview_defaults(&wv);
+    Ok(wv)
 }
 
 thread_local! {
@@ -1694,7 +1735,9 @@ fn build_side_panel_webview(
     }
     #[cfg(not(target_os = "windows"))]
     let _ = proxy_newwin;
-    host.build(builder).map_err(|e| e.to_string())
+    let wv = host.build(builder).map_err(|e| e.to_string())?;
+    platform::configure_webview_defaults(&wv);
+    Ok(wv)
 }
 
 fn chrome_height(data: &BrowserData, find_open: bool, dl_bar_open: bool, default_bar_open: bool) -> u32 {
@@ -2151,6 +2194,24 @@ fn sync_downloads_ui(chrome: &WebView, data: &BrowserData, dl_bar_open: bool) {
     });
 }
 
+fn sync_downloads_page(tabs: &[Tab], downloads: &[DownloadEntry]) {
+    let dl_json = serde_json::to_string(downloads).unwrap_or_else(|_| "[]".to_string());
+    let js = format!("window.__onDownloadsPageUpdated && window.__onDownloadsPageUpdated({dl_json});");
+    for t in tabs {
+        if t.url.starts_with("grid://downloads") {
+            let _ = t.webview.evaluate_script(&js);
+        }
+    }
+}
+
+fn prepare_for_exit(data: &Arc<RwLock<BrowserData>>, tabs: &[Tab], window: &Window) {
+    platform::reconcile_downloads_on_exit(data);
+    save_last_session(data, tabs);
+    window_ipc::cleanup_self();
+    window.set_visible(false);
+    perf::flush_counters();
+}
+
 fn refresh_other_windows_async(proxy: &EventLoopProxy<UserEvent>) {
     let p = proxy.clone();
     std::thread::spawn(move || {
@@ -2527,6 +2588,7 @@ fn main() {
         chrome_host.build(chrome_builder)
     }
     .expect("Failed to build chrome WebView");
+    platform::configure_webview_defaults(&chrome_webview);
 
     // Split-view divider strip (non-Linux; Linux draws a native GTK
     // divider in its overlay). Built once here — never inside a
@@ -2569,6 +2631,7 @@ fn main() {
         };
         match divider_res {
             Ok(wv) => {
+                platform::configure_webview_defaults(&wv);
                 SPLIT_DIVIDER_WV.with(|c| *c.borrow_mut() = Some(wv));
                 // Clear any earlier failure report so the file's
                 // presence means the latest start failed to build it.
@@ -2690,10 +2753,7 @@ fn main() {
                 event: WindowEvent::CloseRequested,
                 ..
             } => {
-                save_last_session(&data, &tabs);
-                window_ipc::cleanup_self();
-                window.set_visible(false);
-                perf::flush_counters();
+                prepare_for_exit(&data, &tabs, &window);
                 *control_flow = ControlFlow::Exit;
             }
             Event::WindowEvent {
@@ -2891,7 +2951,11 @@ fn main() {
                     sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                     publish_self_window(ipc_port, &tabs, active_tab_id);
                 }
-                UserEvent::PageUrlChanged { tab_id, url } => {
+                UserEvent::PageUrlChanged {
+                    tab_id,
+                    url,
+                    record_history,
+                } => {
                     let mut title_for_hist = url.clone();
                     if let Some(t) = tabs.iter_mut().find(|t| t.id == tab_id) {
                         if t.url != url {
@@ -2916,7 +2980,17 @@ fn main() {
                     }
                     {
                         let mut g = data.write().unwrap();
-                        g.add_history(title_for_hist, url);
+                        if record_history
+                            && !adblock::AdBlocker::is_polluting_history_url(
+                                &url,
+                                g.settings.block_popups,
+                                g.settings.adblock_enabled,
+                                &g.settings.whitelisted_domains,
+                                &g.settings.custom_block_rules,
+                            )
+                        {
+                            g.add_history(title_for_hist, url);
+                        }
                         sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                     }
                     save_last_session(&data, &tabs);
@@ -3063,6 +3137,7 @@ fn main() {
                     let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                     layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                     sync_downloads_ui(&chrome_webview, &g, dl_bar_open);
+                    sync_downloads_page(&tabs, &g.downloads);
                 }
                 UserEvent::DownloadProgress {
                     id,
@@ -3070,13 +3145,16 @@ fn main() {
                     total_bytes,
                 } => {
                     let mut g = data.write().unwrap();
-                    if let Some(entry) = g.downloads.iter_mut().find(|d| d.id == id) {
+                    if let Some(entry) = g.downloads.iter_mut().find(|d| d.id == id)
+                        && matches!(entry.status.as_str(), "In Progress" | "Started" | "Paused")
+                    {
                         entry.bytes_received = bytes_received;
                         if total_bytes > 0 {
                             entry.total_bytes = total_bytes;
                         }
                     }
                     sync_downloads_ui(&chrome_webview, &g, dl_bar_open);
+                    sync_downloads_page(&tabs, &g.downloads);
                 }
                 UserEvent::DownloadStateChanged {
                     id,
@@ -3087,8 +3165,12 @@ fn main() {
                 } => {
                     let mut g = data.write().unwrap();
                     if let Some(entry) = g.downloads.iter_mut().find(|d| d.id == id) {
-                        entry.status = status;
-                        entry.bytes_received = bytes_received;
+                        if !(entry.status == "Completed" && status == "In Progress") {
+                            entry.status = status;
+                        }
+                        if bytes_received >= entry.bytes_received || entry.status != "Completed" {
+                            entry.bytes_received = bytes_received;
+                        }
                         if total_bytes > 0 {
                             entry.total_bytes = total_bytes;
                         }
@@ -3105,13 +3187,10 @@ fn main() {
                     }
                     g.save();
                     sync_downloads_ui(&chrome_webview, &g, dl_bar_open);
-                    let dl_json = serde_json::to_string(&g.downloads).unwrap_or_else(|_| "[]".to_string());
-                    for t in &tabs {
-                        if t.url.starts_with("grid://downloads") {
-                            let js = format!("window.__onDownloadsPageUpdated && window.__onDownloadsPageUpdated({dl_json});");
-                            let _ = t.webview.evaluate_script(&js);
-                        }
-                    }
+                    sync_downloads_page(&tabs, &g.downloads);
+                }
+                UserEvent::PollActiveDownloads => {
+                    platform::poll_active_downloads(&proxy);
                 }
                 UserEvent::UpdateStatus { ok, message } => {
                     if ok {
@@ -3368,9 +3447,15 @@ fn main() {
                         }
                         return;
                     }
+                    if let Some(tid) = page_tab_id
+                        && matches!(msg, IpcMsg::PopupBlocked)
+                    {
+                        let _ = proxy.send_event(UserEvent::AdBlocked { tab_id: tid });
+                        return;
+                    }
                     match msg {
                         // Handled above for page IPC (origin-checked); chrome IPC never sends it.
-                        IpcMsg::UrlChanged { .. } => {}
+                        IpcMsg::UrlChanged { .. } | IpcMsg::PopupBlocked => {}
                         IpcMsg::Navigate { url } => {
                             let resolved = {
                                 let g = data.read().unwrap();
@@ -3445,10 +3530,7 @@ fn main() {
                                 closed_urls.push(removed.url);
                                 split_groups.retain(|sg| sg.left_id != id && sg.right_id != id);
                                 if tabs.is_empty() {
-                                    save_last_session(&data, &tabs);
-                                    window_ipc::cleanup_self();
-                                    window.set_visible(false);
-                                    perf::flush_counters();
+                                    prepare_for_exit(&data, &tabs, &window);
                                     *control_flow = ControlFlow::Exit;
                                     return;
                                 } else if active_tab_id == id {
@@ -4958,9 +5040,7 @@ fn main() {
                             }
                         }
                         IpcMsg::CloseWindow => {
-                            window_ipc::cleanup_self();
-                            window.set_visible(false);
-                            perf::flush_counters();
+                            prepare_for_exit(&data, &tabs, &window);
                             *control_flow = ControlFlow::Exit;
                         }
                         IpcMsg::InstallUpdate { url, is_setup_exe } => {

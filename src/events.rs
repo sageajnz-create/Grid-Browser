@@ -8,7 +8,7 @@ pub enum UserEvent {
     ChromeIpc(String),
     PageIpc { tab_id: u64, raw: String },
     PageTitleChanged { tab_id: u64, title: String },
-    PageUrlChanged { tab_id: u64, url: String },
+    PageUrlChanged { tab_id: u64, url: String, record_history: bool },
     AdBlocked { tab_id: u64 },
     NavigationOffline { tab_id: u64, failed_url: String },
     OpenNewTab { url: String },
@@ -31,6 +31,8 @@ pub enum UserEvent {
         total_bytes: u64,
         path: Option<String>,
     },
+    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+    PollActiveDownloads,
     UpdateStatus { ok: bool, message: String },
     // Constructed by the WebKitGTK backend on Linux only.
     #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
