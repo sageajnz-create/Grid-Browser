@@ -358,6 +358,7 @@ struct Tab {
     url: String,
     blocked_count: u64,
     zoom: f64,
+    native_controller_active: bool,
     webview: WebView,
 }
 
@@ -549,6 +550,7 @@ enum IpcMsg {
         submit: bool,
     },
     ControllerCommandMenu,
+    ControllerNativeState { active: bool },
     PrevTab,
     NextTab,
     LoadSfx { name: String },
@@ -1063,7 +1065,7 @@ fn build_tab_webview(
         .with_url(&initial_webview_url)
         .with_initialization_script(SHORTCUT_INIT_SCRIPT)
         .with_initialization_script(WEBSTORE_INSTALL_SCRIPT)
-        .with_initialization_script(CONTROLLER_JS);
+        .with_initialization_script_for_main_only(CONTROLLER_JS, false);
     #[cfg(target_os = "windows")]
     {
         use wry::WebViewBuilderExtWindows;
@@ -2709,6 +2711,7 @@ fn main() {
         url: initial_url,
         blocked_count: 0,
         zoom: 1.0,
+        native_controller_active: false,
         webview: first_webview,
     }];
     let mut active_tab_id = first_tab_id;
@@ -2855,6 +2858,7 @@ fn main() {
                             }
                             if dropdown_extra == 0
                                 && let Some(t) = tabs.iter().find(|t| t.id == active_tab_id)
+                                && !t.native_controller_active
                             {
                                 match ev {
                                     gamepad::GamepadEvent::Button { button, pressed, repeat } => {
@@ -2971,6 +2975,13 @@ fn main() {
                                 url.clone()
                             };
                         }
+                        if !record_history {
+                            let prev_base = t.url.split('#').next().unwrap_or(&t.url);
+                            let next_base = url.split('#').next().unwrap_or(&url);
+                            if prev_base != next_base {
+                                t.native_controller_active = false;
+                            }
+                        }
                         t.url = url.clone();
                         title_for_hist = t.title.clone();
                         set_tab_controller_focused(
@@ -3082,6 +3093,7 @@ fn main() {
                         url,
                         blocked_count: 0,
                         zoom: 1.0,
+                        native_controller_active: false,
                         webview: wv,
                     });
                     active_tab_id = id;
@@ -3453,9 +3465,19 @@ fn main() {
                         let _ = proxy.send_event(UserEvent::AdBlocked { tab_id: tid });
                         return;
                     }
+                    if let Some(tid) = page_tab_id
+                        && let IpcMsg::ControllerNativeState { active } = msg
+                    {
+                        if let Some(t) = tabs.iter_mut().find(|t| t.id == tid) {
+                            t.native_controller_active = active;
+                        }
+                        return;
+                    }
                     match msg {
                         // Handled above for page IPC (origin-checked); chrome IPC never sends it.
-                        IpcMsg::UrlChanged { .. } | IpcMsg::PopupBlocked => {}
+                        IpcMsg::UrlChanged { .. }
+                        | IpcMsg::PopupBlocked
+                        | IpcMsg::ControllerNativeState { .. } => {}
                         IpcMsg::Navigate { url } => {
                             let resolved = {
                                 let g = data.read().unwrap();
@@ -5850,5 +5872,41 @@ mod tests {
             !readme.contains("checksum generation is being added"),
             "README.md must not contain outdated `checksum generation is being added` text"
         );
+    }
+
+    #[test]
+    fn test_controller_js_native_handoff_contracts() {
+        for required in [
+            "navProto",
+            "webkitGetGamepads",
+            "EventTarget.prototype.addEventListener",
+            "ongamepadconnected",
+            "ongamepaddisconnected",
+            "window.top.postMessage",
+            "stopImmediatePropagation",
+            "pagehide",
+            "controller_native_state",
+            "isGridOrigin",
+            "__nctrl_active_v1",
+            "__nctrl_inactive_v1",
+        ] {
+            assert!(
+                CONTROLLER_JS.contains(required),
+                "controller.js missing required native-controller handoff symbol `{required}`"
+            );
+        }
+        assert!(
+            !CONTROLLER_JS.contains("__gridNative") && !CONTROLLER_JS.contains("__pacbrowse"),
+            "controller.js must not leak branded globals"
+        );
+
+        let on: IpcMsg =
+            serde_json::from_str(r#"{"type":"controller_native_state","active":true}"#)
+                .expect("deserialize active=true");
+        assert!(matches!(on, IpcMsg::ControllerNativeState { active: true }));
+        let off: IpcMsg =
+            serde_json::from_str(r#"{"type":"controller_native_state","active":false}"#)
+                .expect("deserialize active=false");
+        assert!(matches!(off, IpcMsg::ControllerNativeState { active: false }));
     }
 }
