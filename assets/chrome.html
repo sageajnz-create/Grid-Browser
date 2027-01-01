@@ -3907,7 +3907,7 @@
         const updateLbl = document.getElementById('pm-update-label');
         if (manual && updateLbl) updateLbl.textContent = 'Checking...';
         try {
-            const res = await fetch('https://api.github.com/repos/sageajnz-create/PacBrowse/releases/latest', {
+            const res = await fetch('https://api.github.com/repos/sageajnz-create/Grid-Browser/releases/latest', {
                 headers: { 'Accept': 'application/vnd.github+json' }
             });
             if (!res.ok) throw new Error('HTTP ' + res.status);

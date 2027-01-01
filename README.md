@@ -5,7 +5,7 @@
 </p>
 
 <p align="center">
-  <strong>Blazingly fast, lightweight native web browser with built-in Pac-Man, Neon Invaders, Chess &amp; Ghost-Shield AdBlock</strong><br>
+  <strong>Blazingly fast, lightweight native web browser with Ghost-Shield AdBlock, Couch Streamer Mode, WireGuard VPN &amp; built-in Arcade (Pac-Man, Neon Invaders &amp; Chess)</strong><br>
   Edge WebView2 on Windows &bull; Native Wayland/X11 GTK3 + WebKit2GTK 4.1 on Linux/Bazzite &bull; Android &amp; Android TV
 </p>
 
@@ -13,8 +13,8 @@
   <img src="docs/showcase.jpg" alt="Grid Showcase — Pac-Man, Chess, and Neon Invaders" width="720" />
 </p>
 
-🌐 **Landing Page & Downloads**: https://sageajnz-create.github.io/PacBrowse/  
-📦 **Latest Release**: https://github.com/sageajnz-create/PacBrowse/releases/latest
+🌐 **Landing Page & Downloads**: https://sageajnz-create.github.io/Grid-Browser/  
+📦 **Latest Release**: https://github.com/sageajnz-create/Grid-Browser/releases/latest
 
 ---
 
@@ -22,18 +22,18 @@
 
 ### Windows 10 / 11 (x64)
 ```powershell
-irm https://raw.githubusercontent.com/sageajnz-create/PacBrowse/main/install.ps1 | iex
+irm https://raw.githubusercontent.com/sageajnz-create/Grid-Browser/main/install.ps1 | iex
 ```
-Or download [`GridSetup.exe`](https://github.com/sageajnz-create/PacBrowse/releases/latest/download/GridSetup.exe) (GUI installer) or [`grid-windows-x86_64.exe`](https://github.com/sageajnz-create/PacBrowse/releases/latest/download/grid-windows-x86_64.exe) (portable) from [Releases](https://github.com/sageajnz-create/PacBrowse/releases/latest).
+Or download [`GridSetup.exe`](https://github.com/sageajnz-create/Grid-Browser/releases/latest/download/GridSetup.exe) (GUI installer) or [`grid-windows-x86_64.exe`](https://github.com/sageajnz-create/Grid-Browser/releases/latest/download/grid-windows-x86_64.exe) (portable) from [Releases](https://github.com/sageajnz-create/Grid-Browser/releases/latest).
 
 ### Linux / Bazzite (x86_64)
 ```bash
-curl -fsSL https://raw.githubusercontent.com/sageajnz-create/PacBrowse/main/install.sh | bash
+curl -fsSL https://raw.githubusercontent.com/sageajnz-create/Grid-Browser/main/install.sh | bash
 ```
-Or download [`GridSetup-linux-x86_64`](https://github.com/sageajnz-create/PacBrowse/releases/latest/download/GridSetup-linux-x86_64) or [`Grid-linux-x86_64.tar.gz`](https://github.com/sageajnz-create/PacBrowse/releases/latest/download/Grid-linux-x86_64.tar.gz) from [Releases](https://github.com/sageajnz-create/PacBrowse/releases/latest).
+Or download [`GridSetup-linux-x86_64`](https://github.com/sageajnz-create/Grid-Browser/releases/latest/download/GridSetup-linux-x86_64) or [`Grid-linux-x86_64.tar.gz`](https://github.com/sageajnz-create/Grid-Browser/releases/latest/download/Grid-linux-x86_64.tar.gz) from [Releases](https://github.com/sageajnz-create/Grid-Browser/releases/latest).
 
 ### Android (APK)
-Download [`Grid-android.apk`](https://github.com/sageajnz-create/PacBrowse/releases/latest/download/Grid-android.apk) from [Releases](https://github.com/sageajnz-create/PacBrowse/releases/latest) and install it on Android 8.0+ (API 26+), phones, tablets, or **Android TV**. Includes full multi-tab browsing, Ghost-Shield AdBlock, Chrome-style Downloads, touch + D-Pad/controller controls for Pac-Man, Neon Invaders and Chess, 4-channel Sound Mixer, and `.grid` save import/export (package ID `com.grid.app`; legacy `.pacbrowse` saves remain importable).
+Download [`Grid-android.apk`](https://github.com/sageajnz-create/Grid-Browser/releases/latest/download/Grid-android.apk) from [Releases](https://github.com/sageajnz-create/Grid-Browser/releases/latest) and install it on Android 8.0+ (API 26+), phones, tablets, or **Android TV**. Includes full multi-tab browsing, Ghost-Shield AdBlock, Chrome-style Downloads, touch + D-Pad/controller controls for Pac-Man, Neon Invaders and Chess, 4-channel Sound Mixer, and `.grid` save import/export (package ID `com.grid.app`; legacy `.pacbrowse` saves remain importable).
 
 ---
 
@@ -68,6 +68,12 @@ Download [`Grid-android.apk`](https://github.com/sageajnz-create/PacBrowse/relea
 - **Smart Omnibox & Bookmarks**: Live suggestions from bookmarks, history, popular sites, and search (`Google`, `DuckDuckGo`, `Bing`, `Brave`), plus draggable bookmark folders (`grid://bookmarks`, `Ctrl+D`).
 - **Work Mode & Themes**: One-click **Work Mode** replaces Pac-Man on New Tab with a clean interactive ASCII backdrop and live clock; includes 5 color themes, **Dark / Light / System** modes, and built-in one-click **Self-Updates**.
 
+### 📺 Couch Streamer Mode (`grid://couch`, `Alt+C`)
+- **Stremio-protocol addon hub**: pull community catalog, stream, and subtitle addons live from `stremio-addons.net`, install one-click Quick Packs, or open any `stremio://` link in Grid.
+- **Monitor-aware quality filters**: detects the physical display Grid is running on and caps or ranks streams (1080p / 1440p / 4K), with CAM/3D/DV/HDR, English-only, and hardcoded-subtitle filters.
+- **Native in-app streaming engine**: embedded `librqbit` + `axum` local streamer plays direct HTTP, HLS, and torrent streams right inside Grid with an auto-clearing temporary cache.
+- **Live AAC audio & auto-English**: automatic FFmpeg live stereo AAC remux with A/V sync fixes, preferred English audio track selection, no subtitles by default, and rich release labels in the Switch Source drawer.
+
 ### 🛡️ Ghost-Shield AdBlock
 - One-click toolbar shield with live blocked-requests counter.
 - Network-level request blocking, cosmetic ad-slot hiding, YouTube in-page/video ad skipping, popup blocking, per-domain whitelists, and custom rules in `grid://settings`.
@@ -94,6 +100,7 @@ Download [`Grid-android.apk`](https://github.com/sageajnz-create/PacBrowse/relea
 | Bookmark Page | `Ctrl+D` |
 | Find in Page | `Ctrl+F` |
 | History / Downloads | `Ctrl+H` / `Ctrl+J` |
+| Couch Streamer Mode | `Alt+C` |
 | Zoom In / Out / Reset | `Ctrl++` / `Ctrl+-` / `Ctrl+0` |
 | Pac-Man Move / Bomb / Pause / Restart / Mute | `WASD` or Arrows / `B` or `Shift` / `Space` or `P` / `R` / `M` |
 | Invaders Move / Fire / Pause / Restart | `WASD` or Arrows / `Space` or `Z` / `P` or `Esc` / `R` |
@@ -141,6 +148,8 @@ chmod +x build-linux.sh
 - `src/main.rs` — Window/tab lifecycle, custom `grid://` & `grid-chrome://` protocols, split-view layout, IPC, and self-updater
 - `src/state.rs` — Persistent `BrowserData` (`settings`, `bookmarks`, `history`, `downloads`, `pacman` stats) & `.grid` saves
 - `src/adblock.rs` — Ghost-Shield network & cosmetic AdBlocker
+- `src/couch.rs` — Couch Streamer Mode (`grid://couch`) Stremio addon client, monitor-aware stream ranking & filtering
+- `src/streamer.rs` — Embedded `librqbit` + `axum` native streaming engine, live FFmpeg AAC remux & auto-clearing cache
 - `src/platform/` — WebView2 (`windows.rs`) and WebKit2GTK (`linux.rs`) native hooks & download operations
 - `src/window_ipc.rs` — Cross-window discovery & tab rejoin IPC
 - `src/bin/installer.rs` — Standalone GUI installer (`grid-setup`)

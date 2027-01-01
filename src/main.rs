@@ -5458,7 +5458,8 @@ fn main() {
                             *control_flow = ControlFlow::Exit;
                         }
                         IpcMsg::InstallUpdate { url, is_setup_exe } => {
-                            let valid = url.starts_with("https://github.com/sageajnz-create/Grid/")
+                            let valid = url.starts_with("https://github.com/sageajnz-create/Grid-Browser/")
+                                || url.starts_with("https://github.com/sageajnz-create/Grid/")
                                 || url.starts_with("https://github.com/sageajnz-create/PacBrowse/")
                                 || url.starts_with("https://objects.githubusercontent.com/");
                             if !valid {
@@ -6179,7 +6180,7 @@ mod tests {
         assert!(!platform::is_auth_popup_url("https://ad.doubleclick.net/verify"));
         // Ordinary popups still become tabs.
         assert!(!platform::is_auth_popup_url("https://example.com/article"));
-        assert!(!platform::is_auth_popup_url("https://github.com/sageajnz-create/PacBrowse"));
+        assert!(!platform::is_auth_popup_url("https://github.com/sageajnz-create/Grid-Browser"));
         assert!(!platform::is_auth_popup_url("about:blank"));
         assert!(!platform::is_auth_popup_url("not a url"));
     }

@@ -55,7 +55,7 @@ class ControllerSupportTest {
 
     @Test
     fun buildSyncedSuggestions_combinesBookmarksHistoryAndWeb() {
-        val bookmarks = listOf(Bookmark("1", "Grid Repo", "https://github.com/sageajnz-create/PacBrowse", "2026-01-01"))
+        val bookmarks = listOf(Bookmark("1", "Grid Repo", "https://github.com/sageajnz-create/Grid-Browser", "2026-01-01"))
         val history = listOf(HistoryEntry("GitHub Search", "https://github.com/explore", "2026-01-01"))
         val res = ControllerSupport.buildSyncedSuggestions(
             query = "git",
@@ -65,7 +65,7 @@ class ControllerSupportTest {
             history = history,
             webSuggestions = listOf("git clone", "github status")
         )
-        assertTrue(res.any { it.badge == "★" && it.label.contains("Grid") && it.value.contains("PacBrowse") })
+        assertTrue(res.any { it.badge == "★" && it.label.contains("Grid") && it.value.contains("Grid-Browser") })
         assertTrue(res.any { it.badge == "🕒" && it.value.contains("explore") })
         assertTrue(res.any { it.badge == "🔍" && it.value == "git clone" })
         assertTrue(res.any { it.badge == "🌐" && it.value == "https://git.com" })

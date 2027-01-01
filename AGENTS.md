@@ -1,4 +1,4 @@
-# PacBrowse / Grid Workspace Rules
+# Grid Browser Workspace Rules
 
 ## Post-Fix Workflow (Required)
 After implementing any fix or change in this repository:

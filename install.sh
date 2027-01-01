@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-REPO="sageajnz-create/PacBrowse"
+REPO="sageajnz-create/Grid-Browser"
 SETUP_URL="https://github.com/${REPO}/releases/latest/download/GridSetup-linux-x86_64"
 TAR_URL="https://github.com/${REPO}/releases/latest/download/Grid-linux-x86_64.tar.gz"
 

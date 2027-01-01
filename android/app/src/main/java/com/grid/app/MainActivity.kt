@@ -2429,7 +2429,7 @@ class MainActivity : AppCompatActivity() {
         toast("Checking GitHub releases…")
         bgExecutor.execute {
             try {
-                val conn = (URL("https://api.github.com/repos/sageajnz-create/PacBrowse/releases/latest")
+                val conn = (URL("https://api.github.com/repos/sageajnz-create/Grid-Browser/releases/latest")
                     .openConnection() as HttpURLConnection).apply {
                     requestMethod = "GET"
                     setRequestProperty("Accept", "application/vnd.github+json")
@@ -2440,7 +2440,7 @@ class MainActivity : AppCompatActivity() {
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
                 val json = JSONObject(body)
                 val tag = json.optString("tag_name", "")
-                val htmlUrl = json.optString("html_url", "https://github.com/sageajnz-create/PacBrowse/releases")
+                val htmlUrl = json.optString("html_url", "https://github.com/sageajnz-create/Grid-Browser/releases")
                 var directApkUrl: String? = null
                 val assetsArr = json.optJSONArray("assets")
                 if (assetsArr != null) {

@@ -1,6 +1,6 @@
 $ErrorActionPreference = "Stop"
 
-$Repo = "sageajnz-create/PacBrowse"
+$Repo = "sageajnz-create/Grid-Browser"
 $SetupUrl = "https://github.com/$Repo/releases/latest/download/GridSetup.exe"
 $OutFile = Join-Path $env:TEMP "GridSetup.exe"
 
