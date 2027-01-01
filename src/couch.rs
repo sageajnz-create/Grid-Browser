@@ -1,6 +1,7 @@
 use crate::state::{CouchAddon, CouchSettings};
 use serde::{Deserialize, Serialize};
 use std::net::IpAddr;
+#[cfg(target_os = "windows")]
 use std::path::Path;
 use std::process::Command;
 
@@ -814,7 +815,7 @@ pub fn proxy_fetch_text(url: &str, allowed_local_origin: Option<&str>) -> Result
                 "--max-filesize",
                 "10485760",
                 "-A",
-                "Grid/0.6 CouchStreamer",
+                concat!("Grid/", env!("CARGO_PKG_VERSION"), " CouchStreamer"),
                 &target,
             ])
             .creation_flags(CREATE_NO_WINDOW)
@@ -834,8 +835,9 @@ pub fn proxy_fetch_text(url: &str, allowed_local_origin: Option<&str>) -> Result
             }
             Err(_) => {
                 let cmd = format!(
-                    "(Invoke-WebRequest -Uri '{}' -UseBasicParsing -TimeoutSec 15 -UserAgent 'Grid/0.6 CouchStreamer').Content",
-                    target.replace('\'', "''")
+                    "(Invoke-WebRequest -Uri '{}' -UseBasicParsing -TimeoutSec 15 -UserAgent '{}').Content",
+                    target.replace('\'', "''"),
+                    concat!("Grid/", env!("CARGO_PKG_VERSION"), " CouchStreamer")
                 );
                 let out = Command::new("powershell")
                     .args(["-NoProfile", "-WindowStyle", "Hidden", "-Command", &cmd])
@@ -861,7 +863,7 @@ pub fn proxy_fetch_text(url: &str, allowed_local_origin: Option<&str>) -> Result
                 "--max-filesize",
                 "10485760",
                 "-A",
-                "Grid/0.6 CouchStreamer",
+                concat!("Grid/", env!("CARGO_PKG_VERSION"), " CouchStreamer"),
                 &target,
             ])
             .output()
