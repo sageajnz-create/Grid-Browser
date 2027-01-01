@@ -1755,6 +1755,8 @@
                     <div class="setting-row"><div><div class="setting-name">Exclude 3D Releases</div></div><input type="checkbox" class="toggle" id="cs-3d" ${s.exclude_3d !== false ? 'checked' : ''} /></div>
                     <div class="setting-row"><div><div class="setting-name">Exclude Dolby Vision</div><div class="setting-desc">Avoids purple/green tint on non-DV PC monitors.</div></div><input type="checkbox" class="toggle" id="cs-dv" ${s.exclude_dolby_vision !== false ? 'checked' : ''} /></div>
                     <div class="setting-row"><div><div class="setting-name">Exclude All HDR</div></div><input type="checkbox" class="toggle" id="cs-hdr" ${s.exclude_hdr ? 'checked' : ''} /></div>
+                    <div class="setting-row"><div><div class="setting-name">English Releases Only</div><div class="setting-desc">Hides foreign-only releases when preferred language is English.</div></div><input type="checkbox" class="toggle" id="cs-english-only" ${s.english_only !== false ? 'checked' : ''} /></div>
+                    <div class="setting-row"><div><div class="setting-name">Exclude Hardcoded Subtitles</div><div class="setting-desc">Hides HC, KORSUB, VOSTFR, and hardsubbed releases.</div></div><input type="checkbox" class="toggle" id="cs-no-hc" ${s.exclude_hardcoded_subs !== false ? 'checked' : ''} /></div>
                     <div class="setting-row"><div><div class="setting-name">Prefer Direct Play / Cached</div></div><input type="checkbox" class="toggle" id="cs-direct" ${s.prefer_direct_play !== false ? 'checked' : ''} /></div>
                     <div class="setting-row"><div><div class="setting-name">Hide Torrents Without Server</div></div><input type="checkbox" class="toggle" id="cs-hide-tor" ${s.hide_unplayable_torrents ? 'checked' : ''} /></div>
                 </div>
@@ -1769,7 +1771,7 @@
                         <div class="setting-row"><div><div class="setting-name">Include NSFW Addons in Store</div></div><input type="checkbox" class="toggle" id="cs-nsfw" ${s.include_nsfw_addons ? 'checked' : ''} /></div>
                     </div>
                     <div>
-                        <div class="setting-row"><div><div class="setting-name">Subtitle Language</div></div><input type="text" class="text-in" style="width:110px;min-width:90px" id="cs-sub-lang" value="${esc(s.subtitle_language || 'eng')}" /></div>
+                        <div class="setting-row"><div><div class="setting-name">Subtitle Language</div><div class="setting-desc">off = no subtitles by default (or e.g. eng, spa)</div></div><input type="text" class="text-in" style="width:110px;min-width:90px" id="cs-sub-lang" value="${esc(s.subtitle_language || 'off')}" /></div>
                         <div class="setting-row"><div><div class="setting-name">Subtitle Size (px)</div></div><input type="number" min="16" max="56" class="text-in" style="width:110px;min-width:90px" id="cs-sub-px" value="${Number(s.subtitle_size_px) || 28}" /></div>
                         <div class="setting-row"><div><div class="setting-name">External Player</div></div>
                             <select class="sel-in" id="cs-ext-pl">
@@ -1807,13 +1809,15 @@
                 exclude_3d: $('cs-3d').checked,
                 exclude_dolby_vision: $('cs-dv').checked,
                 exclude_hdr: $('cs-hdr').checked,
+                english_only: $('cs-english-only').checked,
+                exclude_hardcoded_subs: $('cs-no-hc').checked,
                 prefer_direct_play: $('cs-direct').checked,
                 hide_unplayable_torrents: $('cs-hide-tor').checked,
                 auto_play_best: $('cs-autoplay').checked,
                 auto_fullscreen: $('cs-autofs').checked,
                 auto_clear_cache: $('cs-auto-clear').checked,
                 include_nsfw_addons: $('cs-nsfw').checked,
-                subtitle_language: $('cs-sub-lang').value.trim() || 'eng',
+                subtitle_language: $('cs-sub-lang').value.trim() || 'off',
                 subtitle_size_px: Math.max(16, Math.min(56, Number($('cs-sub-px').value) || 28)),
                 external_player: $('cs-ext-pl').value,
                 streaming_server_url: $('cs-srv-url').value.trim() || 'http://127.0.0.1:11470',
@@ -1823,7 +1827,7 @@
             sendIpc({ type: 'couch_save_settings', settings: next });
             showToast('Display & filter settings saved', 'ok');
         };
-        ['cs-res-mode','cs-res-pol','cs-4k-1440','cs-sort','cs-max-gb','cs-cam','cs-3d','cs-dv','cs-hdr','cs-direct','cs-hide-tor','cs-autoplay','cs-autofs','cs-auto-clear','cs-nsfw','cs-sub-lang','cs-sub-px','cs-ext-pl','cs-srv-url']
+        ['cs-res-mode','cs-res-pol','cs-4k-1440','cs-sort','cs-max-gb','cs-cam','cs-3d','cs-dv','cs-hdr','cs-english-only','cs-no-hc','cs-direct','cs-hide-tor','cs-autoplay','cs-autofs','cs-auto-clear','cs-nsfw','cs-sub-lang','cs-sub-px','cs-ext-pl','cs-srv-url']
             .forEach((id) => $(id).addEventListener('change', save));
         $('cs-refresh-disp').addEventListener('click', () => sendIpc({ type: 'couch_refresh_display' }));
         $('cs-clear-cache').addEventListener('click', () => sendIpc({ type: 'couch_clear_cache' }));
@@ -2015,7 +2019,7 @@
             html += `<div class="stream-list">${list.map((r, idx) => {
                 const raw = r.raw || {};
                 const m = r.meta || {};
-                const title = [raw.name, raw.title || raw.description].filter(Boolean).join(' — ').replace(/\s+/g, ' ').slice(0, 180) || 'Stream';
+                const title = (m.display_title || [raw.name, raw.title || raw.description].filter(Boolean).join(' — ')).replace(/\s+/g, ' ').slice(0, 180) || 'Stream';
                 const kindTag = m.play_kind === 'direct' ? '<span class="tag ok">▶ Direct Play</span>'
                     : m.play_kind === 'hls' ? '<span class="tag teal">📺 HLS Stream</span>'
                     : m.play_kind === 'torrent_native' ? '<span class="tag ok">⚡ Native Stream</span>'
@@ -2028,6 +2032,7 @@
                         <div class="stream-pills">
                             ${kindTag}
                             ${m.resolution_label ? `<span class="tag accent">${esc(m.resolution_label)}</span>` : ''}
+                            ${(m.languages || []).map((lg) => `<span class="tag ${lg === 'EN' ? 'ok' : (lg === 'MULTI' ? 'teal' : 'warn')}">${esc(lg)}</span>`).join('')}
                             ${m.source ? `<span class="tag">${esc(m.source)}</span>` : ''}
                             ${m.codec ? `<span class="tag">${esc(m.codec)}</span>` : ''}
                             ${(m.hdr || []).map((h) => `<span class="tag teal">${esc(h)}</span>`).join('')}
@@ -2111,7 +2116,8 @@
                 if (st.peers_live != null) bits.push(`${st.peers_live} peers`);
                 if (st.download_speed_mbps != null) bits.push(`${Number(st.download_speed_mbps).toFixed(2)} MB/s`);
                 if (st.progress_pct != null) bits.push(`${st.progress_pct}% buffered`);
-                bits.push(`Cache ${formatBytes(cacheBytes)}`);
+                const dlBytes = st.downloaded_bytes != null ? st.downloaded_bytes : st.progress_bytes;
+                bits.push(`Downloaded ${formatBytes(dlBytes != null ? dlBytes : 0)}`);
                 $('player-sub').textContent = bits.join(' • ');
             }
         } catch (_) {}
@@ -2132,12 +2138,30 @@
         return vDur || pDur;
     }
 
+    function updateAudioButtonLabel() {
+        const aBtn = $('pl-btn-audio');
+        if (!aBtn || !playerState) return;
+        if (playerState.usingRemux) {
+            const langTag = playerState.audioLang ? playerState.audioLang.toUpperCase() + ' ' : '';
+            aBtn.textContent = `🔊 ${langTag}AAC`;
+        } else {
+            const langTag = playerState.audioLang ? ' ' + playerState.audioLang.toUpperCase() : '';
+            aBtn.textContent = `🔊 Audio${langTag}`;
+        }
+    }
+
     function buildRemuxUrl(startSec) {
         if (!playerState || !playerState.remuxBaseUrl) return '';
         const t = Math.max(0, Number(startSec) || 0).toFixed(2);
-        const a = Number(playerState.audioIdx) || 0;
-        const hevc = playerState.isHevc ? 1 : 0;
-        return `${playerState.remuxBaseUrl}?t=${t}&a=${a}&hevc=${hevc}`;
+        const prefLang = encodeURIComponent((state.settings || {}).preferred_language || 'en');
+        let url = `${playerState.remuxBaseUrl}?t=${t}&lang=${prefLang}`;
+        if (playerState.audioIdxExplicit) {
+            url += `&a=${Number(playerState.audioIdx) || 0}`;
+        }
+        if (playerState.hevcKnown) {
+            url += `&hevc=${playerState.isHevc ? 1 : 0}`;
+        }
+        return url;
     }
 
     function switchAudioMode(useRemux, startSec = 0) {
@@ -2164,24 +2188,38 @@
             });
         }
         v.play().catch(() => {});
-        const aBtn = $('pl-btn-audio');
-        if (aBtn) aBtn.textContent = useRemux ? '🔊 AAC Live' : '🔊 Audio';
+        updateAudioButtonLabel();
         bumpOsd();
     }
 
     async function probeStreamMedia(probeUrl, myToken) {
         if (!probeUrl) return;
         try {
-            const res = await fetch(probeUrl);
+            const prefLang = encodeURIComponent((state.settings || {}).preferred_language || 'en');
+            const sep = probeUrl.includes('?') ? '&' : '?';
+            const res = await fetch(`${probeUrl}${sep}lang=${prefLang}`);
             if (!res.ok) return;
             const info = await res.json();
             if (!playerState || playerState.token !== myToken) return;
             if (info.duration_sec > 0) playerState.probedDurationSec = info.duration_sec;
             if (Array.isArray(info.audio_tracks)) playerState.audioTracks = info.audio_tracks;
-            if (typeof info.is_hevc === 'boolean') playerState.isHevc = info.is_hevc;
+            if (typeof info.is_hevc === 'boolean') {
+                playerState.isHevc = info.is_hevc;
+                playerState.hevcKnown = true;
+            }
+            if (!playerState.audioIdxExplicit && info.selected_audio_idx != null) {
+                playerState.audioIdx = Number(info.selected_audio_idx) || 0;
+            }
+            const activeTrack = (playerState.audioTracks || []).find((t) => t.index === playerState.audioIdx);
+            if (activeTrack && activeTrack.language && activeTrack.language !== 'und') {
+                playerState.audioLang = activeTrack.language.slice(0, 2).toUpperCase();
+            } else if (!playerState.audioLang && ((state.settings || {}).preferred_language || '').toLowerCase().startsWith('en')) {
+                playerState.audioLang = '';
+            }
+            updateAudioButtonLabel();
             if (info.needs_remux && !playerState.usingRemux && playerState.remuxBaseUrl) {
                 const pos = effectiveCurrentTime();
-                showToast('🔊 Transcoding surround audio to live AAC stereo…', 'ok');
+                showToast(`🔊 Transcoding ${playerState.audioLang || 'selected'} audio to live AAC stereo…`, 'ok');
                 switchAudioMode(true, pos);
             }
         } catch (_) {}
@@ -2307,7 +2345,10 @@
             probeUrl: '',
             usingRemux: false,
             isHevc: false,
+            hevcKnown: false,
             audioIdx: 0,
+            audioIdxExplicit: false,
+            audioLang: '',
             audioTracks: [],
             remuxOffsetSec: 0,
             probedDurationSec: 0,
@@ -2329,6 +2370,8 @@
         showPlayerNotice('');
         $('player-drawer').classList.remove('visible');
         $('couch-player').classList.add('visible');
+        $('pl-seek').value = '0';
+        $('pl-time').textContent = '0:00 / --:--';
         $('pl-btn-audio').textContent = '🔊 Audio';
         $('player-title').textContent = meta.name || meta.id;
         $('player-sub').textContent = activeVideo
@@ -2355,11 +2398,12 @@
             playerState.remuxBaseUrl = started.remux_url || '';
             playerState.probeUrl = started.probe_url || '';
             playerState.isHevc = !!started.is_hevc;
+            playerState.hevcKnown = false;
             const useRemux = !isHls && !!started.recommended_remux && !!started.remux_url;
             playerState.usingRemux = useRemux;
             const playUrl = useRemux ? buildRemuxUrl(0) : playerState.directUrl;
             playerState.playUrl = playUrl;
-            $('pl-btn-audio').textContent = useRemux ? '🔊 AAC Live' : '🔊 Audio';
+            updateAudioButtonLabel();
             attachVideoWithResume(videoEl, playUrl, meta, vidId, isHls, useRemux);
             if (!useRemux && !isHls) armSilentAudioWatchdog(myToken);
             if (!isHls && playerState.probeUrl) probeStreamMedia(playerState.probeUrl, myToken);
@@ -2517,14 +2561,37 @@
                 toggleDrawer('audio');
             });
             dr.querySelectorAll('[data-au-idx]').forEach((b) => b.addEventListener('click', () => {
-                playerState.audioIdx = Number(b.dataset.auIdx) || 0;
+                const picked = Number(b.dataset.auIdx) || 0;
+                playerState.audioIdx = picked;
+                playerState.audioIdxExplicit = true;
+                const tr = tracks.find((t) => t.index === picked);
+                playerState.audioLang = (tr && tr.language && tr.language !== 'und') ? tr.language.slice(0, 2).toUpperCase() : '';
                 switchAudioMode(true, effectiveCurrentTime());
                 toggleDrawer('audio');
             }));
         } else {
             const list = playerState.streams || [];
             dr.innerHTML = `<div class="panel-title">Switch Source (${list.length})</div>
-                ${list.slice(0, 30).map((r, i) => `<button type="button" class="btn sm" style="justify-content:flex-start;text-align:left" data-sw-idx="${i}">${esc((r.meta?.resolution_label || '') + ' ' + (r.raw?.name || r.raw?.title || 'Stream')).slice(0, 60)}</button>`).join('')}`;
+                ${list.slice(0, 40).map((r, i) => {
+                    const raw = r.raw || {};
+                    const m = r.meta || {};
+                    const isCur = playerState.stream && playerState.stream.raw && raw && (
+                        (playerState.stream.raw.infoHash && playerState.stream.raw.infoHash === raw.infoHash && playerState.stream.raw.fileIdx === raw.fileIdx)
+                        || (playerState.stream.raw.url && playerState.stream.raw.url === raw.url)
+                    );
+                    const dTitle = (m.display_title || raw.title || raw.name || 'Stream').replace(/\s+/g, ' ').slice(0, 96);
+                    return `<button type="button" class="btn sm ${isCur ? 'primary' : ''}" style="flex-direction:column;align-items:flex-start;gap:4px;text-align:left;padding:8px 10px;width:100%;white-space:normal" data-sw-idx="${i}">
+                        <span style="font-size:12px;line-height:1.25;word-break:break-word;width:100%">${esc(dTitle)}</span>
+                        <span class="stream-pills" style="gap:4px">
+                            ${m.resolution_label ? `<span class="tag accent">${esc(m.resolution_label)}</span>` : ''}
+                            ${(m.languages || []).map((lg) => `<span class="tag ${lg === 'EN' ? 'ok' : (lg === 'MULTI' ? 'teal' : 'warn')}">${esc(lg)}</span>`).join('')}
+                            ${m.source ? `<span class="tag">${esc(m.source)}</span>` : ''}
+                            ${m.size_gb ? `<span class="tag">${m.size_gb.toFixed(2)} GB</span>` : ''}
+                            ${m.seeders != null ? `<span class="tag">👤 ${m.seeders}</span>` : ''}
+                            ${raw._addonName ? `<span class="tag">${esc(raw._addonName)}</span>` : ''}
+                        </span>
+                    </button>`;
+                }).join('')}`;
             dr.querySelectorAll('[data-sw-idx]').forEach((b) => b.addEventListener('click', () => {
                 const pick = list[Number(b.dataset.swIdx)];
                 toggleDrawer('sources');
@@ -2555,6 +2622,13 @@
     }
 
     const vEl = $('player-video');
+    vEl.addEventListener('loadedmetadata', () => {
+        if (!playerState || !playerState.vttUrl) {
+            try {
+                for (const tr of vEl.textTracks) tr.mode = 'disabled';
+            } catch (_) {}
+        }
+    });
     vEl.addEventListener('timeupdate', () => {
         const cur = effectiveCurrentTime();
         const dur = effectiveDuration();

@@ -396,6 +396,8 @@ pub fn build_ffmpeg_remux_args(
         "-hide_banner".to_string(),
         "-loglevel".to_string(),
         "error".to_string(),
+        "-fflags".to_string(),
+        "+genpts+discardcorrupt".to_string(),
     ];
     if start_sec.is_finite() && start_sec > 0.5 {
         args.push("-ss".to_string());
@@ -407,6 +409,8 @@ pub fn build_ffmpeg_remux_args(
     args.push("0:v:0".to_string());
     args.push("-map".to_string());
     args.push(format!("0:a:{audio_idx}?"));
+    args.push("-sn".to_string());
+    args.push("-dn".to_string());
     args.push("-c:v".to_string());
     args.push("copy".to_string());
     if is_hevc {
@@ -421,12 +425,105 @@ pub fn build_ffmpeg_remux_args(
     args.push("48000".to_string());
     args.push("-b:a".to_string());
     args.push("192k".to_string());
+    args.push("-af".to_string());
+    args.push("aresample=async=1:first_pts=0".to_string());
+    args.push("-avoid_negative_ts".to_string());
+    args.push("make_zero".to_string());
+    args.push("-max_muxing_queue_size".to_string());
+    args.push("1024".to_string());
     args.push("-f".to_string());
     args.push("mp4".to_string());
     args.push("-movflags".to_string());
     args.push("frag_keyframe+empty_moov+default_base_moof".to_string());
     args.push("pipe:1".to_string());
     args
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct AudioTrackInfo {
+    pub index: usize,
+    pub codec: String,
+    pub language: String,
+    pub title: String,
+    pub channels: u64,
+    pub native: bool,
+}
+
+#[derive(Debug, Clone, Default)]
+struct MediaProbe {
+    probed: bool,
+    duration_sec: f64,
+    video_codec: String,
+    is_hevc: bool,
+    audio_tracks: Vec<AudioTrackInfo>,
+}
+
+fn lang_aliases(pref: &str) -> &'static [&'static str] {
+    match pref {
+        "en" | "eng" | "english" => &["en", "eng", "english"],
+        "es" | "spa" | "spanish" => &["es", "spa", "spanish"],
+        "fr" | "fre" | "fra" | "french" => &["fr", "fre", "fra", "french"],
+        "de" | "ger" | "deu" | "german" => &["de", "ger", "deu", "german"],
+        "ja" | "jpn" | "japanese" => &["ja", "jpn", "japanese"],
+        "it" | "ita" | "italian" => &["it", "ita", "italian"],
+        "pt" | "por" | "portuguese" => &["pt", "por", "portuguese"],
+        _ => &[],
+    }
+}
+
+fn track_matches_lang(track: &AudioTrackInfo, pref_lower: &str, aliases: &[&str]) -> bool {
+    let lang = track.language.trim().to_ascii_lowercase();
+    let title = track.title.trim().to_ascii_lowercase();
+    if !aliases.is_empty() {
+        if aliases.iter().any(|a| lang == *a || lang.starts_with(&format!("{a}-"))) {
+            return true;
+        }
+        if aliases.iter().any(|a| a.len() >= 3 && has_audio_token(&title, a)) {
+            return true;
+        }
+        return false;
+    }
+    lang == pref_lower
+        || lang.starts_with(pref_lower)
+        || (pref_lower.len() >= 3 && has_audio_token(&title, pref_lower))
+}
+
+fn is_commentary_or_ad_track(track: &AudioTrackInfo) -> bool {
+    let t = track.title.to_ascii_lowercase();
+    t.contains("commentary") || t.contains("description") || t.contains("ad ") || t.contains("(ad)")
+}
+
+pub fn pick_preferred_audio_track(tracks: &[AudioTrackInfo], preferred_lang: &str) -> usize {
+    if tracks.is_empty() {
+        return 0;
+    }
+    let pref_lower = preferred_lang.trim().to_ascii_lowercase();
+    if !pref_lower.is_empty() {
+        let aliases = lang_aliases(&pref_lower);
+        // First pass: matching language AND not commentary/audio description.
+        if let Some(tr) = tracks
+            .iter()
+            .find(|t| track_matches_lang(t, &pref_lower, aliases) && !is_commentary_or_ad_track(t))
+        {
+            return tr.index;
+        }
+        // Second pass: any track matching language.
+        if let Some(tr) = tracks
+            .iter()
+            .find(|t| track_matches_lang(t, &pref_lower, aliases))
+        {
+            return tr.index;
+        }
+    }
+    // Fallback to undetermined language track.
+    if let Some(tr) = tracks
+        .iter()
+        .find(|t| t.language.trim().eq_ignore_ascii_case("und") && !is_commentary_or_ad_track(t))
+        .or_else(|| tracks.iter().find(|t| t.language.trim().eq_ignore_ascii_case("und")))
+    {
+        return tr.index;
+    }
+    tracks[0].index
 }
 
 #[derive(Debug, Clone, Serialize)]
@@ -460,9 +557,17 @@ struct RemuxQuery {
     #[serde(default)]
     t: f64,
     #[serde(default)]
-    a: usize,
+    a: Option<usize>,
     #[serde(default)]
-    hevc: u8,
+    lang: Option<String>,
+    #[serde(default)]
+    hevc: Option<u8>,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct ProbeQuery {
+    #[serde(default)]
+    lang: Option<String>,
 }
 
 #[derive(Debug, Clone)]
@@ -487,6 +592,7 @@ struct StreamerState {
     ffmpeg_path: Option<String>,
     ffprobe_path: Option<String>,
     active_remux_cancel: tokio::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
+    probe_cache: tokio::sync::Mutex<HashMap<String, MediaProbe>>,
     session: Mutex<Option<Arc<Session>>>,
     session_init_lock: tokio::sync::Mutex<()>,
     active: RwLock<Option<ActiveTorrentInfo>>,
@@ -540,6 +646,7 @@ impl StreamerState {
 
     async fn clear_torrents(&self, delete_files: bool) -> (u64, u64) {
         self.cancel_active_remux().await;
+        self.probe_cache.lock().await.clear();
         let before = dir_size_bytes(&self.cache_dir);
         *self.active.write().unwrap() = None;
         if let Some(session) = self.current_session() {
@@ -604,6 +711,7 @@ impl CouchStreamer {
             ffmpeg_path,
             ffprobe_path,
             active_remux_cancel: tokio::sync::Mutex::new(None),
+            probe_cache: tokio::sync::Mutex::new(HashMap::new()),
             session: Mutex::new(None),
             session_init_lock: tokio::sync::Mutex::new(()),
             active: RwLock::new(None),
@@ -872,6 +980,7 @@ async fn handle_status(AxumState(state): AxumState<Arc<StreamerState>>) -> Respo
             };
             json["state"] = serde_json::json!(st.state.to_string());
             json["progress_bytes"] = serde_json::json!(file_prog);
+            json["downloaded_bytes"] = serde_json::json!(file_prog);
             json["progress_pct"] = serde_json::json!((pct * 10.0).round() / 10.0);
             if let Some(live) = st.live {
                 json["download_speed_mbps"] = serde_json::json!((live.download_speed.mbps * 100.0).round() / 100.0);
@@ -1052,6 +1161,105 @@ async fn handle_proxy_stream(
     builder.body(body).unwrap()
 }
 
+async fn probe_url_cached(state: &Arc<StreamerState>, input_url: &str) -> MediaProbe {
+    if let Some(cached) = state.probe_cache.lock().await.get(input_url).cloned() {
+        return cached;
+    }
+    let Some(ffprobe) = state.ffprobe_path.clone() else {
+        return MediaProbe::default();
+    };
+
+    let mut cmd = tokio::process::Command::new(&ffprobe);
+    cmd.args([
+        "-v",
+        "quiet",
+        "-print_format",
+        "json",
+        "-show_format",
+        "-show_streams",
+        input_url,
+    ])
+    .stdout(std::process::Stdio::piped())
+    .stderr(std::process::Stdio::null())
+    .stdin(std::process::Stdio::null())
+    .kill_on_drop(true);
+    #[cfg(target_os = "windows")]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let out_res = tokio::time::timeout(Duration::from_secs(8), cmd.output()).await;
+    let Ok(Ok(out)) = out_res else {
+        return MediaProbe::default();
+    };
+
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|_| serde_json::json!({}));
+    let duration_sec = parsed
+        .get("format")
+        .and_then(|f| f.get("duration"))
+        .and_then(|v| v.as_str())
+        .and_then(|s| s.parse::<f64>().ok())
+        .unwrap_or(0.0);
+
+    let mut video_codec = String::new();
+    let mut audio_tracks = Vec::new();
+    let mut a_idx = 0usize;
+    if let Some(streams) = parsed.get("streams").and_then(|v| v.as_array()) {
+        for s in streams {
+            let ct = s.get("codec_type").and_then(|v| v.as_str()).unwrap_or("");
+            let cn = s
+                .get("codec_name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            if ct == "video" && video_codec.is_empty() {
+                video_codec = cn;
+            } else if ct == "audio" {
+                let lang = s
+                    .get("tags")
+                    .and_then(|t| t.get("language"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("und")
+                    .to_string();
+                let title = s
+                    .get("tags")
+                    .and_then(|t| t.get("title"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let channels = s.get("channels").and_then(|v| v.as_u64()).unwrap_or(0);
+                let native = is_browser_native_audio_codec(&cn);
+                audio_tracks.push(AudioTrackInfo {
+                    index: a_idx,
+                    codec: cn,
+                    language: lang,
+                    title,
+                    channels,
+                    native,
+                });
+                a_idx += 1;
+            }
+        }
+    }
+
+    let is_hevc = matches!(video_codec.as_str(), "hevc" | "h265");
+    let probe = MediaProbe {
+        probed: true,
+        duration_sec,
+        video_codec,
+        is_hevc,
+        audio_tracks,
+    };
+    state
+        .probe_cache
+        .lock()
+        .await
+        .insert(input_url.to_string(), probe.clone());
+    probe
+}
+
 async fn spawn_ffmpeg_remux(
     state: Arc<StreamerState>,
     input_url: String,
@@ -1061,10 +1269,23 @@ async fn spawn_ffmpeg_remux(
         return (StatusCode::SERVICE_UNAVAILABLE, "FFmpeg not installed").into_response();
     };
     state.cancel_active_remux().await;
+
+    let preferred_lang = q.lang.as_deref().unwrap_or("en");
+    let (chosen_a, chosen_hevc) = if q.a.is_none() || q.hevc.is_none() {
+        let probe = probe_url_cached(&state, &input_url).await;
+        let auto_a = pick_preferred_audio_track(&probe.audio_tracks, preferred_lang);
+        (
+            q.a.unwrap_or(auto_a),
+            q.hevc.map(|v| v != 0).unwrap_or(probe.is_hevc),
+        )
+    } else {
+        (q.a.unwrap_or(0), q.hevc.unwrap_or(0) != 0)
+    };
+
     let (cancel_tx, mut cancel_rx) = tokio::sync::oneshot::channel::<()>();
     *state.active_remux_cancel.lock().await = Some(cancel_tx);
 
-    let args = build_ffmpeg_remux_args(&input_url, q.t.max(0.0), q.a, q.hevc != 0);
+    let args = build_ffmpeg_remux_args(&input_url, q.t.max(0.0), chosen_a, chosen_hevc);
     let mut cmd = tokio::process::Command::new(&ffmpeg);
     cmd.args(&args)
         .stdout(std::process::Stdio::piped())
@@ -1152,9 +1373,10 @@ async fn handle_remux_proxy(
     spawn_ffmpeg_remux(state, input_url, q).await
 }
 
-async fn run_ffprobe(state: Arc<StreamerState>, input_url: String) -> Response {
+async fn run_ffprobe(state: Arc<StreamerState>, input_url: String, preferred_lang: &str) -> Response {
     let ffmpeg_avail = state.ffmpeg_path.is_some();
-    let Some(ffprobe) = state.ffprobe_path.clone() else {
+    let probe = probe_url_cached(&state, &input_url).await;
+    if !probe.probed {
         return Response::builder()
             .status(StatusCode::OK)
             .header(header::CONTENT_TYPE, "application/json")
@@ -1164,115 +1386,30 @@ async fn run_ffprobe(state: Arc<StreamerState>, input_url: String) -> Response {
                     "probed": false,
                     "ffmpeg_available": ffmpeg_avail,
                     "audio_tracks": [],
+                    "selected_audio_idx": 0,
                     "needs_remux": false
                 })
                 .to_string(),
             ))
             .unwrap();
-    };
-
-    let mut cmd = tokio::process::Command::new(&ffprobe);
-    cmd.args([
-        "-v",
-        "quiet",
-        "-print_format",
-        "json",
-        "-show_format",
-        "-show_streams",
-        &input_url,
-    ])
-    .stdout(std::process::Stdio::piped())
-    .stderr(std::process::Stdio::null())
-    .stdin(std::process::Stdio::null())
-    .kill_on_drop(true);
-    #[cfg(target_os = "windows")]
-    {
-        const CREATE_NO_WINDOW: u32 = 0x08000000;
-        cmd.creation_flags(CREATE_NO_WINDOW);
     }
 
-    let out_res = tokio::time::timeout(Duration::from_secs(12), cmd.output()).await;
-    let Ok(Ok(out)) = out_res else {
-        return Response::builder()
-            .status(StatusCode::OK)
-            .header(header::CONTENT_TYPE, "application/json")
-            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
-            .body(Body::from(
-                serde_json::json!({
-                    "probed": false,
-                    "ffmpeg_available": ffmpeg_avail,
-                    "audio_tracks": [],
-                    "needs_remux": false
-                })
-                .to_string(),
-            ))
-            .unwrap();
-    };
-
-    let parsed: serde_json::Value =
-        serde_json::from_slice(&out.stdout).unwrap_or_else(|_| serde_json::json!({}));
-    let duration_sec = parsed
-        .get("format")
-        .and_then(|f| f.get("duration"))
-        .and_then(|v| v.as_str())
-        .and_then(|s| s.parse::<f64>().ok())
-        .unwrap_or(0.0);
-
-    let mut video_codec = String::new();
-    let mut audio_tracks = Vec::new();
-    let mut a_idx = 0usize;
-    if let Some(streams) = parsed.get("streams").and_then(|v| v.as_array()) {
-        for s in streams {
-            let ct = s.get("codec_type").and_then(|v| v.as_str()).unwrap_or("");
-            let cn = s
-                .get("codec_name")
-                .and_then(|v| v.as_str())
-                .unwrap_or("")
-                .to_string();
-            if ct == "video" && video_codec.is_empty() {
-                video_codec = cn;
-            } else if ct == "audio" {
-                let lang = s
-                    .get("tags")
-                    .and_then(|t| t.get("language"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("und")
-                    .to_string();
-                let title = s
-                    .get("tags")
-                    .and_then(|t| t.get("title"))
-                    .and_then(|v| v.as_str())
-                    .unwrap_or("")
-                    .to_string();
-                let channels = s.get("channels").and_then(|v| v.as_u64()).unwrap_or(0);
-                let native = is_browser_native_audio_codec(&cn);
-                audio_tracks.push(serde_json::json!({
-                    "index": a_idx,
-                    "codec": cn,
-                    "language": lang,
-                    "title": title,
-                    "channels": channels,
-                    "native": native,
-                }));
-                a_idx += 1;
-            }
-        }
-    }
-
-    let is_hevc = matches!(video_codec.as_str(), "hevc" | "h265");
-    let first_native = audio_tracks
-        .first()
-        .and_then(|t| t.get("native"))
-        .and_then(|v| v.as_bool())
+    let selected_audio_idx = pick_preferred_audio_track(&probe.audio_tracks, preferred_lang);
+    let selected_native = probe
+        .audio_tracks
+        .iter()
+        .find(|t| t.index == selected_audio_idx)
+        .map(|t| t.native)
         .unwrap_or(true);
-    let needs_remux = !audio_tracks.is_empty() && !first_native;
+    let needs_remux = !probe.audio_tracks.is_empty() && (!selected_native || selected_audio_idx != 0);
 
     let body = serde_json::json!({
         "probed": true,
-        "duration_sec": duration_sec,
-        "video_codec": video_codec,
-        "is_hevc": is_hevc,
-        "audio_tracks": audio_tracks,
+        "duration_sec": probe.duration_sec,
+        "video_codec": probe.video_codec,
+        "is_hevc": probe.is_hevc,
+        "audio_tracks": probe.audio_tracks,
+        "selected_audio_idx": selected_audio_idx,
         "needs_remux": needs_remux,
         "ffmpeg_available": ffmpeg_avail,
     });
@@ -1288,17 +1425,19 @@ async fn run_ffprobe(state: Arc<StreamerState>, input_url: String) -> Response {
 async fn handle_probe_torrent(
     AxumState(state): AxumState<Arc<StreamerState>>,
     AxumPath((tid, fid)): AxumPath<(usize, usize)>,
+    AxumQuery(q): AxumQuery<ProbeQuery>,
 ) -> Response {
     let input_url = format!("{}/torrent/{tid}/file/{fid}", state.local_addr);
-    run_ffprobe(state, input_url).await
+    run_ffprobe(state, input_url, q.lang.as_deref().unwrap_or("en")).await
 }
 
 async fn handle_probe_proxy(
     AxumState(state): AxumState<Arc<StreamerState>>,
     AxumPath(token): AxumPath<String>,
+    AxumQuery(q): AxumQuery<ProbeQuery>,
 ) -> Response {
     let input_url = format!("{}/proxy/{token}", state.local_addr);
-    run_ffprobe(state, input_url).await
+    run_ffprobe(state, input_url, q.lang.as_deref().unwrap_or("en")).await
 }
 
 #[cfg(test)]
@@ -1404,15 +1543,91 @@ mod tests {
         assert!(!filename_is_hevc("Movie.1080p.x264.mp4"));
 
         let args = build_ffmpeg_remux_args("http://127.0.0.1:9999/torrent/0/file/1", 125.5, 2, true);
+        assert!(args.windows(2).any(|w| w == ["-fflags", "+genpts+discardcorrupt"]));
         assert!(args.windows(2).any(|w| w == ["-ss", "125.50"]));
         assert!(args.windows(2).any(|w| w == ["-map", "0:a:2?"]));
+        assert!(args.contains(&"-sn".to_string()));
+        assert!(args.contains(&"-dn".to_string()));
         assert!(args.windows(2).any(|w| w == ["-tag:v", "hvc1"]));
         assert!(args.windows(2).any(|w| w == ["-c:v", "copy"]));
         assert!(args.windows(2).any(|w| w == ["-c:a", "aac"]));
+        assert!(args.windows(2).any(|w| w == ["-af", "aresample=async=1:first_pts=0"]));
+        assert!(args.windows(2).any(|w| w == ["-avoid_negative_ts", "make_zero"]));
+        assert!(args.windows(2).any(|w| w == ["-max_muxing_queue_size", "1024"]));
+        let fflags_pos = args.iter().position(|a| a == "-fflags").unwrap();
+        let ss_pos = args.iter().position(|a| a == "-ss").unwrap();
+        let i_pos = args.iter().position(|a| a == "-i").unwrap();
+        assert!(fflags_pos < ss_pos && ss_pos < i_pos);
         assert_eq!(args.last().map(|s| s.as_str()), Some("pipe:1"));
 
         let args_no_seek = build_ffmpeg_remux_args("http://127.0.0.1:9999/proxy/p1", 0.0, 0, false);
         assert!(!args_no_seek.iter().any(|a| a == "-ss"));
         assert!(!args_no_seek.iter().any(|a| a == "-tag:v"));
+    }
+
+    #[test]
+    fn test_pick_preferred_audio_track() {
+        let tracks = vec![
+            AudioTrackInfo {
+                index: 0,
+                codec: "ac3".to_string(),
+                language: "rus".to_string(),
+                title: "Russian Dub".to_string(),
+                channels: 6,
+                native: false,
+            },
+            AudioTrackInfo {
+                index: 1,
+                codec: "eac3".to_string(),
+                language: "eng".to_string(),
+                title: "Director Commentary".to_string(),
+                channels: 2,
+                native: false,
+            },
+            AudioTrackInfo {
+                index: 2,
+                codec: "eac3".to_string(),
+                language: "eng".to_string(),
+                title: "Original".to_string(),
+                channels: 6,
+                native: false,
+            },
+        ];
+        // Skips Russian track 0 and commentary track 1, picks track 2.
+        assert_eq!(pick_preferred_audio_track(&tracks, "en"), 2);
+        // Picks Russian when preferred.
+        assert_eq!(pick_preferred_audio_track(&tracks, "rus"), 0);
+
+        let und_tracks = vec![
+            AudioTrackInfo {
+                index: 0,
+                codec: "ac3".to_string(),
+                language: "spa".to_string(),
+                title: "".to_string(),
+                channels: 6,
+                native: false,
+            },
+            AudioTrackInfo {
+                index: 1,
+                codec: "aac".to_string(),
+                language: "und".to_string(),
+                title: "".to_string(),
+                channels: 2,
+                native: true,
+            },
+        ];
+        // No English track -> falls back to "und" track.
+        assert_eq!(pick_preferred_audio_track(&und_tracks, "en"), 1);
+
+        let foreign_only = vec![AudioTrackInfo {
+            index: 0,
+            codec: "aac".to_string(),
+            language: "jpn".to_string(),
+            title: "".to_string(),
+            channels: 2,
+            native: true,
+        }];
+        assert_eq!(pick_preferred_audio_track(&foreign_only, "en"), 0);
+        assert_eq!(pick_preferred_audio_track(&[], "en"), 0);
     }
 }

@@ -285,6 +285,8 @@ pub struct CouchSettings {
     pub auto_play_best: bool,
     pub auto_fullscreen: bool,
     pub preferred_language: String,
+    pub english_only: bool,
+    pub exclude_hardcoded_subs: bool,
     pub subtitle_language: String,
     pub subtitle_size_px: u32,
     pub streaming_server_url: String,
@@ -312,7 +314,9 @@ impl Default for CouchSettings {
             auto_play_best: false,
             auto_fullscreen: false,
             preferred_language: "en".to_string(),
-            subtitle_language: "eng".to_string(),
+            english_only: true,
+            exclude_hardcoded_subs: true,
+            subtitle_language: "off".to_string(),
             subtitle_size_px: 28,
             streaming_server_url: "http://127.0.0.1:11470".to_string(),
             external_player: "builtin".to_string(),
@@ -1825,6 +1829,9 @@ mod tests {
         assert!(legacy.couch.settings.exclude_cam);
         assert!(legacy.couch.settings.exclude_3d);
         assert!(legacy.couch.settings.exclude_dolby_vision);
+        assert!(legacy.couch.settings.english_only);
+        assert!(legacy.couch.settings.exclude_hardcoded_subs);
+        assert_eq!(legacy.couch.settings.subtitle_language, "off");
         assert!(legacy.couch.settings.prefer_direct_play);
         assert!(legacy.couch.settings.auto_clear_cache);
         assert_eq!(legacy.couch.settings.max_cache_mb, 512);

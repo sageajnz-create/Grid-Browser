@@ -192,6 +192,11 @@ pub struct StreamMetadata {
     pub codec: String,
     pub hdr: Vec<String>,
     pub audio: Vec<String>,
+    pub languages: Vec<String>,
+    pub is_foreign_only: bool,
+    pub is_multi_audio: bool,
+    pub has_hardcoded_subs: bool,
+    pub display_title: String,
     pub size_gb: Option<f64>,
     pub seeders: Option<u32>,
     pub is_cam: bool,
@@ -344,9 +349,136 @@ fn parse_seeders(text: &str) -> Option<u32> {
     None
 }
 
+fn clean_display_title(stream: &serde_json::Value) -> String {
+    let pick_first_line = |s: &str| -> Option<String> {
+        s.lines()
+            .map(|line| {
+                line.split_whitespace()
+                    .collect::<Vec<_>>()
+                    .join(" ")
+            })
+            .map(|line| {
+                line.trim_matches(|c: char| {
+                    matches!(c, '-' | '–' | '—' | '|' | '•' | '·' | ':' | '/' | ' ')
+                })
+                .to_string()
+            })
+            .find(|line| !line.is_empty())
+    };
+
+    if let Some(fname) = stream
+        .get("behaviorHints")
+        .and_then(|b| b.get("filename"))
+        .and_then(|v| v.as_str())
+        .and_then(pick_first_line)
+    {
+        return fname;
+    }
+    if let Some(t) = stream
+        .get("title")
+        .and_then(|v| v.as_str())
+        .and_then(pick_first_line)
+    {
+        return t;
+    }
+    if let Some(d) = stream
+        .get("description")
+        .and_then(|v| v.as_str())
+        .and_then(pick_first_line)
+    {
+        return d;
+    }
+    if let Some(n) = stream
+        .get("name")
+        .and_then(|v| v.as_str())
+        .and_then(pick_first_line)
+    {
+        return n;
+    }
+    "Stream".to_string()
+}
+
+fn push_unique_lang(langs: &mut Vec<String>, code: &str) {
+    if !langs.iter().any(|l| l == code) {
+        langs.push(code.to_string());
+    }
+}
+
+fn detect_languages_and_subs(raw_text: &str, lower: &str) -> (Vec<String>, bool, bool, bool) {
+    let mut languages: Vec<String> = Vec::new();
+    let has_explicit_en = raw_text.contains("🇬🇧")
+        || raw_text.contains("🇺🇸")
+        || contains_token(lower, "eng")
+        || contains_token(lower, "english");
+    let is_multi_audio = contains_token(lower, "multi")
+        || lower.contains("dual audio")
+        || lower.contains("dual-audio")
+        || lower.contains("dual.audio")
+        || lower.contains("dual_audio")
+        || contains_token(lower, "dual");
+
+    if has_explicit_en {
+        push_unique_lang(&mut languages, "EN");
+    }
+    if is_multi_audio {
+        push_unique_lang(&mut languages, "MULTI");
+    }
+
+    let foreign_markers: &[(&str, &[&str], &[&str])] = &[
+        ("RU", &["🇷🇺"], &["rus", "russian", "rutor", "rutracker", "eniahd", "selezen"]),
+        ("IT", &["🇮🇹"], &["ita", "italian", "ilcorsaronero"]),
+        ("ES", &["🇪🇸", "🇲🇽"], &["spanish", "castellano", "latino", "mejortorrent", "cinecalidad", "wolfmax4k"]),
+        ("FR", &["🇫🇷"], &["french", "truefrench", "vostfr", "torrent9"]),
+        ("DE", &["🇩🇪"], &["german", "deutsch"]),
+        ("PT", &["🇵🇹", "🇧🇷"], &["portuguese", "dublado", "bludv", "comando", "micoleaodublado"]),
+        ("IN", &["🇮🇳"], &["hindi", "tamil", "telugu"]),
+        ("PL", &["🇵🇱"], &["polish"]),
+        ("UK", &["🇺🇦"], &["ukrainian"]),
+        ("TR", &["🇹🇷"], &["turkish"]),
+        ("JA", &["🇯🇵"], &["japanese"]),
+        ("KO", &["🇰🇷"], &["korean"]),
+        ("ZH", &["🇨🇳"], &["chinese"]),
+        ("AR", &["🇦🇪"], &["arabic"]),
+    ];
+
+    let mut found_foreign = false;
+    for (code, emojis, tokens) in foreign_markers {
+        let matched = emojis.iter().any(|e| raw_text.contains(e))
+            || tokens.iter().any(|t| contains_token(lower, t));
+        if matched {
+            found_foreign = true;
+            push_unique_lang(&mut languages, code);
+        }
+    }
+
+    let is_foreign_only = found_foreign && !has_explicit_en && !is_multi_audio;
+    if languages.is_empty() {
+        languages.push("EN".to_string());
+    }
+
+    let has_hardcoded_subs = contains_token(lower, "hc")
+        || contains_token(lower, "hardsub")
+        || contains_token(lower, "hardsubs")
+        || contains_token(lower, "hardcoded")
+        || contains_token(lower, "korsub")
+        || contains_token(lower, "chnsub")
+        || contains_token(lower, "hcsub")
+        || contains_token(lower, "vostfr")
+        || contains_token(lower, "subbed")
+        || lower.contains("sub ita")
+        || lower.contains("sub.ita")
+        || lower.contains("sub-ita")
+        || lower.contains("sub_ita");
+
+    (languages, is_foreign_only, is_multi_audio, has_hardcoded_subs)
+}
+
 pub fn parse_stream_metadata(stream: &serde_json::Value, server_connected: bool) -> StreamMetadata {
     let raw_text = stream_text(stream);
     let lower = raw_text.to_ascii_lowercase();
+    let display_title = clean_display_title(stream);
+    let (languages, is_foreign_only, is_multi_audio, has_hardcoded_subs) =
+        detect_languages_and_subs(&raw_text, &lower);
 
     let (resolution_p, resolution_label) = if contains_token(&lower, "2160p")
         || contains_token(&lower, "4k")
@@ -522,6 +654,11 @@ pub fn parse_stream_metadata(stream: &serde_json::Value, server_connected: bool)
         codec,
         hdr,
         audio,
+        languages,
+        is_foreign_only,
+        is_multi_audio,
+        has_hardcoded_subs,
+        display_title,
         size_gb,
         seeders,
         is_cam,
@@ -559,6 +696,18 @@ pub fn filter_and_rank_streams(
             }
             if settings.exclude_hdr && meta.is_hdr {
                 reasons.push("HDR excluded".to_string());
+            }
+            if settings.english_only
+                && settings
+                    .preferred_language
+                    .to_ascii_lowercase()
+                    .starts_with("en")
+                && meta.is_foreign_only
+            {
+                reasons.push("Non-English release".to_string());
+            }
+            if settings.exclude_hardcoded_subs && meta.has_hardcoded_subs {
+                reasons.push("Hardcoded subs excluded".to_string());
             }
             if settings.max_size_gb > 0.0
                 && let Some(sz) = meta.size_gb
@@ -635,6 +784,35 @@ pub fn filter_and_rank_streams(
 
             if meta.is_cached {
                 score += 90;
+            }
+            // Language preference scoring: pure English > Multi/Dual > foreign-only
+            if !meta.is_foreign_only && !meta.is_multi_audio {
+                score += 160;
+            } else if !meta.is_foreign_only && meta.is_multi_audio {
+                score += 40;
+            } else {
+                score -= 300;
+            }
+            // Browser-native audio bonus (AAC/Opus or .mp4 without heavy surround tags)
+            let lower_title = meta.display_title.to_ascii_lowercase();
+            let raw_url_lower = s
+                .get("url")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_ascii_lowercase();
+            let has_non_native_audio = contains_token(&lower_title, "ac3")
+                || contains_token(&lower_title, "ac-3")
+                || contains_token(&lower_title, "eac3")
+                || contains_token(&lower_title, "e-ac-3")
+                || contains_token(&lower_title, "ddp")
+                || contains_token(&lower_title, "dts")
+                || contains_token(&lower_title, "truehd");
+            let has_native_audio_hint = contains_token(&lower_title, "aac")
+                || contains_token(&lower_title, "opus")
+                || ((lower_title.ends_with(".mp4") || raw_url_lower.contains(".mp4"))
+                    && !has_non_native_audio);
+            if has_native_audio_hint {
+                score += 45;
             }
             if let Some(sd) = meta.seeders
                 && sd > 0
@@ -1219,5 +1397,84 @@ mod tests {
         assert!(is_allowed_external_url("stremio://torrentio.strem.fun/manifest.json"));
         assert!(!is_allowed_external_url("javascript:alert(1)"));
         assert!(!is_allowed_external_url("cmd.exe /c whoami"));
+    }
+
+    #[test]
+    fn test_language_hardsub_detection_and_display_title() {
+        let ru_release = json!({
+            "name": "Torrentio\n1080p",
+            "title": "THE.FURTHER.MIS-ADVENTURES.OF.CLIFF.BOOTH.2026.1080p.NF.WEB-DL.H.264-EniaHD.mkv\n👤 15 💾 9.51 GB ⚙️ Rutor",
+            "infoHash": "0123456789abcdef0123456789abcdef01234567"
+        });
+        let m_ru = parse_stream_metadata(&ru_release, true);
+        assert_eq!(
+            m_ru.display_title,
+            "THE.FURTHER.MIS-ADVENTURES.OF.CLIFF.BOOTH.2026.1080p.NF.WEB-DL.H.264-EniaHD.mkv"
+        );
+        assert!(m_ru.is_foreign_only);
+        assert!(m_ru.languages.contains(&"RU".to_string()));
+
+        let ru_emoji = json!({
+            "name": "Torrentio\n1080p",
+            "title": "Movie.2026.1080p.WEB-DL.mkv\n🇷🇺",
+            "infoHash": "1123456789abcdef0123456789abcdef01234567"
+        });
+        assert!(parse_stream_metadata(&ru_emoji, true).is_foreign_only);
+
+        let vostfr = json!({
+            "name": "Torrentio\n1080p",
+            "title": "Movie.2026.1080p.VOSTFR.WEB-DL.mkv",
+            "infoHash": "2123456789abcdef0123456789abcdef01234567"
+        });
+        let m_vost = parse_stream_metadata(&vostfr, true);
+        assert!(m_vost.is_foreign_only);
+        assert!(m_vost.has_hardcoded_subs);
+        assert!(m_vost.languages.contains(&"FR".to_string()));
+
+        let ita = json!({
+            "name": "Torrentio\n1080p",
+            "title": "Movie.2026.1080p.ITA.Sub.ITA.WEB-DL.mkv",
+            "infoHash": "3123456789abcdef0123456789abcdef01234567"
+        });
+        let m_ita = parse_stream_metadata(&ita, true);
+        assert!(m_ita.is_foreign_only);
+        assert!(m_ita.has_hardcoded_subs);
+        assert!(m_ita.languages.contains(&"IT".to_string()));
+
+        for hc_tag in ["HC", "KORSUB", "Hardsub", "Hardcoded"] {
+            let hc_stream = json!({
+                "name": "Torrentio\n1080p",
+                "title": format!("Movie.2026.1080p.{hc_tag}.WEBRip.mp4"),
+                "url": "https://example.com/hc.mp4"
+            });
+            let m_hc = parse_stream_metadata(&hc_stream, true);
+            assert!(m_hc.has_hardcoded_subs, "expected hardcoded subs for {hc_tag}");
+        }
+
+        // Ranking order: pure EN > MULTI > foreign-only
+        let multi = json!({
+            "name": "Torrentio\n1080p",
+            "title": "Movie.2026.1080p.MULTI.WEB-DL.RU.EN.mkv\n👤 15 💾 4.0 GB",
+            "infoHash": "4123456789abcdef0123456789abcdef01234567"
+        });
+        let en_pure = json!({
+            "name": "Torrentio\n1080p",
+            "title": "Movie.2026.1080p.NF.WEB-DL.DDP5.1.H.264-GROUP.mkv\n👤 15 💾 4.0 GB",
+            "infoHash": "5123456789abcdef0123456789abcdef01234567"
+        });
+        let settings = CouchSettings::default();
+        let disp = DisplayProfile {
+            effective_max_p: 1080,
+            recommended_max_p: 1080,
+            ..Default::default()
+        };
+        let ranked = filter_and_rank_streams(&[ru_release, multi, en_pure], &settings, &disp, true);
+        assert!(!ranked[0].meta.is_multi_audio && !ranked[0].meta.is_foreign_only);
+        assert!(!ranked[0].filtered_out);
+        assert!(ranked[1].meta.is_multi_audio);
+        assert!(!ranked[1].filtered_out);
+        assert!(ranked[2].meta.is_foreign_only);
+        assert!(ranked[2].filtered_out);
+        assert!(ranked[2].filter_reasons.iter().any(|r| r == "Non-English release"));
     }
 }
