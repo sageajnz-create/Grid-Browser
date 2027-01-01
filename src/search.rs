@@ -49,6 +49,7 @@ pub struct SearchRequest {
     pub boosted_domains: Vec<String>,
     pub blocked_domains: Vec<String>,
     pub default_weather_city: String,
+    pub language: String,
     pub google_api_key: String,
     pub google_cx: String,
     pub searxng_url: String,
@@ -60,6 +61,256 @@ pub struct SuggestRequest {
     pub bookmarks: Vec<LocalItem>,
     pub history: Vec<LocalItem>,
     pub recent_queries: Vec<String>,
+    pub language: String,
+}
+
+// ---------------------------------------------------------------------------
+// Locale detection & language helpers
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UserLocale {
+    pub tag: String,            // e.g. "en-NZ"
+    pub lang: String,           // e.g. "en"
+    pub region: Option<String>, // e.g. Some("NZ")
+}
+
+impl Default for UserLocale {
+    fn default() -> Self {
+        Self {
+            tag: "en-US".to_string(),
+            lang: "en".to_string(),
+            region: Some("US".to_string()),
+        }
+    }
+}
+
+pub fn parse_bcp47(raw: &str) -> Option<UserLocale> {
+    let stripped = raw
+        .trim()
+        .split(['.', '@', ';'])
+        .next()
+        .unwrap_or("")
+        .replace('_', "-");
+    if stripped.is_empty() || stripped.eq_ignore_ascii_case("C") || stripped.eq_ignore_ascii_case("POSIX") {
+        return None;
+    }
+    let parts: Vec<&str> = stripped.split('-').filter(|p| !p.is_empty()).collect();
+    let lang = parts.first()?.to_ascii_lowercase();
+    if lang.len() < 2 || lang.len() > 3 || !lang.bytes().all(|b| b.is_ascii_lowercase()) {
+        return None;
+    }
+    let region = parts
+        .iter()
+        .skip(1)
+        .find(|p| p.len() == 2 && p.bytes().all(|b| b.is_ascii_alphabetic()))
+        .map(|p| p.to_ascii_uppercase());
+    let tag = match &region {
+        Some(r) => format!("{lang}-{r}"),
+        None => lang.clone(),
+    };
+    Some(UserLocale { tag, lang, region })
+}
+
+pub fn detect_system_locale() -> UserLocale {
+    static CACHED: OnceLock<UserLocale> = OnceLock::new();
+    CACHED
+        .get_or_init(|| {
+            #[cfg(target_os = "windows")]
+            {
+                if let Some(raw) = read_windows_locale_name()
+                    && let Some(loc) = parse_bcp47(&raw)
+                {
+                    return loc;
+                }
+            }
+            for key in ["LC_ALL", "LC_MESSAGES", "LANG"] {
+                if let Ok(val) = std::env::var(key)
+                    && let Some(loc) = parse_bcp47(&val)
+                {
+                    return loc;
+                }
+            }
+            UserLocale::default()
+        })
+        .clone()
+}
+
+#[cfg(target_os = "windows")]
+fn read_windows_locale_name() -> Option<String> {
+    use windows::Win32::System::Registry::{
+        HKEY, HKEY_CURRENT_USER, KEY_READ, REG_SZ, RegCloseKey, RegOpenKeyExW, RegQueryValueExW,
+    };
+    use windows::core::w;
+    unsafe {
+        let mut hkey = HKEY::default();
+        if RegOpenKeyExW(
+            HKEY_CURRENT_USER,
+            w!("Control Panel\\International"),
+            Some(0),
+            KEY_READ,
+            &mut hkey,
+        )
+        .is_err()
+        {
+            return None;
+        }
+        let mut buf = [0u16; 64];
+        let mut bytes_len = (buf.len() * 2) as u32;
+        let mut val_type = REG_SZ;
+        let ok = RegQueryValueExW(
+            hkey,
+            w!("LocaleName"),
+            None,
+            Some(&mut val_type),
+            Some(buf.as_mut_ptr() as *mut u8),
+            Some(&mut bytes_len),
+        )
+        .is_ok();
+        let _ = RegCloseKey(hkey);
+        if !ok || val_type != REG_SZ {
+            return None;
+        }
+        let u16_len = (bytes_len as usize) / 2;
+        let slice = &buf[..u16_len.min(buf.len())];
+        let end = slice.iter().position(|&c| c == 0).unwrap_or(slice.len());
+        let s = String::from_utf16_lossy(&slice[..end]).trim().to_string();
+        if s.is_empty() { None } else { Some(s) }
+    }
+}
+
+pub fn resolve_locale(pref: &str) -> UserLocale {
+    let trimmed = pref.trim();
+    if trimmed.is_empty() || trimmed.eq_ignore_ascii_case("auto") {
+        detect_system_locale()
+    } else {
+        parse_bcp47(trimmed).unwrap_or_else(detect_system_locale)
+    }
+}
+
+impl UserLocale {
+    pub fn accept_language(&self) -> String {
+        if self.region.is_some() {
+            format!("{},{};q=0.9", self.tag, self.lang)
+        } else {
+            format!("{},en;q=0.6", self.lang)
+        }
+    }
+
+    pub fn bing_mkt_params(&self) -> String {
+        if let Some(ref reg) = self.region {
+            format!("setlang={}&mkt={}&cc={reg}", url_encode(&self.tag), url_encode(&self.tag))
+        } else {
+            format!("setlang={}", url_encode(&self.lang))
+        }
+    }
+
+    pub fn ddg_kl(&self) -> &'static str {
+        match self.region.as_deref() {
+            Some("NZ") => "nz-en",
+            Some("AU") => "au-en",
+            Some("GB") => "uk-en",
+            Some("US") => "us-en",
+            Some("CA") => "ca-en",
+            Some("IE") => "ie-en",
+            Some("IN") => "in-en",
+            Some("SG") => "sg-en",
+            Some("ZA") => "za-en",
+            Some("JP") => "jp-jp",
+            Some("KR") => "kr-kr",
+            Some("DE") => "de-de",
+            Some("FR") => "fr-fr",
+            Some("ES") => "es-es",
+            Some("MX") => "mx-es",
+            Some("IT") => "it-it",
+            Some("PT") => "pt-pt",
+            Some("BR") => "br-pt",
+            Some("NL") => "nl-nl",
+            Some("SE") => "se-sv",
+            Some("NO") => "no-no",
+            Some("DK") => "dk-da",
+            Some("FI") => "fi-fi",
+            Some("PL") => "pl-pl",
+            Some("RU") => "ru-ru",
+            Some("CN") => "cn-zh",
+            Some("TW") => "tw-tzh",
+            Some("HK") => "hk-tzh",
+            _ => "wt-wt",
+        }
+    }
+
+    pub fn google_news_params(&self) -> String {
+        let reg = self.region.as_deref().unwrap_or("US");
+        format!("hl={}&gl={reg}&ceid={reg}:{}", url_encode(&self.tag), url_encode(&self.lang))
+    }
+
+    pub fn wiki_lang(&self) -> &str {
+        match self.lang.as_str() {
+            "en" | "ja" | "fr" | "de" | "es" | "it" | "pt" | "nl" | "ko" | "zh" | "ru" | "pl"
+            | "sv" | "no" | "da" | "fi" | "ar" | "hi" | "tr" | "vi" | "th" | "id" | "cs" | "uk"
+            | "he" => self.lang.as_str(),
+            _ => "en",
+        }
+    }
+
+    pub fn is_latin_script_lang(&self) -> bool {
+        !matches!(
+            self.lang.as_str(),
+            "ja" | "zh" | "ko" | "ru" | "uk" | "bg" | "sr" | "ar" | "fa" | "he" | "hi" | "bn" | "th" | "el"
+        )
+    }
+}
+
+fn is_non_latin_script_char(c: char) -> bool {
+    let cp = c as u32;
+    (0x0400..=0x04FF).contains(&cp) // Cyrillic
+        || (0x0590..=0x05FF).contains(&cp) // Hebrew
+        || (0x0600..=0x06FF).contains(&cp) // Arabic
+        || (0x0900..=0x097F).contains(&cp) // Devanagari
+        || (0x0E00..=0x0E7F).contains(&cp) // Thai
+        || (0x3040..=0x30FF).contains(&cp) // Hiragana / Katakana
+        || (0x3400..=0x4DBF).contains(&cp) // CJK Ext A
+        || (0x4E00..=0x9FFF).contains(&cp) // CJK Unified
+        || (0xAC00..=0xD7AF).contains(&cp) // Hangul
+}
+
+pub fn is_mismatched_wiki_subdomain(domain: &str, user_lang: &str) -> bool {
+    for suffix in [".wikipedia.org", ".wiktionary.org", ".wikibooks.org", ".wikiquote.org"] {
+        if let Some(sub) = domain.strip_suffix(suffix) {
+            if sub.is_empty() || sub == "www" || sub == "m" || sub == "en.m" {
+                continue;
+            }
+            let sub_lang = sub.split('.').next().unwrap_or(sub);
+            if (2..=3).contains(&sub_lang.len())
+                && sub_lang.bytes().all(|b| b.is_ascii_lowercase())
+                && sub_lang != user_lang
+            {
+                return true;
+            }
+        }
+    }
+    false
+}
+
+pub fn is_foreign_script_title(title: &str, query: &str, locale: &UserLocale) -> bool {
+    if !locale.is_latin_script_lang() {
+        return false;
+    }
+    // Never filter foreign scripts if the user explicitly typed non-Latin characters.
+    if query.chars().any(is_non_latin_script_char) {
+        return false;
+    }
+    let mut alpha_total = 0usize;
+    let mut non_latin = 0usize;
+    for c in title.chars() {
+        if c.is_alphabetic() {
+            alpha_total += 1;
+            if is_non_latin_script_char(c) {
+                non_latin += 1;
+            }
+        }
+    }
+    alpha_total >= 2 && (non_latin * 100 / alpha_total) >= 30
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -3171,8 +3422,12 @@ pub fn fuse_and_rank_web(
     parsed: &ParsedQuery,
     boosted_domains: &[String],
     blocked_domains: &[String],
+    locale: &UserLocale,
+    wiki_views: &HashMap<String, u64>,
 ) -> Vec<WebResult> {
     let ql = parsed.core.to_ascii_lowercase();
+    let is_short_acronym = !ql.is_empty() && !ql.contains(' ') && ql.chars().count() <= 4;
+    let query_has_non_latin = parsed.core.chars().any(is_non_latin_script_char);
     let q_tokens: Vec<&str> = ql
         .split(|c: char| !c.is_ascii_alphanumeric())
         .filter(|t| t.len() >= 2)
@@ -3223,9 +3478,11 @@ pub fn fuse_and_rank_web(
             if blocked_set.iter().any(|b| !b.is_empty() && (dom == b || dom.ends_with(&format!(".{b}")))) {
                 return false;
             }
-            if let Some(ref site) = parsed.site_filter
-                && !(dom == site || dom.ends_with(&format!(".{site}")))
-            {
+            if let Some(ref site) = parsed.site_filter {
+                if !(dom == site || dom.ends_with(&format!(".{site}"))) {
+                    return false;
+                }
+            } else if !query_has_non_latin && is_mismatched_wiki_subdomain(dom, locale.wiki_lang()) {
                 return false;
             }
             if let Some(ref ft) = parsed.filetype_filter {
@@ -3257,6 +3514,7 @@ pub fn fuse_and_rank_web(
         let tl = item.title.to_ascii_lowercase();
         let sl = item.snippet.to_ascii_lowercase();
         let dom = &item.domain;
+        let foreign_script = is_foreign_script_title(&item.title, &parsed.core, locale);
 
         // Exact phrase boost.
         for phrase in &parsed.exact_phrases {
@@ -3269,7 +3527,9 @@ pub fn fuse_and_rank_web(
         }
         if !ql.is_empty() {
             if tl.contains(&ql) {
-                item.score += 0.32;
+                // Short acronyms like "dbz" should not let niche parenthetical titles (e.g. "dBZ (meteorology)")
+                // artificially leapfrog the far more popular primary entity ("Dragon Ball Z").
+                item.score += if is_short_acronym { 0.08 } else { 0.32 };
             } else if sl.contains(&ql) {
                 item.score += 0.12;
             }
@@ -3284,6 +3544,14 @@ pub fn fuse_and_rank_web(
             item.score += (matched as f64 / q_tokens.len() as f64) * 0.25;
         }
 
+        // Real-world entity popularity boost from 14-day Wikipedia traffic.
+        let key = canonical_dedup_key(&item.url);
+        if let Some(&views) = wiki_views.get(&key)
+            && views > 0
+        {
+            item.score += ((views as f64 + 1.0).log10() * 0.10).min(0.50);
+        }
+
         // Navigational exact domain boost.
         let dom_label = dom.split('.').next().unwrap_or("");
         if !compact_q.is_empty()
@@ -3293,15 +3561,19 @@ pub fn fuse_and_rank_web(
             item.score += 0.65;
         }
 
-        // Authoritative docs bonus & soft spam-farm demotion.
-        if AUTHORITATIVE_DOMAINS
-            .iter()
-            .any(|a| dom == *a || dom.ends_with(&format!(".{a}")))
+        // Authoritative docs bonus (skip for foreign-script results) & soft spam-farm demotion.
+        if !foreign_script
+            && AUTHORITATIVE_DOMAINS
+                .iter()
+                .any(|a| dom == *a || dom.ends_with(&format!(".{a}")))
         {
             item.score += 0.14;
         }
         if SPAM_FARM_DOMAINS.iter().any(|s| dom == *s) {
             item.score -= 0.18;
+        }
+        if foreign_script {
+            item.score -= 1.50;
         }
 
         // User domain boost.
@@ -3415,7 +3687,7 @@ struct CacheEntry {
 struct TtlCache {
     map: Mutex<HashMap<String, CacheEntry>>,
     fx: Mutex<HashMap<String, (Instant, String, HashMap<String, f64>)>>,
-    headlines: Mutex<Option<(Instant, Vec<NewsResult>)>>,
+    headlines: Mutex<HashMap<String, (Instant, Vec<NewsResult>)>>,
 }
 
 impl TtlCache {
@@ -3518,18 +3790,20 @@ impl SearchEngine {
         });
     }
 
-    pub fn spawn_headlines<F>(&self, on_done: F)
+    pub fn spawn_headlines<F>(&self, language: String, on_done: F)
     where
         F: FnOnce(Vec<NewsResult>) + Send + 'static,
     {
         self.rt.spawn(async move {
-            let res = engine().fetch_headlines().await;
+            let locale = resolve_locale(&language);
+            let res = engine().fetch_headlines(&locale).await;
             on_done(res);
         });
     }
 
     pub async fn execute(&self, req: SearchRequest) -> SearchResponsePayload {
         let start = Instant::now();
+        let locale = resolve_locale(&req.language);
         let vertical = match req.vertical.trim().to_ascii_lowercase().as_str() {
             "images" | "videos" | "news" | "code" | "discussions" => {
                 req.vertical.trim().to_ascii_lowercase()
@@ -3573,7 +3847,7 @@ impl SearchEngine {
         // Empty query on News tab serves top headlines; otherwise return empty.
         if parsed.raw.is_empty() {
             if vertical == "news" {
-                payload.news_results = self.fetch_headlines().await;
+                payload.news_results = self.fetch_headlines(&locale).await;
                 payload.total_estimated = payload.news_results.len();
             }
             payload.elapsed_ms = start.elapsed().as_millis() as u64;
@@ -3607,7 +3881,8 @@ impl SearchEngine {
 
         // Check in-memory cache (key excludes personal bookmarks/history and raw API keys).
         let cache_key = format!(
-            "{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            locale.tag,
             vertical,
             parsed.raw.to_ascii_lowercase(),
             req.timeframe,
@@ -3648,6 +3923,7 @@ impl SearchEngine {
                                     &google_cx,
                                     &req.safesearch,
                                     page,
+                                    &locale,
                                 )
                                 .await,
                             )
@@ -3655,7 +3931,7 @@ impl SearchEngine {
                             None
                         }
                     },
-                    self.fetch_bing_images(&upstream_q, &req.safesearch, page),
+                    self.fetch_bing_images(&upstream_q, &req.safesearch, page, &locale),
                     self.fetch_openverse_images(&search_q, page),
                 );
                 let mut imgs = Vec::new();
@@ -3687,8 +3963,8 @@ impl SearchEngine {
             }
             "videos" => {
                 let (yt_res, bv_res) = tokio::join!(
-                    self.fetch_youtube_videos(&upstream_q),
-                    self.fetch_bing_videos(&upstream_q, &req.safesearch),
+                    self.fetch_youtube_videos(&upstream_q, &locale),
+                    self.fetch_bing_videos(&upstream_q, &req.safesearch, &locale),
                 );
                 let mut vids = Vec::new();
                 let mut seen = HashSet::new();
@@ -3707,8 +3983,8 @@ impl SearchEngine {
             }
             "news" => {
                 let (bn_res, gn_res) = tokio::join!(
-                    self.fetch_bing_news(&search_q),
-                    self.fetch_google_news(&search_q),
+                    self.fetch_bing_news(&search_q, &locale),
+                    self.fetch_google_news(&search_q, &locale),
                 );
                 let mut combined = bn_res.0;
                 combined.extend(gn_res.0);
@@ -3721,7 +3997,7 @@ impl SearchEngine {
                 let (gh_res, so_res, docs_res) = tokio::join!(
                     self.fetch_github_repos(&search_q),
                     self.fetch_stackoverflow(&search_q),
-                    self.fetch_bing_web(&docs_q, &req.timeframe, &req.safesearch, page),
+                    self.fetch_bing_web(&docs_q, &req.timeframe, &req.safesearch, page, &locale),
                 );
                 let mut code = Vec::new();
                 code.extend(gh_res.0);
@@ -3749,7 +4025,7 @@ impl SearchEngine {
                 let forum_q = format!("{search_q} (site:reddit.com OR site:lobste.rs OR site:news.ycombinator.com OR site:lemmy.world)");
                 let (hn_res, web_res) = tokio::join!(
                     self.fetch_hn_stories(&search_q),
-                    self.fetch_bing_web(&forum_q, &req.timeframe, &req.safesearch, page),
+                    self.fetch_bing_web(&forum_q, &req.timeframe, &req.safesearch, page, &locale),
                 );
                 let mut disc = hn_res.0;
                 for w in web_res.0.into_iter().take(10) {
@@ -3808,19 +4084,19 @@ impl SearchEngine {
                     inline_images,
                     inline_code,
                 ) = tokio::join!(
-                    self.fetch_bing_web(&upstream_q, &req.timeframe, &req.safesearch, page),
+                    self.fetch_bing_web(&upstream_q, &req.timeframe, &req.safesearch, page, &locale),
                     async {
                         if page == 1 {
-                            self.fetch_ddg_web(&upstream_q, &req.timeframe, &req.safesearch).await
+                            self.fetch_ddg_web(&upstream_q, &req.timeframe, &req.safesearch, &locale).await
                         } else {
                             (Vec::new(), ProviderStatus { name: "DuckDuckGo".to_string(), ok: true, count: 0, ms: 0 })
                         }
                     },
                     async {
                         if page == 1 {
-                            self.fetch_wikipedia_search(&search_q).await
+                            self.fetch_wikipedia_search(&search_q, &locale).await
                         } else {
-                            (Vec::new(), None, ProviderStatus { name: "Wikipedia".to_string(), ok: true, count: 0, ms: 0 })
+                            (Vec::new(), None, HashMap::new(), ProviderStatus { name: "Wikipedia".to_string(), ok: true, count: 0, ms: 0 })
                         }
                     },
                     async {
@@ -3833,6 +4109,7 @@ impl SearchEngine {
                                     &req.timeframe,
                                     &req.safesearch,
                                     page,
+                                    &locale,
                                 )
                                 .await,
                             )
@@ -3849,6 +4126,7 @@ impl SearchEngine {
                                     &req.timeframe,
                                     &req.safesearch,
                                     page,
+                                    &locale,
                                 )
                                 .await,
                             )
@@ -3858,7 +4136,7 @@ impl SearchEngine {
                     },
                     async {
                         if page == 1 {
-                            self.fetch_google_suggest(&search_q).await
+                            self.fetch_google_suggest(&search_q, &locale, Duration::from_millis(2800)).await
                         } else {
                             Vec::new()
                         }
@@ -3884,8 +4162,8 @@ impl SearchEngine {
                     async {
                         if want_inline_news {
                             let (bn, gn) = tokio::join!(
-                                self.fetch_bing_news(&search_q),
-                                self.fetch_google_news(&search_q),
+                                self.fetch_bing_news(&search_q, &locale),
+                                self.fetch_google_news(&search_q, &locale),
                             );
                             let mut combined = bn.0;
                             combined.extend(gn.0);
@@ -3896,7 +4174,7 @@ impl SearchEngine {
                     },
                     async {
                         if want_inline_videos {
-                            let (v, _) = self.fetch_youtube_videos(&search_q).await;
+                            let (v, _) = self.fetch_youtube_videos(&search_q, &locale).await;
                             v.into_iter().take(4).collect::<Vec<_>>()
                         } else {
                             Vec::new()
@@ -3904,7 +4182,7 @@ impl SearchEngine {
                     },
                     async {
                         if want_inline_images {
-                            let (im, _) = self.fetch_bing_images(&search_q, &req.safesearch, 1).await;
+                            let (im, _) = self.fetch_bing_images(&search_q, &req.safesearch, 1, &locale).await;
                             im.into_iter().take(6).collect::<Vec<_>>()
                         } else {
                             Vec::new()
@@ -3928,14 +4206,17 @@ impl SearchEngine {
 
                 let (bing_items, bing_dym, mut bing_related, bing_status) = bing_res;
                 let (ddg_items, ddg_status) = ddg_res;
-                let (wiki_items, wiki_dym, wiki_status) = wiki_res;
+                let (wiki_items, wiki_dym, wiki_views, wiki_status) = wiki_res;
 
                 if payload.instant_answer.is_none() {
                     payload.instant_answer = live_ia;
                 }
 
-                // Fetch rich Wikipedia REST summary if top wiki result strongly matches query;
-                // fall back to wiki_items[1] when wiki_items[0] is a disambiguation page (e.g. "DBZ" -> "Dragon Ball Z").
+                // `wiki_items` is already filtered of disambiguations and ordered by relevance + 14-day pageviews!
+                let top_wiki_views = wiki_items
+                    .first()
+                    .and_then(|w| wiki_views.get(&canonical_dedup_key(&w.url)).copied())
+                    .unwrap_or(0);
                 let wiki_summary = if page == 1 && !wiki_items.is_empty() {
                     let ql = search_q.to_ascii_lowercase();
                     let top = &wiki_items[0];
@@ -3944,12 +4225,21 @@ impl SearchEngine {
                     let tokens = title_tokens(&search_q);
                     let t_tokens = title_tokens(title_clean);
                     let sim = jaccard_similarity(&tokens, &t_tokens);
-                    let matches_top = title_clean == ql || title_clean.contains(&ql) || sim >= 0.5;
-                    if matches_top {
-                        match self.fetch_wikipedia_summary(&top.title).await {
+                    let strong_match = title_clean == ql
+                        || title_clean.contains(&ql)
+                        || sim >= 0.45
+                        || top_wiki_views >= 2500
+                        || (!g_suggest_rel.is_empty()
+                            && g_suggest_rel.iter().any(|s| {
+                                let sl = s.to_ascii_lowercase();
+                                sl.contains(&ql) && !title_tokens(title_clean).is_empty()
+                            })
+                            && top_wiki_views >= 1000);
+                    if strong_match {
+                        match self.fetch_wikipedia_summary(&top.title, &locale).await {
                             Some(kp) => Some(kp),
                             None if wiki_items.len() > 1 => {
-                                self.fetch_wikipedia_summary(&wiki_items[1].title).await
+                                self.fetch_wikipedia_summary(&wiki_items[1].title, &locale).await
                             }
                             None => None,
                         }
@@ -3960,7 +4250,13 @@ impl SearchEngine {
                     None
                 };
 
-                payload.knowledge_panel = merge_knowledge_panel(ddg_ia_opt, wiki_summary);
+                let ddg_views = ddg_ia_opt
+                    .as_ref()
+                    .and_then(|d| d.wiki_url.as_deref())
+                    .and_then(|u| wiki_views.get(&canonical_dedup_key(u)).copied())
+                    .unwrap_or(0);
+                payload.knowledge_panel =
+                    merge_knowledge_panel(ddg_ia_opt, wiki_summary, top_wiki_views, ddg_views);
                 if bing_related.len() < 6 {
                     for s in &g_suggest_rel {
                         if bing_related.len() >= 8 {
@@ -3994,6 +4290,8 @@ impl SearchEngine {
                     &parsed,
                     &req.boosted_domains,
                     &req.blocked_domains,
+                    &locale,
+                    &wiki_views,
                 );
 
                 // Precision-guarded spelling suggestion: suppress false positives on valid acronyms/queries (e.g. "dbz" -> "dbs").
@@ -4063,6 +4361,7 @@ impl SearchEngine {
         timeframe: &str,
         safesearch: &str,
         page: u32,
+        locale: &UserLocale,
     ) -> (Vec<WebResult>, Option<String>, Vec<String>, ProviderStatus) {
         let name = "Bing";
         if !self.health.is_available(name) {
@@ -4081,8 +4380,9 @@ impl SearchEngine {
             _ => "moderate",
         };
         let mut url = format!(
-            "https://www.bing.com/search?q={}&setlang=en-US&first={first}&adlt={adlt}",
-            url_encode(q)
+            "https://www.bing.com/search?q={}&{}&first={first}&adlt={adlt}",
+            url_encode(q),
+            locale.bing_mkt_params(),
         );
         match timeframe {
             "day" => url.push_str("&filters=ex1%3a%22ez1%22"),
@@ -4093,7 +4393,7 @@ impl SearchEngine {
         let res = self
             .client
             .get(&url)
-            .header("Accept-Language", "en-US,en;q=0.9")
+            .header("Accept-Language", locale.accept_language())
             .send()
             .await;
         let ms = t0.elapsed().as_millis() as u64;
@@ -4132,6 +4432,7 @@ impl SearchEngine {
         q: &str,
         timeframe: &str,
         safesearch: &str,
+        locale: &UserLocale,
     ) -> (Vec<WebResult>, ProviderStatus) {
         let name = "DuckDuckGo";
         if !self.health.is_available(name) {
@@ -4144,8 +4445,9 @@ impl SearchEngine {
             _ => "-1",
         };
         let mut url = format!(
-            "https://html.duckduckgo.com/html/?q={}&kp={kp}",
-            url_encode(q)
+            "https://html.duckduckgo.com/html/?q={}&kp={kp}&kl={}",
+            url_encode(q),
+            locale.ddg_kl(),
         );
         match timeframe {
             "day" => url.push_str("&df=d"),
@@ -4158,7 +4460,7 @@ impl SearchEngine {
             .client
             .get(&url)
             .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
-            .header("Accept-Language", "en-US,en;q=0.9")
+            .header("Accept-Language", locale.accept_language())
             .header("Referer", "https://html.duckduckgo.com/")
             .send()
             .await;
@@ -4244,15 +4546,16 @@ impl SearchEngine {
         (items, ProviderStatus { name: name.to_string(), ok, count, ms })
     }
 
-    async fn fetch_google_suggest(&self, q: &str) -> Vec<String> {
+    async fn fetch_google_suggest(&self, q: &str, locale: &UserLocale, timeout: Duration) -> Vec<String> {
         let url = format!(
-            "https://suggestqueries.google.com/complete/search?client=firefox&q={}",
+            "https://suggestqueries.google.com/complete/search?client=firefox&hl={}&q={}",
+            url_encode(&locale.lang),
             url_encode(q)
         );
         if let Ok(resp) = self
             .api_client
             .get(&url)
-            .timeout(Duration::from_millis(1200))
+            .timeout(timeout)
             .send()
             .await
             && resp.status() == reqwest::StatusCode::OK
@@ -4271,6 +4574,7 @@ impl SearchEngine {
         timeframe: &str,
         safesearch: &str,
         page: u32,
+        locale: &UserLocale,
     ) -> (Vec<WebResult>, ProviderStatus) {
         let name = "Google";
         if api_key.is_empty() || cx.is_empty() || !self.health.is_available(name) {
@@ -4279,11 +4583,16 @@ impl SearchEngine {
         let t0 = Instant::now();
         let start = (page.saturating_sub(1) * 10) + 1;
         let mut url = format!(
-            "https://www.googleapis.com/customsearch/v1?key={}&cx={}&q={}&num=10&start={start}",
+            "https://www.googleapis.com/customsearch/v1?key={}&cx={}&q={}&hl={}&num=10&start={start}",
             url_encode(api_key),
             url_encode(cx),
-            url_encode(q)
+            url_encode(q),
+            url_encode(&locale.lang),
         );
+        if let Some(ref reg) = locale.region {
+            url.push_str("&gl=");
+            url.push_str(&reg.to_ascii_lowercase());
+        }
         match safesearch.to_ascii_lowercase().as_str() {
             "strict" => url.push_str("&safe=active"),
             "off" => url.push_str("&safe=off"),
@@ -4334,6 +4643,7 @@ impl SearchEngine {
         cx: &str,
         safesearch: &str,
         page: u32,
+        locale: &UserLocale,
     ) -> (Vec<ImageResult>, ProviderStatus) {
         let name = "Google Images";
         if api_key.is_empty() || cx.is_empty() || !self.health.is_available("Google") {
@@ -4342,10 +4652,11 @@ impl SearchEngine {
         let t0 = Instant::now();
         let start = (page.saturating_sub(1) * 10) + 1;
         let mut url = format!(
-            "https://www.googleapis.com/customsearch/v1?key={}&cx={}&q={}&searchType=image&num=10&start={start}",
+            "https://www.googleapis.com/customsearch/v1?key={}&cx={}&q={}&hl={}&searchType=image&num=10&start={start}",
             url_encode(api_key),
             url_encode(cx),
-            url_encode(q)
+            url_encode(q),
+            url_encode(&locale.lang),
         );
         match safesearch.to_ascii_lowercase().as_str() {
             "strict" => url.push_str("&safe=active"),
@@ -4374,6 +4685,7 @@ impl SearchEngine {
         timeframe: &str,
         safesearch: &str,
         page: u32,
+        locale: &UserLocale,
     ) -> (Vec<WebResult>, ProviderStatus) {
         let name = "SearXNG";
         if !is_safe_http_url(base_url) || !self.health.is_available(name) {
@@ -4387,8 +4699,9 @@ impl SearchEngine {
             _ => "1",
         };
         let mut url = format!(
-            "{base}/search?q={}&format=json&pageno={page}&safesearch={ss}",
-            url_encode(q)
+            "{base}/search?q={}&format=json&pageno={page}&safesearch={ss}&language={}",
+            url_encode(q),
+            url_encode(&locale.tag),
         );
         if matches!(timeframe, "day" | "week" | "month" | "year") {
             url.push_str("&time_range=");
@@ -4428,33 +4741,41 @@ impl SearchEngine {
     async fn fetch_wikipedia_search(
         &self,
         q: &str,
-    ) -> (Vec<WebResult>, Option<String>, ProviderStatus) {
+        locale: &UserLocale,
+    ) -> (Vec<WebResult>, Option<String>, HashMap<String, u64>, ProviderStatus) {
         let name = "Wikipedia";
         if !self.health.is_available(name) {
-            return (Vec::new(), None, ProviderStatus { name: name.to_string(), ok: false, count: 0, ms: 0 });
+            return (
+                Vec::new(),
+                None,
+                HashMap::new(),
+                ProviderStatus { name: name.to_string(), ok: false, count: 0, ms: 0 },
+            );
         }
         let t0 = Instant::now();
+        let wiki_lang = locale.wiki_lang();
         let url = format!(
-            "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={}&format=json&srlimit=4",
+            "https://{wiki_lang}.wikipedia.org/w/api.php?action=query&list=search&srsearch={}&format=json&srlimit=6",
             url_encode(q)
         );
         let res = self.api_client.get(&url).send().await;
-        let ms = t0.elapsed().as_millis() as u64;
         match res {
             Ok(resp) if resp.status().is_success() => match resp.text().await {
                 Ok(text) => {
                     let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
+                        let ms = t0.elapsed().as_millis() as u64;
                         self.health.record_fail(name);
-                        return (Vec::new(), None, ProviderStatus { name: name.to_string(), ok: false, count: 0, ms });
+                        return (Vec::new(), None, HashMap::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms });
                     };
                     self.health.record_ok(name);
                     let dym = v
                         .pointer("/query/searchinfo/suggestion")
                         .and_then(|x| x.as_str())
                         .map(str::to_string);
-                    let mut items = Vec::new();
+                    let mut raw_items: Vec<(usize, WebResult)> = Vec::new();
+                    let mut titles: Vec<String> = Vec::new();
                     if let Some(arr) = v.pointer("/query/search").and_then(|x| x.as_array()) {
-                        for entry in arr {
+                        for (idx, entry) in arr.iter().enumerate() {
                             let title = entry.get("title").and_then(|x| x.as_str()).unwrap_or("");
                             if title.is_empty() {
                                 continue;
@@ -4465,34 +4786,92 @@ impl SearchEngine {
                                 .map(strip_html_tags)
                                 .unwrap_or_default();
                             let slug = url_encode(&title.replace(' ', "_"));
-                            let wiki_url = format!("https://en.wikipedia.org/wiki/{slug}");
-                            items.push(WebResult {
-                                title: title.to_string(),
-                                display_url: display_breadcrumb(&wiki_url),
-                                site_name: "Wikipedia".to_string(),
-                                domain: "en.wikipedia.org".to_string(),
-                                url: wiki_url,
-                                snippet,
-                                date: None,
-                                sources: vec!["Wikipedia".to_string()],
-                                score: 0.0,
-                                sitelinks: Vec::new(),
-                                boosted: false,
-                                filetype: None,
-                            });
+                            let domain = format!("{wiki_lang}.wikipedia.org");
+                            let wiki_url = format!("https://{domain}/wiki/{slug}");
+                            titles.push(title.to_string());
+                            raw_items.push((
+                                idx,
+                                WebResult {
+                                    title: title.to_string(),
+                                    display_url: display_breadcrumb(&wiki_url),
+                                    site_name: "Wikipedia".to_string(),
+                                    domain,
+                                    url: wiki_url,
+                                    snippet,
+                                    date: None,
+                                    sources: vec!["Wikipedia".to_string()],
+                                    score: 0.0,
+                                    sitelinks: Vec::new(),
+                                    boosted: false,
+                                    filetype: None,
+                                },
+                            ));
                         }
                     }
+
+                    // Single lightweight follow-up call fetches 14-day traffic & disambiguation flags
+                    // so popular primary entities (e.g. "Dragon Ball Z") naturally beat niche acronyms ("dBZ (meteorology)").
+                    let mut views_by_title: HashMap<String, u64> = HashMap::new();
+                    let mut disambigs: HashSet<String> = HashSet::new();
+                    if !titles.is_empty() {
+                        let pv_url = format!(
+                            "https://{wiki_lang}.wikipedia.org/w/api.php?action=query&titles={}&prop=pageviews|pageprops&pvipdays=14&format=json",
+                            url_encode(&titles.join("|"))
+                        );
+                        if let Ok(pv_resp) = self.api_client.get(&pv_url).timeout(Duration::from_millis(1400)).send().await
+                            && pv_resp.status().is_success()
+                            && let Ok(pv_txt) = pv_resp.text().await
+                            && let Ok(pv_v) = serde_json::from_str::<serde_json::Value>(&pv_txt)
+                            && let Some(pages) = pv_v.pointer("/query/pages").and_then(|x| x.as_object())
+                        {
+                            for pg in pages.values() {
+                                let t = pg.get("title").and_then(|x| x.as_str()).unwrap_or("");
+                                if t.is_empty() {
+                                    continue;
+                                }
+                                let tl = t.to_ascii_lowercase();
+                                if pg.pointer("/pageprops/disambiguation").is_some() {
+                                    disambigs.insert(tl);
+                                    continue;
+                                }
+                                let sum: u64 = pg
+                                    .get("pageviews")
+                                    .and_then(|x| x.as_object())
+                                    .map(|m| m.values().filter_map(|v| v.as_u64()).sum())
+                                    .unwrap_or(0);
+                                views_by_title.insert(tl, sum);
+                            }
+                        }
+                    }
+
+                    let mut views_by_url: HashMap<String, u64> = HashMap::new();
+                    let mut ranked: Vec<(f64, WebResult)> = Vec::new();
+                    for (idx, item) in raw_items {
+                        let tl = item.title.to_ascii_lowercase();
+                        if disambigs.contains(&tl) {
+                            continue;
+                        }
+                        let views = views_by_title.get(&tl).copied().unwrap_or(0);
+                        views_by_url.insert(canonical_dedup_key(&item.url), views);
+                        let rank_score = (1.0 / (1.0 + idx as f64 * 0.25)) + (views as f64 + 10.0).log10() * 0.85;
+                        ranked.push((rank_score, item));
+                    }
+                    ranked.sort_by(|a, b| b.0.partial_cmp(&a.0).unwrap_or(std::cmp::Ordering::Equal));
+                    let items: Vec<WebResult> = ranked.into_iter().map(|(_, it)| it).take(4).collect();
+                    let ms = t0.elapsed().as_millis() as u64;
                     let count = items.len();
-                    (items, dym, ProviderStatus { name: name.to_string(), ok: true, count, ms })
+                    (items, dym, views_by_url, ProviderStatus { name: name.to_string(), ok: true, count, ms })
                 }
                 Err(_) => {
+                    let ms = t0.elapsed().as_millis() as u64;
                     self.health.record_fail(name);
-                    (Vec::new(), None, ProviderStatus { name: name.to_string(), ok: false, count: 0, ms })
+                    (Vec::new(), None, HashMap::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms })
                 }
             },
             _ => {
+                let ms = t0.elapsed().as_millis() as u64;
                 self.health.record_fail(name);
-                (Vec::new(), None, ProviderStatus { name: name.to_string(), ok: false, count: 0, ms })
+                (Vec::new(), None, HashMap::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms })
             }
         }
     }
@@ -4580,9 +4959,10 @@ impl SearchEngine {
         })
     }
 
-    async fn fetch_wikipedia_summary(&self, title: &str) -> Option<KnowledgePanel> {
+    async fn fetch_wikipedia_summary(&self, title: &str, locale: &UserLocale) -> Option<KnowledgePanel> {
+        let wiki_lang = locale.wiki_lang();
         let slug = url_encode(&title.replace(' ', "_"));
-        let url = format!("https://en.wikipedia.org/api/rest_v1/page/summary/{slug}");
+        let url = format!("https://{wiki_lang}.wikipedia.org/api/rest_v1/page/summary/{slug}");
         let text = self.api_client.get(&url).send().await.ok()?.text().await.ok()?;
         let v: serde_json::Value = serde_json::from_str(&text).ok()?;
         if v.get("type").and_then(|x| x.as_str()) == Some("disambiguation") {
@@ -4797,6 +5177,7 @@ impl SearchEngine {
         q: &str,
         safesearch: &str,
         page: u32,
+        locale: &UserLocale,
     ) -> (Vec<ImageResult>, ProviderStatus) {
         let name = "Bing Images";
         let t0 = Instant::now();
@@ -4807,10 +5188,16 @@ impl SearchEngine {
             _ => "moderate",
         };
         let url = format!(
-            "https://www.bing.com/images/search?q={}&first={first}&adlt={adlt}&form=HDRSC3",
-            url_encode(q)
+            "https://www.bing.com/images/search?q={}&{}&first={first}&adlt={adlt}&form=HDRSC3",
+            url_encode(q),
+            locale.bing_mkt_params(),
         );
-        let res = self.client.get(&url).send().await;
+        let res = self
+            .client
+            .get(&url)
+            .header("Accept-Language", locale.accept_language())
+            .send()
+            .await;
         let ms = t0.elapsed().as_millis() as u64;
         match res {
             Ok(resp) if resp.status().is_success() => match resp.text().await {
@@ -4870,7 +5257,7 @@ impl SearchEngine {
         }
     }
 
-    async fn fetch_youtube_videos(&self, q: &str) -> (Vec<VideoResult>, ProviderStatus) {
+    async fn fetch_youtube_videos(&self, q: &str, locale: &UserLocale) -> (Vec<VideoResult>, ProviderStatus) {
         let name = "YouTube";
         let t0 = Instant::now();
         let url = format!(
@@ -4880,7 +5267,7 @@ impl SearchEngine {
         let res = self
             .client
             .get(&url)
-            .header("Accept-Language", "en-US,en;q=0.9")
+            .header("Accept-Language", locale.accept_language())
             .send()
             .await;
         let ms = t0.elapsed().as_millis() as u64;
@@ -4897,7 +5284,7 @@ impl SearchEngine {
         }
     }
 
-    async fn fetch_bing_videos(&self, q: &str, safesearch: &str) -> (Vec<VideoResult>, ProviderStatus) {
+    async fn fetch_bing_videos(&self, q: &str, safesearch: &str, locale: &UserLocale) -> (Vec<VideoResult>, ProviderStatus) {
         let name = "Bing Videos";
         let t0 = Instant::now();
         let adlt = match safesearch.to_ascii_lowercase().as_str() {
@@ -4906,10 +5293,16 @@ impl SearchEngine {
             _ => "moderate",
         };
         let url = format!(
-            "https://www.bing.com/videos/search?q={}&adlt={adlt}&form=HDRSC4",
-            url_encode(q)
+            "https://www.bing.com/videos/search?q={}&{}&adlt={adlt}&form=HDRSC4",
+            url_encode(q),
+            locale.bing_mkt_params(),
         );
-        let res = self.client.get(&url).send().await;
+        let res = self
+            .client
+            .get(&url)
+            .header("Accept-Language", locale.accept_language())
+            .send()
+            .await;
         let ms = t0.elapsed().as_millis() as u64;
         match res {
             Ok(resp) if resp.status().is_success() => match resp.text().await {
@@ -4924,15 +5317,20 @@ impl SearchEngine {
         }
     }
 
-    async fn fetch_bing_news(&self, q: &str) -> (Vec<NewsResult>, ProviderStatus) {
+    async fn fetch_bing_news(&self, q: &str, locale: &UserLocale) -> (Vec<NewsResult>, ProviderStatus) {
         let name = "Bing News";
         let t0 = Instant::now();
         let url = if q.trim().is_empty() {
-            "https://www.bing.com/news/search?q=top+stories&format=rss".to_string()
+            format!("https://www.bing.com/news/search?q=top+stories&{}&format=rss", locale.bing_mkt_params())
         } else {
-            format!("https://www.bing.com/news/search?q={}&format=rss", url_encode(q))
+            format!("https://www.bing.com/news/search?q={}&{}&format=rss", url_encode(q), locale.bing_mkt_params())
         };
-        let res = self.client.get(&url).send().await;
+        let res = self
+            .client
+            .get(&url)
+            .header("Accept-Language", locale.accept_language())
+            .send()
+            .await;
         let ms = t0.elapsed().as_millis() as u64;
         match res {
             Ok(resp) if resp.status().is_success() => match resp.text().await {
@@ -4947,14 +5345,15 @@ impl SearchEngine {
         }
     }
 
-    async fn fetch_google_news(&self, q: &str) -> (Vec<NewsResult>, ProviderStatus) {
+    async fn fetch_google_news(&self, q: &str, locale: &UserLocale) -> (Vec<NewsResult>, ProviderStatus) {
         let name = "Google News";
         let t0 = Instant::now();
+        let gn_params = locale.google_news_params();
         let url = if q.trim().is_empty() {
-            "https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en".to_string()
+            format!("https://news.google.com/rss?{gn_params}")
         } else {
             format!(
-                "https://news.google.com/rss/search?q={}&hl=en-US&gl=US&ceid=US:en",
+                "https://news.google.com/rss/search?q={}&{gn_params}",
                 url_encode(q)
             )
         };
@@ -5134,30 +5533,31 @@ impl SearchEngine {
         }
     }
 
-    pub async fn fetch_headlines(&self) -> Vec<NewsResult> {
+    pub async fn fetch_headlines(&self, locale: &UserLocale) -> Vec<NewsResult> {
         if let Ok(g) = self.cache.headlines.lock()
-            && let Some((ts, ref items)) = *g
+            && let Some((ts, items)) = g.get(&locale.tag)
             && ts.elapsed() < HEADLINES_CACHE_TTL
         {
             return items.clone();
         }
-        let (bn, _) = self.fetch_bing_news("").await;
+        let (bn, _) = self.fetch_bing_news("", locale).await;
         let items = if !bn.is_empty() {
             bn
         } else {
-            let (gn, _) = self.fetch_google_news("").await;
+            let (gn, _) = self.fetch_google_news("", locale).await;
             gn
         };
         let top: Vec<NewsResult> = dedupe_news(items).into_iter().take(6).collect();
         if !top.is_empty()
             && let Ok(mut g) = self.cache.headlines.lock()
         {
-            *g = Some((Instant::now(), top.clone()));
+            g.insert(locale.tag.clone(), (Instant::now(), top.clone()));
         }
         top
     }
 
     pub async fn suggest(&self, req: SuggestRequest) -> SuggestResponsePayload {
+        let locale = resolve_locale(&req.language);
         let q = req.query.trim().to_string();
         let ql = q.to_ascii_lowercase();
         let mut items: Vec<SuggestionItem> = Vec::new();
@@ -5287,7 +5687,7 @@ impl SearchEngine {
 
         // Remote autocomplete: Google Suggest primary (avoids bursting DDG on keystrokes); DDG fallback if empty.
         if !q.starts_with("http://") && !q.starts_with("https://") && !q.starts_with("grid://") {
-            let mut remote = self.fetch_google_suggest(&q).await;
+            let mut remote = self.fetch_google_suggest(&q, &locale, Duration::from_millis(1600)).await;
             if remote.is_empty() {
                 let ac_url = format!(
                     "https://duckduckgo.com/ac/?q={}&type=list",
@@ -5481,9 +5881,22 @@ pub fn select_did_you_mean(
 fn merge_knowledge_panel(
     ddg: Option<KnowledgePanel>,
     wiki: Option<KnowledgePanel>,
+    top_wiki_views: u64,
+    ddg_views: u64,
 ) -> Option<KnowledgePanel> {
     match (ddg, wiki) {
         (Some(mut d), Some(w)) => {
+            let same_entity = d.title.eq_ignore_ascii_case(&w.title)
+                || d.wiki_url.as_deref().is_some_and(|du| {
+                    w.wiki_url
+                        .as_deref()
+                        .is_some_and(|wu| canonical_dedup_key(du) == canonical_dedup_key(wu))
+                });
+            // Never let a niche/disambiguated DDG Instant Answer (e.g. "dBZ (meteorology)")
+            // override a far more popular primary Wikipedia entity (e.g. "Dragon Ball Z").
+            if !same_entity && top_wiki_views > ddg_views.saturating_mul(2) {
+                return Some(w);
+            }
             if d.description.len() < w.description.len() && w.description.len() >= 60 {
                 d.description = w.description;
             }
@@ -5721,6 +6134,8 @@ mod tests {
             &parsed,
             &["docs.example.com".to_string()],
             &["blocked.example.com".to_string()],
+            &UserLocale::default(),
+            &HashMap::new(),
         );
         assert_eq!(fused[0].domain, "rust-lang.org");
         assert_eq!(fused[0].sources.len(), 2);
@@ -5840,6 +6255,95 @@ mod tests {
     }
 
     #[test]
+    fn test_locale_detection_and_wiki_popularity_ranking() {
+        let nz = parse_bcp47("en_NZ.UTF-8").unwrap();
+        assert_eq!(nz.tag, "en-NZ");
+        assert_eq!(nz.lang, "en");
+        assert_eq!(nz.region.as_deref(), Some("NZ"));
+        assert_eq!(nz.ddg_kl(), "nz-en");
+        assert!(nz.bing_mkt_params().contains("mkt=en-NZ&cc=NZ"));
+        assert_eq!(nz.google_news_params(), "hl=en-NZ&gl=NZ&ceid=NZ:en");
+
+        let jp = parse_bcp47("ja-JP").unwrap();
+        assert_eq!(jp.wiki_lang(), "ja");
+        assert_eq!(jp.ddg_kl(), "jp-jp");
+        assert!(!jp.is_latin_script_lang());
+
+        // Mismatched Wikipedia subdomains and foreign-script titles.
+        assert!(is_mismatched_wiki_subdomain("ja.wikipedia.org", "en"));
+        assert!(!is_mismatched_wiki_subdomain("en.wikipedia.org", "en"));
+        assert!(!is_mismatched_wiki_subdomain("ja.wikipedia.org", "ja"));
+        assert!(is_foreign_script_title("ドラゴンボールZ - Wikipedia", "dbz", &nz));
+        assert!(!is_foreign_script_title("ドラゴンボールZ - Wikipedia", "ドラゴンボール", &nz));
+        assert!(!is_foreign_script_title("ドラゴンボールZ - Wikipedia", "dbz", &jp));
+
+        // Ambiguous acronym ranking: Dragon Ball Z (14,054 views) must beat dBZ (meteorology) (752 views),
+        // and ja.wikipedia.org must be filtered out for English locale.
+        let mk = |url: &str, title: &str, snip: &str| WebResult {
+            title: title.to_string(),
+            url: url.to_string(),
+            display_url: display_breadcrumb(url),
+            site_name: domain_from_url(url),
+            domain: domain_from_url(url),
+            snippet: snip.to_string(),
+            date: None,
+            sources: Vec::new(),
+            score: 0.0,
+            sitelinks: Vec::new(),
+            boosted: false,
+            filetype: None,
+        };
+        let parsed = parse_query("dbz");
+        let bing = vec![
+            mk("https://en.wikipedia.org/wiki/Dragon_Ball_Z", "Dragon Ball Z - Wikipedia", "DBZ anime series"),
+            mk("https://en.wikipedia.org/wiki/DBZ_%28meteorology%29", "dBZ (meteorology) - Wikipedia", "dBZ radar unit"),
+            mk("https://ja.wikipedia.org/wiki/%E3%83%89%E3%83%A9%E3%82%B4%E3%83%B3%E3%83%9C%E3%83%BC%E3%83%ABZ", "ドラゴンボールZ - Wikipedia", "DBZ"),
+        ];
+        let wiki = vec![
+            mk("https://en.wikipedia.org/wiki/Dragon_Ball_Z", "Dragon Ball Z", "DBZ anime"),
+            mk("https://en.wikipedia.org/wiki/DBZ_(meteorology)", "DBZ (meteorology)", "dBZ unit"),
+        ];
+        let mut views = HashMap::new();
+        views.insert(canonical_dedup_key("https://en.wikipedia.org/wiki/Dragon_Ball_Z"), 14054);
+        views.insert(canonical_dedup_key("https://en.wikipedia.org/wiki/DBZ_(meteorology)"), 752);
+
+        let fused = fuse_and_rank_web(
+            vec![("Bing", 1.15, bing), ("Wikipedia", 0.90, wiki)],
+            &parsed,
+            &[],
+            &[],
+            &nz,
+            &views,
+        );
+        assert!(fused[0].title.contains("Dragon Ball Z"), "expected Dragon Ball Z #1, got {:?}", fused[0].title);
+        assert!(!fused.iter().any(|r| r.domain == "ja.wikipedia.org"));
+
+        // Knowledge panel merge must prefer high-traffic primary entity over niche DDG IA.
+        let ddg_niche = KnowledgePanel {
+            title: "DBZ (meteorology)".to_string(),
+            subtitle: "Wikipedia".to_string(),
+            description: "Weather radar unit".to_string(),
+            image_url: None,
+            wiki_url: Some("https://en.wikipedia.org/wiki/DBZ_(meteorology)".to_string()),
+            official_url: None,
+            facts: Vec::new(),
+            related: Vec::new(),
+        };
+        let wiki_pop = KnowledgePanel {
+            title: "Dragon Ball Z".to_string(),
+            subtitle: "Anime series".to_string(),
+            description: "Japanese anime television series".to_string(),
+            image_url: None,
+            wiki_url: Some("https://en.wikipedia.org/wiki/Dragon_Ball_Z".to_string()),
+            official_url: None,
+            facts: Vec::new(),
+            related: Vec::new(),
+        };
+        let merged = merge_knowledge_panel(Some(ddg_niche), Some(wiki_pop), 14054, 752).unwrap();
+        assert_eq!(merged.title, "Dragon Ball Z");
+    }
+
+    #[test]
     fn test_local_grid_search() {
         let bms = vec![LocalItem {
             title: "Rust Docs".to_string(),
@@ -5949,17 +6453,35 @@ mod tests {
             query: "dbz".to_string(),
             vertical: "all".to_string(),
             page: 1,
+            language: "en-NZ".to_string(),
             ..Default::default()
         }));
         println!(
-            "DBZ: results={} dym={:?} kp={:?}",
+            "DBZ: results={} top={:?} dym={:?} kp={:?} ja_present={}",
             dbz.web_results.len(),
+            dbz.web_results.first().map(|r| r.title.as_str()),
             dbz.did_you_mean,
-            dbz.knowledge_panel.as_ref().map(|k| k.title.as_str())
+            dbz.knowledge_panel.as_ref().map(|k| k.title.as_str()),
+            dbz.web_results.iter().any(|r| r.domain == "ja.wikipedia.org"),
         );
         assert!(dbz.did_you_mean.is_none(), "dbz must not show false Did you mean: {:?}", dbz.did_you_mean);
         assert!(!dbz.web_results.is_empty(), "dbz must return live web results");
-        assert!(dbz.knowledge_panel.is_some(), "dbz should resolve past disambiguation to Dragon Ball Z KP");
+        assert!(
+            dbz.web_results[0].title.to_ascii_lowercase().contains("dragon ball z"),
+            "dbz #1 must be Dragon Ball Z, got {:?}",
+            dbz.web_results[0].title
+        );
+        assert!(
+            !dbz.web_results.iter().any(|r| r.domain == "ja.wikipedia.org"),
+            "ja.wikipedia.org must be filtered out for en-NZ locale"
+        );
+        assert!(
+            dbz.knowledge_panel
+                .as_ref()
+                .is_some_and(|k| k.title.to_ascii_lowercase().contains("dragon ball z")),
+            "dbz Knowledge Panel must be Dragon Ball Z, got {:?}",
+            dbz.knowledge_panel.as_ref().map(|k| k.title.as_str())
+        );
 
         let typo = eng.rt.block_on(eng.execute(SearchRequest {
             query: "dragn ball z".to_string(),

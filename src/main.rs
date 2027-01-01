@@ -631,6 +631,8 @@ enum IpcMsg {
         #[serde(default)]
         default_weather_city: Option<String>,
         #[serde(default)]
+        language: Option<String>,
+        #[serde(default)]
         google_api_key: Option<String>,
         #[serde(default)]
         google_cx: Option<String>,
@@ -6253,6 +6255,7 @@ fn main() {
                                 boosted_domains,
                                 blocked_domains,
                                 default_weather_city,
+                                language,
                                 google_api_key,
                                 google_cx,
                                 searxng_url,
@@ -6292,6 +6295,7 @@ fn main() {
                                     g.search.boosted_domains.clone(),
                                     g.search.blocked_domains.clone(),
                                     g.search.default_weather_city.clone(),
+                                    g.search.language.clone(),
                                     g.search.google_api_key.clone(),
                                     g.search.google_cx.clone(),
                                     g.search.searxng_url.clone(),
@@ -6310,6 +6314,7 @@ fn main() {
                                 boosted_domains,
                                 blocked_domains,
                                 default_weather_city,
+                                language,
                                 google_api_key,
                                 google_cx,
                                 searxng_url,
@@ -6331,7 +6336,7 @@ fn main() {
                             {
                                 return;
                             }
-                            let (bookmarks, history, recent_queries) = {
+                            let (bookmarks, history, recent_queries, language) = {
                                 let g = data.read().unwrap();
                                 (
                                     g.bookmarks
@@ -6352,6 +6357,7 @@ fn main() {
                                         })
                                         .collect::<Vec<_>>(),
                                     g.search.recent_queries.clone(),
+                                    g.search.language.clone(),
                                 )
                             };
                             let req = search::SuggestRequest {
@@ -6359,6 +6365,7 @@ fn main() {
                                 bookmarks,
                                 history,
                                 recent_queries,
+                                language,
                             };
                             let proxy_s = proxy.clone();
                             search::engine().spawn_suggest(req, move |resp| {
@@ -6379,8 +6386,9 @@ fn main() {
                             {
                                 return;
                             }
+                            let lang = data.read().unwrap().search.language.clone();
                             let proxy_h = proxy.clone();
-                            search::engine().spawn_headlines(move |items| {
+                            search::engine().spawn_headlines(lang, move |items| {
                                 let payload = serde_json::to_value(&items)
                                     .unwrap_or_else(|_| serde_json::json!([]));
                                 let _ = proxy_h.send_event(UserEvent::SearchHeadlines {
@@ -6393,6 +6401,7 @@ fn main() {
                             safe_search,
                             show_discover_strip,
                             default_weather_city,
+                            language,
                             google_api_key,
                             google_cx,
                             searxng_url,
@@ -6417,6 +6426,16 @@ fn main() {
                                 }
                                 if let Some(city) = default_weather_city {
                                     g.search.default_weather_city = city.trim().chars().take(60).collect();
+                                }
+                                if let Some(lang) = language {
+                                    let cleaned = lang.trim().replace('_', "-");
+                                    if cleaned.is_empty() || cleaned.eq_ignore_ascii_case("auto") {
+                                        g.search.language = "auto".to_string();
+                                    } else if cleaned.len() <= 16
+                                        && cleaned.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-')
+                                    {
+                                        g.search.language = cleaned;
+                                    }
                                 }
                                 if let Some(k) = google_api_key {
                                     g.search.google_api_key = k.trim().chars().take(256).collect();

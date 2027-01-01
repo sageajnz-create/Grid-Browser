@@ -1056,6 +1056,27 @@
                 ${isDesktop ? `
                 <div class="row row-mobile-stack">
                     <div>
+                        <div class="row-label">Grid Search Language &amp; Region</div>
+                        <div class="row-desc">Auto-detects your OS locale by default so results and news match your language and region.</div>
+                    </div>
+                    <select id="set-gs-lang">
+                        <option value="auto" ${(!DATA.search || !DATA.search.language || DATA.search.language === 'auto') ? 'selected' : ''}>Auto (System Locale)</option>
+                        <option value="en-NZ" ${(DATA.search && DATA.search.language === 'en-NZ') ? 'selected' : ''}>English (New Zealand)</option>
+                        <option value="en-US" ${(DATA.search && DATA.search.language === 'en-US') ? 'selected' : ''}>English (United States)</option>
+                        <option value="en-GB" ${(DATA.search && DATA.search.language === 'en-GB') ? 'selected' : ''}>English (United Kingdom)</option>
+                        <option value="en-AU" ${(DATA.search && DATA.search.language === 'en-AU') ? 'selected' : ''}>English (Australia)</option>
+                        <option value="en-CA" ${(DATA.search && DATA.search.language === 'en-CA') ? 'selected' : ''}>English (Canada)</option>
+                        <option value="ja-JP" ${(DATA.search && DATA.search.language === 'ja-JP') ? 'selected' : ''}>日本語 (Japan)</option>
+                        <option value="fr-FR" ${(DATA.search && DATA.search.language === 'fr-FR') ? 'selected' : ''}>Français (France)</option>
+                        <option value="de-DE" ${(DATA.search && DATA.search.language === 'de-DE') ? 'selected' : ''}>Deutsch (Germany)</option>
+                        <option value="es-ES" ${(DATA.search && DATA.search.language === 'es-ES') ? 'selected' : ''}>Español (Spain)</option>
+                        <option value="pt-BR" ${(DATA.search && DATA.search.language === 'pt-BR') ? 'selected' : ''}>Português (Brazil)</option>
+                        <option value="ko-KR" ${(DATA.search && DATA.search.language === 'ko-KR') ? 'selected' : ''}>한국어 (Korea)</option>
+                        <option value="zh-CN" ${(DATA.search && DATA.search.language === 'zh-CN') ? 'selected' : ''}>中文 (Simplified)</option>
+                    </select>
+                </div>
+                <div class="row row-mobile-stack">
+                    <div>
                         <div class="row-label">Grid Search SafeSearch</div>
                         <div class="row-desc">Content filtering level for built-in Grid Search results and media.</div>
                     </div>
@@ -1294,6 +1315,10 @@
             const el = document.getElementById(id);
             if (el) el.addEventListener('change', sendSettings);
         });
+        const gsLangEl = document.getElementById('set-gs-lang');
+        if (gsLangEl) {
+            gsLangEl.addEventListener('change', () => sendIpc({ type: 'search_save_pref', language: gsLangEl.value }));
+        }
         const gsSafeEl = document.getElementById('set-gs-safe');
         if (gsSafeEl) {
             gsSafeEl.addEventListener('change', () => sendIpc({ type: 'search_save_pref', safe_search: gsSafeEl.value }));
