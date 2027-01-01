@@ -1,6 +1,6 @@
 ﻿[package]
 name = "grid"
-version = "0.8.1"
+version = "0.8.2"
 edition = "2024"
 default-run = "grid"
 description = "Blazingly fast cross-platform web browser with Ghost-Shield AdBlock, Couch Streamer Mode, WireGuard VPN & built-in Arcade (Pac-Man, Neon Invaders & Chess)"

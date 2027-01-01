@@ -3934,17 +3934,25 @@ impl SearchEngine {
                     payload.instant_answer = live_ia;
                 }
 
-                // Fetch rich Wikipedia REST summary if top wiki result strongly matches query.
+                // Fetch rich Wikipedia REST summary if top wiki result strongly matches query;
+                // fall back to wiki_items[1] when wiki_items[0] is a disambiguation page (e.g. "DBZ" -> "Dragon Ball Z").
                 let wiki_summary = if page == 1 && !wiki_items.is_empty() {
-                    let top = &wiki_items[0];
                     let ql = search_q.to_ascii_lowercase();
+                    let top = &wiki_items[0];
                     let tl = top.title.to_ascii_lowercase();
                     let title_clean = tl.split(" (").next().unwrap_or(&tl);
                     let tokens = title_tokens(&search_q);
                     let t_tokens = title_tokens(title_clean);
                     let sim = jaccard_similarity(&tokens, &t_tokens);
-                    if title_clean == ql || title_clean.contains(&ql) || sim >= 0.5 {
-                        self.fetch_wikipedia_summary(&top.title).await
+                    let matches_top = title_clean == ql || title_clean.contains(&ql) || sim >= 0.5;
+                    if matches_top {
+                        match self.fetch_wikipedia_summary(&top.title).await {
+                            Some(kp) => Some(kp),
+                            None if wiki_items.len() > 1 => {
+                                self.fetch_wikipedia_summary(&wiki_items[1].title).await
+                            }
+                            None => None,
+                        }
                     } else {
                         None
                     }
@@ -3953,18 +3961,15 @@ impl SearchEngine {
                 };
 
                 payload.knowledge_panel = merge_knowledge_panel(ddg_ia_opt, wiki_summary);
-                payload.did_you_mean = bing_dym.or(wiki_dym).filter(|s| {
-                    !s.eq_ignore_ascii_case(&search_q) && !s.eq_ignore_ascii_case(&parsed.raw)
-                });
                 if bing_related.len() < 6 {
-                    for s in g_suggest_rel {
+                    for s in &g_suggest_rel {
                         if bing_related.len() >= 8 {
                             break;
                         }
                         if !s.eq_ignore_ascii_case(&search_q)
-                            && !bing_related.iter().any(|r| r.eq_ignore_ascii_case(&s))
+                            && !bing_related.iter().any(|r| r.eq_ignore_ascii_case(s))
                         {
-                            bing_related.push(s);
+                            bing_related.push(s.clone());
                         }
                     }
                 }
@@ -3973,7 +3978,7 @@ impl SearchEngine {
                 let mut lists = vec![
                     ("Bing", 1.15, bing_items),
                     ("DuckDuckGo", 1.05, ddg_items),
-                    ("Wikipedia", 0.90, wiki_items),
+                    ("Wikipedia", 0.90, wiki_items.clone()),
                 ];
                 let mut provs = vec![bing_status, ddg_status, wiki_status];
                 if let Some((g_items, g_status)) = google_res {
@@ -3989,6 +3994,16 @@ impl SearchEngine {
                     &parsed,
                     &req.boosted_domains,
                     &req.blocked_domains,
+                );
+
+                // Precision-guarded spelling suggestion: suppress false positives on valid acronyms/queries (e.g. "dbz" -> "dbs").
+                payload.did_you_mean = select_did_you_mean(
+                    &search_q,
+                    bing_dym.as_deref(),
+                    wiki_dym.as_deref(),
+                    &g_suggest_rel,
+                    &payload.web_results,
+                    &wiki_items,
                 );
 
                 // Featured snippet for question queries.
@@ -5213,18 +5228,24 @@ impl SearchEngine {
             return SuggestResponsePayload { query: q, items };
         }
 
-        // Matching recent queries.
+        // Matching recent queries (prefix / word-boundary preference, capped at 3 so Google Suggest stays prominent).
+        let mut recent_added = 0usize;
         for rq in &req.recent_queries {
-            if items.len() >= 8 {
+            if recent_added >= 3 || items.len() >= 8 {
                 break;
             }
-            if rq.to_ascii_lowercase().contains(&ql) && seen.insert(format!("q:{}", rq.to_ascii_lowercase())) {
+            let rql = rq.to_ascii_lowercase();
+            let matches_recent = rql.starts_with(&ql)
+                || rql.contains(&format!(" {ql}"))
+                || (ql.len() >= 3 && rql.contains(&ql));
+            if matches_recent && seen.insert(format!("q:{rql}")) {
                 items.push(SuggestionItem {
                     kind: "recent".to_string(),
                     text: rq.clone(),
                     subtitle: "Recent".to_string(),
                     url: None,
                 });
+                recent_added += 1;
             }
         }
 
@@ -5297,6 +5318,164 @@ impl SearchEngine {
 
         SuggestResponsePayload { query: q, items }
     }
+}
+
+fn damerau_levenshtein(a: &str, b: &str) -> usize {
+    let ac: Vec<char> = a.chars().collect();
+    let bc: Vec<char> = b.chars().collect();
+    let n = ac.len();
+    let m = bc.len();
+    if n == 0 {
+        return m;
+    }
+    if m == 0 {
+        return n;
+    }
+    let mut dp = vec![vec![0usize; m + 1]; n + 1];
+    for (i, row) in dp.iter_mut().enumerate().take(n + 1) {
+        row[0] = i;
+    }
+    for j in 0..=m {
+        dp[0][j] = j;
+    }
+    for i in 1..=n {
+        for j in 1..=m {
+            let cost = usize::from(ac[i - 1] != bc[j - 1]);
+            let mut best = (dp[i - 1][j] + 1)
+                .min(dp[i][j - 1] + 1)
+                .min(dp[i - 1][j - 1] + cost);
+            if i > 1 && j > 1 && ac[i - 1] == bc[j - 2] && ac[i - 2] == bc[j - 1] {
+                best = best.min(dp[i - 2][j - 2] + cost);
+            }
+            dp[i][j] = best;
+        }
+    }
+    dp[n][m]
+}
+
+fn is_short_acronym_swap(a: &str, b: &str) -> bool {
+    !a.contains(' ') && !b.contains(' ') && a.chars().count() <= 4 && b.chars().count() <= 4
+}
+
+pub fn select_did_you_mean(
+    query: &str,
+    bing_dym: Option<&str>,
+    wiki_dym: Option<&str>,
+    google_suggest: &[String],
+    web_results: &[WebResult],
+    wiki_items: &[WebResult],
+) -> Option<String> {
+    let q_trim = query.trim();
+    let ql = q_trim.to_ascii_lowercase();
+    if ql.is_empty() {
+        return None;
+    }
+    let q_tokens: Vec<&str> = ql
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|t| !t.is_empty())
+        .collect();
+    if q_tokens.is_empty() {
+        return None;
+    }
+
+    // 1. Intentional-query suppression: never nag users who typed a valid query/acronym.
+    let q_prefix = format!("{ql} ");
+    let gs_exact = google_suggest.iter().any(|s| s.trim().eq_ignore_ascii_case(&ql));
+    let gs_prefix_count = google_suggest
+        .iter()
+        .filter(|s| s.trim().to_ascii_lowercase().starts_with(&q_prefix))
+        .count();
+    if gs_exact || gs_prefix_count >= 2 {
+        return None;
+    }
+
+    let wiki_exact = wiki_items.iter().take(3).any(|w| {
+        let base = w.title.split(" (").next().unwrap_or(&w.title).trim();
+        base.eq_ignore_ascii_case(&ql)
+    });
+    if wiki_exact {
+        return None;
+    }
+
+    let matched_web = web_results
+        .iter()
+        .take(6)
+        .filter(|r| {
+            let hay = format!("{} {} {}", r.title, r.domain, r.snippet).to_ascii_lowercase();
+            let words: HashSet<&str> = hay
+                .split(|c: char| !c.is_ascii_alphanumeric())
+                .filter(|w| !w.is_empty())
+                .collect();
+            q_tokens.iter().all(|qt| words.contains(qt))
+        })
+        .count();
+    if bing_dym.is_none() && matched_web >= 3 {
+        return None;
+    }
+
+    // 2. Bing spelling correction (high precision).
+    if let Some(b_raw) = bing_dym {
+        let b = b_raw.trim();
+        let bl = b.to_ascii_lowercase();
+        if !b.is_empty()
+            && !b.eq_ignore_ascii_case(q_trim)
+            && !(is_short_acronym_swap(&ql, &bl) && matched_web >= 2)
+        {
+            return Some(b.to_string());
+        }
+    }
+
+    // 3. Google Suggest auto-correction for genuine typos (e.g. "dragn ball z" -> "dragon ball z").
+    if !gs_exact && gs_prefix_count == 0
+        && let Some(first) = google_suggest.first()
+    {
+        let cand = first.trim();
+        let cl = cand.to_ascii_lowercase();
+        let q_words = q_tokens.len();
+        let c_words = cl
+            .split(|c: char| !c.is_ascii_alphanumeric())
+            .filter(|t| !t.is_empty())
+            .count();
+        let dist = damerau_levenshtein(&ql, &cl);
+        let q_len = ql.chars().count();
+        let max_dist = if q_len <= 4 {
+            1
+        } else {
+            (q_len / 3).clamp(1, 4)
+        };
+        if !cand.is_empty()
+            && cl != ql
+            && !cl.starts_with(&ql)
+            && !is_short_acronym_swap(&ql, &cl)
+            && c_words.abs_diff(q_words) <= 1
+            && dist >= 1
+            && dist <= max_dist
+        {
+            return Some(cand.to_string());
+        }
+    }
+
+    // 4. Wikipedia spelling fallback (strictly guarded to avoid acronym/split false positives).
+    if let Some(w_raw) = wiki_dym {
+        let cand = w_raw.trim();
+        let cl = cand.to_ascii_lowercase();
+        let q_len = ql.chars().count();
+        if !cand.is_empty()
+            && cl != ql
+            && q_len >= 5
+            && matched_web < 2
+            && !is_short_acronym_swap(&ql, &cl)
+            && (cl.replace(' ', "") != ql.replace(' ', "") || matched_web == 0)
+        {
+            let gs_agrees = google_suggest.iter().any(|g| g.trim().eq_ignore_ascii_case(cand));
+            let close_zero_hit = damerau_levenshtein(&ql, &cl) <= 2 && matched_web == 0;
+            if gs_agrees || close_zero_hit {
+                return Some(cand.to_string());
+            }
+        }
+    }
+
+    None
 }
 
 fn merge_knowledge_panel(
@@ -5598,6 +5777,69 @@ mod tests {
     }
 
     #[test]
+    fn test_select_did_you_mean_precision() {
+        let mk_web = |title: &str, domain: &str, snippet: &str| WebResult {
+            title: title.to_string(),
+            url: format!("https://{domain}/"),
+            display_url: domain.to_string(),
+            site_name: domain.to_string(),
+            domain: domain.to_string(),
+            snippet: snippet.to_string(),
+            date: None,
+            sources: Vec::new(),
+            score: 0.0,
+            sitelinks: Vec::new(),
+            boosted: false,
+            filetype: None,
+        };
+        let gs = |xs: &[&str]| xs.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+
+        // Valid acronyms and exact queries must NEVER trigger false "Did you mean" prompts.
+        assert_eq!(
+            select_did_you_mean(
+                "dbz",
+                None,
+                Some("dbs"),
+                &gs(&["dbz", "dbz characters"]),
+                &[],
+                &[mk_web("DBZ", "en.wikipedia.org", ""), mk_web("Dragon Ball Z", "en.wikipedia.org", "")],
+            ),
+            None
+        );
+        assert_eq!(
+            select_did_you_mean("ps5", None, Some("ps"), &gs(&["ps5", "ps5 pro"]), &[], &[]),
+            None
+        );
+        assert_eq!(
+            select_did_you_mean("gta", None, None, &gs(&["gta 6", "gta 6 release date"]), &[], &[]),
+            None
+        );
+        assert_eq!(
+            select_did_you_mean("minecraft", None, Some("mine craft"), &gs(&["minecraft", "minecraft movie"]), &[], &[]),
+            None
+        );
+        // Never suggest a prefix/suffix extension like "rust" -> "rusty".
+        assert_eq!(
+            select_did_you_mean("rust", None, None, &gs(&["rusty", "rust programming"]), &[], &[]),
+            None
+        );
+
+        // Genuine typos should return clean corrections via Google Suggest.
+        assert_eq!(
+            select_did_you_mean("dragn ball z", None, Some("dragon ball z"), &gs(&["dragon ball z", "dragon ball z characters"]), &[], &[]),
+            Some("dragon ball z".to_string())
+        );
+        assert_eq!(
+            select_did_you_mean("minecrft", None, Some("minecraft"), &gs(&["minecraft", "minecraft movie"]), &[], &[]),
+            Some("minecraft".to_string())
+        );
+        assert_eq!(
+            select_did_you_mean("gogle", None, Some("google"), &gs(&["google", "google maps"]), &[], &[]),
+            Some("google".to_string())
+        );
+    }
+
+    #[test]
     fn test_local_grid_search() {
         let bms = vec![LocalItem {
             title: "Rust Docs".to_string(),
@@ -5702,5 +5944,33 @@ mod tests {
         }));
         println!("SUGGEST: {} items", sugg.items.len());
         assert!(!sugg.items.is_empty());
+
+        let dbz = eng.rt.block_on(eng.execute(SearchRequest {
+            query: "dbz".to_string(),
+            vertical: "all".to_string(),
+            page: 1,
+            ..Default::default()
+        }));
+        println!(
+            "DBZ: results={} dym={:?} kp={:?}",
+            dbz.web_results.len(),
+            dbz.did_you_mean,
+            dbz.knowledge_panel.as_ref().map(|k| k.title.as_str())
+        );
+        assert!(dbz.did_you_mean.is_none(), "dbz must not show false Did you mean: {:?}", dbz.did_you_mean);
+        assert!(!dbz.web_results.is_empty(), "dbz must return live web results");
+        assert!(dbz.knowledge_panel.is_some(), "dbz should resolve past disambiguation to Dragon Ball Z KP");
+
+        let typo = eng.rt.block_on(eng.execute(SearchRequest {
+            query: "dragn ball z".to_string(),
+            vertical: "all".to_string(),
+            page: 1,
+            ..Default::default()
+        }));
+        println!("TYPO: dym={:?}", typo.did_you_mean);
+        assert_eq!(
+            typo.did_you_mean.as_deref().map(|s| s.to_ascii_lowercase()).as_deref(),
+            Some("dragon ball z")
+        );
     }
 }

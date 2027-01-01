@@ -73,10 +73,38 @@ struct BookmarkOut {
     created_at: chrono::DateTime<Utc>,
 }
 
-fn load_icon() -> Option<tao::window::Icon> {
+fn load_sized_icon(size: u32) -> Option<tao::window::Icon> {
     let img = image::load_from_memory(ICON_PNG).ok()?.into_rgba8();
-    let (w, h) = img.dimensions();
-    tao::window::Icon::from_rgba(img.into_raw(), w, h).ok()
+    let resized = if img.width() == size && img.height() == size {
+        img
+    } else {
+        image::imageops::resize(&img, size, size, image::imageops::FilterType::Lanczos3)
+    };
+    let (w, h) = resized.dimensions();
+    tao::window::Icon::from_rgba(resized.into_raw(), w, h).ok()
+}
+
+fn load_icons() -> (Option<tao::window::Icon>, Option<tao::window::Icon>) {
+    #[cfg(target_os = "windows")]
+    {
+        use tao::dpi::PhysicalSize;
+        use tao::platform::windows::IconExtWindows;
+        use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXICON, SM_CXSMICON};
+        let sm = unsafe { GetSystemMetrics(SM_CXSMICON) }.clamp(16, 64) as u32;
+        let big = unsafe { GetSystemMetrics(SM_CXICON) }.clamp(32, 128) as u32;
+        let small_icon = tao::window::Icon::from_resource(1, Some(PhysicalSize::new(sm, sm)))
+            .ok()
+            .or_else(|| load_sized_icon(sm));
+        let big_icon = tao::window::Icon::from_resource(1, Some(PhysicalSize::new(big, big)))
+            .ok()
+            .or_else(|| load_sized_icon(big));
+        (small_icon, big_icon)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let icon = load_sized_icon(128);
+        (icon.clone(), icon)
+    }
 }
 
 fn generate_player_id() -> String {
@@ -115,9 +143,17 @@ fn main() {
         .with_inner_size(LogicalSize::new(560.0, 480.0))
         .with_resizable(false)
         .with_decorations(false);
-    if let Some(icon) = load_icon() {
+    let (small_icon, big_icon) = load_icons();
+    if let Some(icon) = small_icon {
         wb = wb.with_window_icon(Some(icon));
     }
+    #[cfg(target_os = "windows")]
+    if let Some(icon) = big_icon {
+        use tao::platform::windows::WindowBuilderExtWindows;
+        wb = wb.with_taskbar_icon(Some(icon));
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = big_icon;
     let window = wb.build(&event_loop).expect("Failed to build setup window");
 
     let proxy_ipc = proxy.clone();

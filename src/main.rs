@@ -919,10 +919,38 @@ fn normalize_display_url(raw: &str) -> String {
     raw.to_string()
 }
 
-fn load_app_icon() -> Option<tao::window::Icon> {
+fn load_sized_icon(size: u32) -> Option<tao::window::Icon> {
     let img = image::load_from_memory(ICON_PNG).ok()?.into_rgba8();
-    let (w, h) = img.dimensions();
-    tao::window::Icon::from_rgba(img.into_raw(), w, h).ok()
+    let resized = if img.width() == size && img.height() == size {
+        img
+    } else {
+        image::imageops::resize(&img, size, size, image::imageops::FilterType::Lanczos3)
+    };
+    let (w, h) = resized.dimensions();
+    tao::window::Icon::from_rgba(resized.into_raw(), w, h).ok()
+}
+
+fn load_app_icons() -> (Option<tao::window::Icon>, Option<tao::window::Icon>) {
+    #[cfg(target_os = "windows")]
+    {
+        use tao::dpi::PhysicalSize;
+        use tao::platform::windows::IconExtWindows;
+        use windows::Win32::UI::WindowsAndMessaging::{GetSystemMetrics, SM_CXICON, SM_CXSMICON};
+        let sm = unsafe { GetSystemMetrics(SM_CXSMICON) }.clamp(16, 64) as u32;
+        let big = unsafe { GetSystemMetrics(SM_CXICON) }.clamp(32, 128) as u32;
+        let small_icon = tao::window::Icon::from_resource(1, Some(PhysicalSize::new(sm, sm)))
+            .ok()
+            .or_else(|| load_sized_icon(sm));
+        let big_icon = tao::window::Icon::from_resource(1, Some(PhysicalSize::new(big, big)))
+            .ok()
+            .or_else(|| load_sized_icon(big));
+        (small_icon, big_icon)
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        let icon = load_sized_icon(128);
+        (icon.clone(), icon)
+    }
 }
 
 fn prebaked_offline_base() -> &'static str {
@@ -2797,18 +2825,35 @@ fn main() {
     let proxy = event_loop.create_proxy();
     gamepad::start_gamepad_thread(proxy.clone());
 
-    let app_icon = {
+    let (app_icon_small, app_icon_big) = {
         let _s = perf::span("startup.load_icon");
-        load_app_icon()
+        load_app_icons()
     };
-    let window_builder = WindowBuilder::new()
-        .with_title("Grid")
-        .with_decorations(false)
-        .with_visible(false)
-        .with_maximized(true)
-        .with_window_icon(app_icon)
-        .with_inner_size(LogicalSize::new(1280.0, 840.0))
-        .with_min_inner_size(LogicalSize::new(640.0, 480.0));
+    #[cfg(target_os = "windows")]
+    let window_builder = {
+        use tao::platform::windows::WindowBuilderExtWindows;
+        WindowBuilder::new()
+            .with_title("Grid")
+            .with_decorations(false)
+            .with_visible(false)
+            .with_maximized(true)
+            .with_window_icon(app_icon_small)
+            .with_taskbar_icon(app_icon_big)
+            .with_inner_size(LogicalSize::new(1280.0, 840.0))
+            .with_min_inner_size(LogicalSize::new(640.0, 480.0))
+    };
+    #[cfg(not(target_os = "windows"))]
+    let window_builder = {
+        let _ = app_icon_big;
+        WindowBuilder::new()
+            .with_title("Grid")
+            .with_decorations(false)
+            .with_visible(false)
+            .with_maximized(true)
+            .with_window_icon(app_icon_small)
+            .with_inner_size(LogicalSize::new(1280.0, 840.0))
+            .with_min_inner_size(LogicalSize::new(640.0, 480.0))
+    };
 
     let window = window_builder
         .build(&event_loop)
