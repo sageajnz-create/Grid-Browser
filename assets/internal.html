@@ -363,7 +363,7 @@
         outline-offset: 2px;
     }
 
-    select, input[type="text"], textarea {
+    select, input[type="text"], input[type="password"], textarea {
         background-color: var(--c-void);
         background-image: none;
         border: 1px solid var(--rule);
@@ -377,10 +377,10 @@
         -webkit-appearance: none;
         box-shadow: inset 0 1px 2px rgba(0, 0, 0, 0.28);
     }
-    select::placeholder, input[type="text"]::placeholder, textarea::placeholder {
+    select::placeholder, input[type="text"]::placeholder, input[type="password"]::placeholder, textarea::placeholder {
         color: var(--ink-3);
     }
-    select:focus, input[type="text"]:focus, textarea:focus {
+    select:focus, input[type="text"]:focus, input[type="password"]:focus, textarea:focus {
         border-color: var(--accent-2);
     }
     #vpn-config, #custom-rules {
@@ -1075,6 +1075,23 @@
                         <button type="button" class="btn btn-secondary" id="btn-gs-reset-domains">Reset Domain Rules</button>
                     </div>
                 </div>
+                <div class="row row-mobile-stack">
+                    <div style="flex:1">
+                        <div class="row-label">Google Search API (Optional)</div>
+                        <div class="row-desc">Optional: adds Google Web &amp; Image results via Google Programmable Search JSON API (100 free/day).</div>
+                    </div>
+                    <div style="display:flex;flex-direction:column;gap:8px;width:315px;max-width:100%">
+                        <input type="password" class="settings-text-input" id="set-gs-gkey" autocomplete="off" value="${esc((DATA.search && DATA.search.google_api_key) || '')}" placeholder="Google API Key">
+                        <input type="text" class="settings-text-input" id="set-gs-gcx" value="${esc((DATA.search && DATA.search.google_cx) || '')}" placeholder="Programmable Search Engine ID (cx)">
+                    </div>
+                </div>
+                <div class="row row-mobile-stack">
+                    <div style="flex:1">
+                        <div class="row-label">Custom SearXNG Endpoint (Optional)</div>
+                        <div class="row-desc">Optional: aggregate results from your own SearXNG JSON instance.</div>
+                    </div>
+                    <input type="text" class="settings-text-input" id="set-gs-searxng" value="${esc((DATA.search && DATA.search.searxng_url) || '')}" placeholder="https://your-searxng.example.com">
+                </div>
                 ` : ''}
                 <div class="row row-mobile-stack">
                     <div>
@@ -1280,6 +1297,18 @@
         const gsSafeEl = document.getElementById('set-gs-safe');
         if (gsSafeEl) {
             gsSafeEl.addEventListener('change', () => sendIpc({ type: 'search_save_pref', safe_search: gsSafeEl.value }));
+        }
+        const gsGkeyEl = document.getElementById('set-gs-gkey');
+        if (gsGkeyEl) {
+            gsGkeyEl.addEventListener('change', () => sendIpc({ type: 'search_save_pref', google_api_key: gsGkeyEl.value.trim() }));
+        }
+        const gsGcxEl = document.getElementById('set-gs-gcx');
+        if (gsGcxEl) {
+            gsGcxEl.addEventListener('change', () => sendIpc({ type: 'search_save_pref', google_cx: gsGcxEl.value.trim() }));
+        }
+        const gsSearxngEl = document.getElementById('set-gs-searxng');
+        if (gsSearxngEl) {
+            gsSearxngEl.addEventListener('change', () => sendIpc({ type: 'search_save_pref', searxng_url: gsSearxngEl.value.trim() }));
         }
         const gsClearBtn = document.getElementById('btn-gs-clear-recent');
         if (gsClearBtn) {

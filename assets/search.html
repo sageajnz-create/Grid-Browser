@@ -626,9 +626,6 @@
         background: var(--c-void); border: 1px solid var(--rule); color: var(--ink-1);
         border-radius: 3px; padding: 3px 8px; font-family: var(--font-mono); font-size: 11px;
     }
-    .prov-badge { padding: 2px 7px; border-radius: 3px; border: 1px solid var(--rule); background: var(--c-void); font-size: 10.5px; }
-    .prov-badge.ok { border-color: var(--signal-ok-bd); color: var(--signal-ok); }
-    .prov-badge.fail { border-color: var(--accent-bd); color: var(--ink-3); }
 
     .serp-body {
         max-width: 1260px;
@@ -1159,7 +1156,6 @@
                         </label>
                         <span id="tools-filter-note" style="color:var(--ink-3)"></span>
                     </div>
-                    <div class="tools-group" id="tools-providers"></div>
                 </div>
             </div>
         </header>
@@ -1599,7 +1595,7 @@
         document.getElementById('lb-title').textContent = it.title || it.domain || 'Image';
         document.getElementById('lb-img').src = it.image_url;
         const dims = it.width && it.height ? `${it.width}×${it.height} • ` : '';
-        document.getElementById('lb-meta').textContent = `${dims}${it.domain || ''} • ${it.source || ''}`;
+        document.getElementById('lb-meta').textContent = `${dims}${it.domain || ''}`;
         document.getElementById('lb-copy').onclick = () => copyText(it.image_url, document.getElementById('lb-copy'));
         document.getElementById('lb-open-img').onclick = () => newTab(it.image_url);
         document.getElementById('lb-visit').onclick = () => nav(it.page_url);
@@ -1859,7 +1855,7 @@
         // Show skeleton loading shimmer immediately.
         document.getElementById('serp-dym').innerHTML = '';
         document.getElementById('serp-pager').innerHTML = '';
-        document.getElementById('serp-meta').textContent = 'Searching Grid federated index...';
+        document.getElementById('serp-meta').textContent = 'Searching Grid...';
         document.getElementById('serp-content').innerHTML = `
             <div style="display:flex;flex-direction:column;gap:12px">
                 <div class="skel-card"></div><div class="skel-card"></div><div class="skel-card"></div><div class="skel-card"></div>
@@ -1956,20 +1952,11 @@
         state.selectedIdx = -1;
         state.kbTargets = [];
 
-        // Telemetry line & tools providers
-        const provOk = (payload.providers || []).filter(p => p.ok).map(p => p.name);
+        // Telemetry line
         const sec = ((payload.elapsed_ms || 0) / 1000).toFixed(2);
-        const metaLeft = `${payload.total_estimated || 0} ${payload.vertical === 'all' ? 'results' : payload.vertical} · ${sec}s${payload.cached ? ' (cached)' : ''}${provOk.length ? ` · ${provOk.join(' + ')}` : ''} · 0 trackers`;
+        const metaLeft = `${payload.total_estimated || 0} ${payload.vertical === 'all' ? 'results' : payload.vertical} · ${sec}s${payload.cached ? ' (cached)' : ''} · 0 trackers`;
         document.getElementById('serp-meta').textContent = metaLeft;
 
-        const provWrap = document.getElementById('tools-providers');
-        provWrap.innerHTML = '';
-        (payload.providers || []).forEach(p => {
-            const b = document.createElement('span');
-            b.className = `prov-badge ${p.ok ? 'ok' : 'fail'}`;
-            b.textContent = `${p.name} ${p.ok ? `✓ ${p.count} (${p.ms}ms)` : '—'}`;
-            provWrap.appendChild(b);
-        });
         const fNote = document.getElementById('tools-filter-note');
         const bd = (SEARCH_STATE.boosted_domains || []).length;
         const hd = (SEARCH_STATE.blocked_domains || []).length;
@@ -2157,11 +2144,6 @@
             const b = document.createElement('span');
             b.className = 'res-badge src';
             b.textContent = '★ Boosted';
-            titleEl.appendChild(b);
-        } else if (Array.isArray(r.sources) && r.sources.length >= 2) {
-            const b = document.createElement('span');
-            b.className = 'res-badge src';
-            b.textContent = r.sources.join('+');
             titleEl.appendChild(b);
         }
         titleEl.addEventListener('click', e => {
@@ -2845,7 +2827,7 @@
         const enc = encodeURIComponent(q || '');
         const f = document.getElementById('serp-footer');
         f.innerHTML = `
-            <span>GRID SEARCH &bull; Private federated index (no cookies, no trackers)</span>
+            <span>GRID SEARCH &bull; Private search (no cookies, no trackers)</span>
             <span>Try externally:
                 <a href="https://www.google.com/search?q=${enc}">Google ↗</a> ·
                 <a href="https://duckduckgo.com/?q=${enc}">DuckDuckGo ↗</a> ·

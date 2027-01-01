@@ -16,6 +16,7 @@ const API_UA: &str = concat!(
 
 const MAX_CACHE_ENTRIES: usize = 128;
 const WEB_CACHE_TTL: Duration = Duration::from_secs(600);
+const DEGRADED_WEB_CACHE_TTL: Duration = Duration::from_secs(45);
 const NEWS_CACHE_TTL: Duration = Duration::from_secs(120);
 const FX_CACHE_TTL: Duration = Duration::from_secs(3600);
 const HEADLINES_CACHE_TTL: Duration = Duration::from_secs(900);
@@ -48,6 +49,9 @@ pub struct SearchRequest {
     pub boosted_domains: Vec<String>,
     pub blocked_domains: Vec<String>,
     pub default_weather_city: String,
+    pub google_api_key: String,
+    pub google_cx: String,
+    pub searxng_url: String,
 }
 
 #[derive(Debug, Clone, Default)]
@@ -2408,6 +2412,277 @@ pub fn parse_ddg_html(html: &str) -> Vec<WebResult> {
     results
 }
 
+pub fn parse_ddg_lite_html(html: &str) -> Vec<WebResult> {
+    let find_cls = |s: &str, single: &str, dbl: &str| -> Option<usize> {
+        match (s.find(single), s.find(dbl)) {
+            (Some(a), Some(b)) => Some(a.min(b)),
+            (a, b) => a.or(b),
+        }
+    };
+    let mut results = Vec::new();
+    let mut cursor = html;
+    while let Some(pos) = find_cls(cursor, "class='result-link'", "class=\"result-link\"") {
+        let tag_start = cursor[..pos].rfind('<').unwrap_or(pos);
+        let at = &cursor[tag_start..];
+        let Some(gt) = at.find('>') else {
+            cursor = &cursor[pos + 18..];
+            continue;
+        };
+        let a_tag = &at[..gt];
+        let Some(end_a) = at[gt + 1..].find("</a>") else {
+            cursor = &at[gt + 1..];
+            continue;
+        };
+        let after_a = &at[gt + 1 + end_a + 4..];
+        let next_link_opt = find_cls(after_a, "class='result-link'", "class=\"result-link\"");
+        let next_boundary = next_link_opt
+            .map(|p| after_a[..p].rfind('<').unwrap_or(p))
+            .unwrap_or(after_a.len().min(2000));
+        let tail_seg = &after_a[..next_boundary];
+        cursor = match next_link_opt {
+            Some(_) => &after_a[next_boundary..],
+            None => "",
+        };
+
+        let Some(href) = extract_attr(a_tag, "href") else {
+            continue;
+        };
+        let Some(url) = unwrap_ddg_url(href) else {
+            continue;
+        };
+        let title = strip_html_tags(&at[gt + 1..gt + 1 + end_a]);
+        if title.is_empty() {
+            continue;
+        }
+        let snippet = find_cls(tail_seg, "class='result-snippet'", "class=\"result-snippet\"")
+            .and_then(|sp| {
+                let sseg = &tail_seg[sp..];
+                let sgt = sseg.find('>')?;
+                let send = sseg[sgt + 1..].find("</td>")?;
+                Some(strip_html_tags(&sseg[sgt + 1..sgt + 1 + send]))
+            })
+            .unwrap_or_default();
+
+        let domain = domain_from_url(&url);
+        let filetype = url
+            .split(['?', '#'])
+            .next()
+            .and_then(|p| p.rsplit('.').next())
+            .filter(|ext| matches!(ext.to_ascii_lowercase().as_str(), "pdf" | "doc" | "docx" | "ppt" | "pptx" | "xls" | "xlsx"))
+            .map(|e| e.to_ascii_uppercase());
+
+        results.push(WebResult {
+            title,
+            display_url: display_breadcrumb(&url),
+            site_name: domain.clone(),
+            domain,
+            url,
+            snippet,
+            date: None,
+            sources: vec!["DuckDuckGo".to_string()],
+            score: 0.0,
+            sitelinks: Vec::new(),
+            boosted: false,
+            filetype,
+        });
+    }
+    results
+}
+
+pub fn parse_google_suggest_json(txt: &str) -> Vec<String> {
+    let Ok(arr) = serde_json::from_str::<serde_json::Value>(txt) else {
+        return Vec::new();
+    };
+    let Some(suggs) = arr.get(1).and_then(|x| x.as_array()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for s in suggs {
+        if out.len() >= 10 {
+            break;
+        }
+        if let Some(st) = s.as_str() {
+            let trimmed = st.trim();
+            if !trimmed.is_empty() && !out.iter().any(|e: &String| e.eq_ignore_ascii_case(trimmed)) {
+                out.push(trimmed.to_string());
+            }
+        }
+    }
+    out
+}
+
+pub fn parse_google_cse_web_json(txt: &str) -> Vec<WebResult> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(txt) else {
+        return Vec::new();
+    };
+    let Some(items) = v.get("items").and_then(|x| x.as_array()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for it in items {
+        let Some(raw_link) = it.get("link").and_then(|x| x.as_str()) else {
+            continue;
+        };
+        if !is_safe_http_url(raw_link) {
+            continue;
+        }
+        let url = strip_tracking_params(raw_link);
+        let title = it
+            .get("title")
+            .and_then(|x| x.as_str())
+            .map(strip_html_tags)
+            .unwrap_or_default();
+        if title.is_empty() {
+            continue;
+        }
+        let snippet = it
+            .get("snippet")
+            .and_then(|x| x.as_str())
+            .map(strip_html_tags)
+            .unwrap_or_default();
+        let display_link = it
+            .get("displayLink")
+            .and_then(|x| x.as_str())
+            .map(|s| s.trim_start_matches("www.").to_string())
+            .filter(|s| !s.is_empty());
+        let domain = domain_from_url(&url);
+        let site_name = display_link.unwrap_or_else(|| domain.clone());
+        let filetype = it
+            .get("fileFormat")
+            .and_then(|x| x.as_str())
+            .and_then(|ff| ff.split('/').next())
+            .map(|s| s.trim().to_ascii_uppercase())
+            .filter(|s| !s.is_empty())
+            .or_else(|| {
+                url.split(['?', '#'])
+                    .next()
+                    .and_then(|p| p.rsplit('.').next())
+                    .filter(|ext| matches!(ext.to_ascii_lowercase().as_str(), "pdf" | "doc" | "docx" | "ppt" | "pptx" | "xls" | "xlsx"))
+                    .map(|e| e.to_ascii_uppercase())
+            });
+
+        out.push(WebResult {
+            title,
+            display_url: display_breadcrumb(&url),
+            site_name,
+            domain,
+            url,
+            snippet,
+            date: None,
+            sources: vec!["Google".to_string()],
+            score: 0.0,
+            sitelinks: Vec::new(),
+            boosted: false,
+            filetype,
+        });
+    }
+    out
+}
+
+pub fn parse_google_cse_images_json(txt: &str) -> Vec<ImageResult> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(txt) else {
+        return Vec::new();
+    };
+    let Some(items) = v.get("items").and_then(|x| x.as_array()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for it in items {
+        let img = it.get("link").and_then(|x| x.as_str()).unwrap_or("");
+        if !is_safe_http_url(img) {
+            continue;
+        }
+        let thumb = it
+            .pointer("/image/thumbnailLink")
+            .and_then(|x| x.as_str())
+            .filter(|s| is_safe_http_url(s))
+            .unwrap_or(img);
+        let page_url = it
+            .pointer("/image/contextLink")
+            .and_then(|x| x.as_str())
+            .filter(|s| is_safe_http_url(s))
+            .unwrap_or(img);
+        let title = it
+            .get("title")
+            .and_then(|x| x.as_str())
+            .map(strip_html_tags)
+            .unwrap_or_default();
+        let width = it.pointer("/image/width").and_then(|x| x.as_u64()).unwrap_or(0) as u32;
+        let height = it.pointer("/image/height").and_then(|x| x.as_u64()).unwrap_or(0) as u32;
+        out.push(ImageResult {
+            title,
+            image_url: img.to_string(),
+            thumb_url: thumb.to_string(),
+            page_url: page_url.to_string(),
+            domain: domain_from_url(page_url),
+            width,
+            height,
+            source: "Google".to_string(),
+        });
+    }
+    out
+}
+
+pub fn parse_searxng_web_json(txt: &str) -> Vec<WebResult> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(txt) else {
+        return Vec::new();
+    };
+    let Some(results) = v.get("results").and_then(|x| x.as_array()) else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for it in results {
+        let Some(raw_url) = it.get("url").and_then(|x| x.as_str()) else {
+            continue;
+        };
+        if !is_safe_http_url(raw_url) {
+            continue;
+        }
+        let url = strip_tracking_params(raw_url);
+        let title = it
+            .get("title")
+            .and_then(|x| x.as_str())
+            .map(strip_html_tags)
+            .unwrap_or_default();
+        if title.is_empty() {
+            continue;
+        }
+        let snippet = it
+            .get("content")
+            .and_then(|x| x.as_str())
+            .map(strip_html_tags)
+            .unwrap_or_default();
+        let date = it
+            .get("publishedDate")
+            .and_then(|x| x.as_str())
+            .map(|s| s.trim().chars().take(10).collect::<String>())
+            .filter(|s| !s.is_empty());
+        let domain = domain_from_url(&url);
+        let filetype = url
+            .split(['?', '#'])
+            .next()
+            .and_then(|p| p.rsplit('.').next())
+            .filter(|ext| matches!(ext.to_ascii_lowercase().as_str(), "pdf" | "doc" | "docx" | "ppt" | "pptx" | "xls" | "xlsx"))
+            .map(|e| e.to_ascii_uppercase());
+
+        out.push(WebResult {
+            title,
+            display_url: display_breadcrumb(&url),
+            site_name: domain.clone(),
+            domain,
+            url,
+            snippet,
+            date,
+            sources: vec!["SearXNG".to_string()],
+            score: 0.0,
+            sitelinks: Vec::new(),
+            boosted: false,
+            filetype,
+        });
+    }
+    out
+}
+
 pub fn parse_bing_images_html(html: &str) -> Vec<ImageResult> {
     let mut out = Vec::new();
     let mut seen = HashSet::new();
@@ -3117,6 +3392,17 @@ impl HealthRegistry {
             }
         }
     }
+    fn record_cooldown(&self, provider: &str, dur: Duration) {
+        if let Ok(mut m) = self.map.lock() {
+            m.insert(
+                provider.to_string(),
+                CircuitState {
+                    failures: CIRCUIT_FAIL_THRESHOLD,
+                    open_until: Some(Instant::now() + dur),
+                },
+            );
+        }
+    }
 }
 
 struct CacheEntry {
@@ -3308,9 +3594,20 @@ impl SearchEngine {
             payload.instant_answer = try_local_instant_answer(&parsed.raw);
         }
 
-        // Check in-memory cache (key excludes personal bookmarks/history).
+        let google_api_key = req.google_api_key.trim().to_string();
+        let google_cx = req.google_cx.trim().to_string();
+        let has_google = !google_api_key.is_empty() && !google_cx.is_empty();
+        let searxng_url = req.searxng_url.trim().to_string();
+        let has_searxng = is_safe_http_url(&searxng_url);
+        let searxng_host = if has_searxng {
+            domain_from_url(&searxng_url)
+        } else {
+            String::new()
+        };
+
+        // Check in-memory cache (key excludes personal bookmarks/history and raw API keys).
         let cache_key = format!(
-            "{}|{}|{}|{}|{}|{}|{}",
+            "{}|{}|{}|{}|{}|{}|{}|{}|{}",
             vertical,
             parsed.raw.to_ascii_lowercase(),
             req.timeframe,
@@ -3318,6 +3615,8 @@ impl SearchEngine {
             page,
             req.boosted_domains.join(","),
             req.blocked_domains.join(","),
+            if has_google { "g1" } else { "g0" },
+            searxng_host,
         );
         if let Some(mut cached) = self.cache.get(&cache_key) {
             cached.local_results = payload.local_results;
@@ -3339,12 +3638,35 @@ impl SearchEngine {
 
         match vertical.as_str() {
             "images" => {
-                let (bing_res, ov_res) = tokio::join!(
+                let (google_res, bing_res, ov_res) = tokio::join!(
+                    async {
+                        if has_google {
+                            Some(
+                                self.fetch_google_cse_images(
+                                    &upstream_q,
+                                    &google_api_key,
+                                    &google_cx,
+                                    &req.safesearch,
+                                    page,
+                                )
+                                .await,
+                            )
+                        } else {
+                            None
+                        }
+                    },
                     self.fetch_bing_images(&upstream_q, &req.safesearch, page),
                     self.fetch_openverse_images(&search_q, page),
                 );
                 let mut imgs = Vec::new();
                 let mut seen = HashSet::new();
+                if let Some((ref g_imgs, _)) = google_res {
+                    for it in g_imgs {
+                        if seen.insert(it.image_url.clone()) {
+                            imgs.push(it.clone());
+                        }
+                    }
+                }
                 for list in [&bing_res.0, &ov_res.0] {
                     for it in list {
                         if seen.insert(it.image_url.clone()) {
@@ -3354,8 +3676,14 @@ impl SearchEngine {
                 }
                 payload.image_results = imgs;
                 payload.total_estimated = payload.image_results.len();
-                payload.has_more = payload.image_results.len() >= 12;
-                payload.providers = vec![bing_res.1, ov_res.1];
+                payload.has_more = payload.image_results.len() >= 10;
+                let mut provs = Vec::new();
+                if let Some((_, g_status)) = google_res {
+                    provs.push(g_status);
+                }
+                provs.push(bing_res.1);
+                provs.push(ov_res.1);
+                payload.providers = provs;
             }
             "videos" => {
                 let (yt_res, bv_res) = tokio::join!(
@@ -3470,6 +3798,9 @@ impl SearchEngine {
                     bing_res,
                     ddg_res,
                     wiki_res,
+                    google_res,
+                    searxng_res,
+                    g_suggest_rel,
                     ddg_ia_opt,
                     live_ia,
                     inline_news,
@@ -3478,12 +3809,58 @@ impl SearchEngine {
                     inline_code,
                 ) = tokio::join!(
                     self.fetch_bing_web(&upstream_q, &req.timeframe, &req.safesearch, page),
-                    self.fetch_ddg_web(&upstream_q, &req.timeframe, &req.safesearch),
+                    async {
+                        if page == 1 {
+                            self.fetch_ddg_web(&upstream_q, &req.timeframe, &req.safesearch).await
+                        } else {
+                            (Vec::new(), ProviderStatus { name: "DuckDuckGo".to_string(), ok: true, count: 0, ms: 0 })
+                        }
+                    },
                     async {
                         if page == 1 {
                             self.fetch_wikipedia_search(&search_q).await
                         } else {
                             (Vec::new(), None, ProviderStatus { name: "Wikipedia".to_string(), ok: true, count: 0, ms: 0 })
+                        }
+                    },
+                    async {
+                        if has_google {
+                            Some(
+                                self.fetch_google_cse_web(
+                                    &upstream_q,
+                                    &google_api_key,
+                                    &google_cx,
+                                    &req.timeframe,
+                                    &req.safesearch,
+                                    page,
+                                )
+                                .await,
+                            )
+                        } else {
+                            None
+                        }
+                    },
+                    async {
+                        if has_searxng {
+                            Some(
+                                self.fetch_searxng_web(
+                                    &searxng_url,
+                                    &upstream_q,
+                                    &req.timeframe,
+                                    &req.safesearch,
+                                    page,
+                                )
+                                .await,
+                            )
+                        } else {
+                            None
+                        }
+                    },
+                    async {
+                        if page == 1 {
+                            self.fetch_google_suggest(&search_q).await
+                        } else {
+                            Vec::new()
                         }
                     },
                     async {
@@ -3506,8 +3883,13 @@ impl SearchEngine {
                     },
                     async {
                         if want_inline_news {
-                            let (n, _) = self.fetch_bing_news(&search_q).await;
-                            n.into_iter().take(4).collect::<Vec<_>>()
+                            let (bn, gn) = tokio::join!(
+                                self.fetch_bing_news(&search_q),
+                                self.fetch_google_news(&search_q),
+                            );
+                            let mut combined = bn.0;
+                            combined.extend(gn.0);
+                            dedupe_news(combined).into_iter().take(4).collect::<Vec<_>>()
                         } else {
                             Vec::new()
                         }
@@ -3544,7 +3926,7 @@ impl SearchEngine {
                     },
                 );
 
-                let (bing_items, bing_dym, bing_related, bing_status) = bing_res;
+                let (bing_items, bing_dym, mut bing_related, bing_status) = bing_res;
                 let (ddg_items, ddg_status) = ddg_res;
                 let (wiki_items, wiki_dym, wiki_status) = wiki_res;
 
@@ -3574,13 +3956,34 @@ impl SearchEngine {
                 payload.did_you_mean = bing_dym.or(wiki_dym).filter(|s| {
                     !s.eq_ignore_ascii_case(&search_q) && !s.eq_ignore_ascii_case(&parsed.raw)
                 });
+                if bing_related.len() < 6 {
+                    for s in g_suggest_rel {
+                        if bing_related.len() >= 8 {
+                            break;
+                        }
+                        if !s.eq_ignore_ascii_case(&search_q)
+                            && !bing_related.iter().any(|r| r.eq_ignore_ascii_case(&s))
+                        {
+                            bing_related.push(s);
+                        }
+                    }
+                }
                 payload.related_searches = bing_related;
 
-                let lists = vec![
+                let mut lists = vec![
                     ("Bing", 1.15, bing_items),
                     ("DuckDuckGo", 1.05, ddg_items),
                     ("Wikipedia", 0.90, wiki_items),
                 ];
+                let mut provs = vec![bing_status, ddg_status, wiki_status];
+                if let Some((g_items, g_status)) = google_res {
+                    lists.push(("Google", 1.35, g_items));
+                    provs.push(g_status);
+                }
+                if let Some((sx_items, sx_status)) = searxng_res {
+                    lists.push(("SearXNG", 1.20, sx_items));
+                    provs.push(sx_status);
+                }
                 payload.web_results = fuse_and_rank_web(
                     lists,
                     &parsed,
@@ -3617,13 +4020,15 @@ impl SearchEngine {
                 payload.code_results = inline_code;
                 payload.total_estimated = payload.web_results.len();
                 payload.has_more = payload.web_results.len() >= 8 && page < 5;
-                payload.providers = vec![bing_status, ddg_status, wiki_status];
+                payload.providers = provs;
             }
         }
 
         payload.elapsed_ms = start.elapsed().as_millis() as u64;
         let ttl = if vertical == "news" {
             NEWS_CACHE_TTL
+        } else if payload.providers.iter().any(|p| !p.ok) {
+            DEGRADED_WEB_CACHE_TTL
         } else {
             WEB_CACHE_TTL
         };
@@ -3737,14 +4142,151 @@ impl SearchEngine {
         let res = self
             .client
             .get(&url)
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
             .header("Accept-Language", "en-US,en;q=0.9")
+            .header("Referer", "https://html.duckduckgo.com/")
             .send()
             .await;
+        let mut items = match res {
+            Ok(resp) => {
+                let status = resp.status();
+                if status == reqwest::StatusCode::ACCEPTED
+                    || status == reqwest::StatusCode::TOO_MANY_REQUESTS
+                {
+                    let ms = t0.elapsed().as_millis() as u64;
+                    self.health.record_cooldown(name, CIRCUIT_OPEN_DURATION);
+                    return (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms });
+                }
+                if status != reqwest::StatusCode::OK {
+                    let ms = t0.elapsed().as_millis() as u64;
+                    self.health.record_fail(name);
+                    return (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms });
+                }
+                match resp.text().await {
+                    Ok(html) => {
+                        if html.contains("anomaly-modal") || html.contains("challenge-form") {
+                            let ms = t0.elapsed().as_millis() as u64;
+                            self.health.record_cooldown(name, CIRCUIT_OPEN_DURATION);
+                            return (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms });
+                        }
+                        parse_ddg_html(&html)
+                    }
+                    Err(_) => {
+                        let ms = t0.elapsed().as_millis() as u64;
+                        self.health.record_fail(name);
+                        return (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms });
+                    }
+                }
+            }
+            Err(_) => {
+                let ms = t0.elapsed().as_millis() as u64;
+                self.health.record_fail(name);
+                return (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms });
+            }
+        };
+
+        // Markup-drift fallback: only runs when html.duckduckgo.com returned a genuine non-bot 200 OK with 0 parsed rows.
+        if items.is_empty() {
+            let lite_url = format!("https://lite.duckduckgo.com/lite/?q={}", url_encode(q));
+            if let Ok(resp) = self
+                .client
+                .get(&lite_url)
+                .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
+                .header("Accept-Language", "en-US,en;q=0.9")
+                .header("Referer", "https://lite.duckduckgo.com/")
+                .send()
+                .await
+            {
+                let status = resp.status();
+                if status == reqwest::StatusCode::ACCEPTED
+                    || status == reqwest::StatusCode::TOO_MANY_REQUESTS
+                {
+                    let ms = t0.elapsed().as_millis() as u64;
+                    self.health.record_cooldown(name, CIRCUIT_OPEN_DURATION);
+                    return (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms });
+                }
+                if status == reqwest::StatusCode::OK
+                    && let Ok(lite_html) = resp.text().await
+                {
+                    if lite_html.contains("anomaly-modal") || lite_html.contains("challenge-form") {
+                        let ms = t0.elapsed().as_millis() as u64;
+                        self.health.record_cooldown(name, CIRCUIT_OPEN_DURATION);
+                        return (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms });
+                    }
+                    items = parse_ddg_lite_html(&lite_html);
+                }
+            }
+        }
+
+        let ms = t0.elapsed().as_millis() as u64;
+        let ok = !items.is_empty();
+        if ok {
+            self.health.record_ok(name);
+        } else {
+            self.health.record_fail(name);
+        }
+        let count = items.len();
+        (items, ProviderStatus { name: name.to_string(), ok, count, ms })
+    }
+
+    async fn fetch_google_suggest(&self, q: &str) -> Vec<String> {
+        let url = format!(
+            "https://suggestqueries.google.com/complete/search?client=firefox&q={}",
+            url_encode(q)
+        );
+        if let Ok(resp) = self
+            .api_client
+            .get(&url)
+            .timeout(Duration::from_millis(1200))
+            .send()
+            .await
+            && resp.status() == reqwest::StatusCode::OK
+            && let Ok(txt) = resp.text().await
+        {
+            return parse_google_suggest_json(&txt);
+        }
+        Vec::new()
+    }
+
+    async fn fetch_google_cse_web(
+        &self,
+        q: &str,
+        api_key: &str,
+        cx: &str,
+        timeframe: &str,
+        safesearch: &str,
+        page: u32,
+    ) -> (Vec<WebResult>, ProviderStatus) {
+        let name = "Google";
+        if api_key.is_empty() || cx.is_empty() || !self.health.is_available(name) {
+            return (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms: 0 });
+        }
+        let t0 = Instant::now();
+        let start = (page.saturating_sub(1) * 10) + 1;
+        let mut url = format!(
+            "https://www.googleapis.com/customsearch/v1?key={}&cx={}&q={}&num=10&start={start}",
+            url_encode(api_key),
+            url_encode(cx),
+            url_encode(q)
+        );
+        match safesearch.to_ascii_lowercase().as_str() {
+            "strict" => url.push_str("&safe=active"),
+            "off" => url.push_str("&safe=off"),
+            _ => {}
+        }
+        match timeframe {
+            "day" => url.push_str("&dateRestrict=d1"),
+            "week" => url.push_str("&dateRestrict=w1"),
+            "month" => url.push_str("&dateRestrict=m1"),
+            "year" => url.push_str("&dateRestrict=y1"),
+            _ => {}
+        }
+        let res = self.api_client.get(&url).send().await;
         let ms = t0.elapsed().as_millis() as u64;
         match res {
-            Ok(resp) if resp.status().is_success() => match resp.text().await {
-                Ok(html) => {
-                    let items = parse_ddg_html(&html);
+            Ok(resp) if resp.status() == reqwest::StatusCode::OK => match resp.text().await {
+                Ok(txt) => {
+                    let items = parse_google_cse_web_json(&txt);
                     let ok = !items.is_empty();
                     if ok {
                         self.health.record_ok(name);
@@ -3759,6 +4301,108 @@ impl SearchEngine {
                     (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms })
                 }
             },
+            Ok(resp) if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS => {
+                self.health.record_cooldown(name, CIRCUIT_OPEN_DURATION);
+                (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms })
+            }
+            _ => {
+                self.health.record_fail(name);
+                (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms })
+            }
+        }
+    }
+
+    async fn fetch_google_cse_images(
+        &self,
+        q: &str,
+        api_key: &str,
+        cx: &str,
+        safesearch: &str,
+        page: u32,
+    ) -> (Vec<ImageResult>, ProviderStatus) {
+        let name = "Google Images";
+        if api_key.is_empty() || cx.is_empty() || !self.health.is_available("Google") {
+            return (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms: 0 });
+        }
+        let t0 = Instant::now();
+        let start = (page.saturating_sub(1) * 10) + 1;
+        let mut url = format!(
+            "https://www.googleapis.com/customsearch/v1?key={}&cx={}&q={}&searchType=image&num=10&start={start}",
+            url_encode(api_key),
+            url_encode(cx),
+            url_encode(q)
+        );
+        match safesearch.to_ascii_lowercase().as_str() {
+            "strict" => url.push_str("&safe=active"),
+            "off" => url.push_str("&safe=off"),
+            _ => {}
+        }
+        let res = self.api_client.get(&url).send().await;
+        let ms = t0.elapsed().as_millis() as u64;
+        match res {
+            Ok(resp) if resp.status() == reqwest::StatusCode::OK => match resp.text().await {
+                Ok(txt) => {
+                    let items = parse_google_cse_images_json(&txt);
+                    let count = items.len();
+                    (items, ProviderStatus { name: name.to_string(), ok: count > 0, count, ms })
+                }
+                Err(_) => (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms }),
+            },
+            _ => (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms }),
+        }
+    }
+
+    async fn fetch_searxng_web(
+        &self,
+        base_url: &str,
+        q: &str,
+        timeframe: &str,
+        safesearch: &str,
+        page: u32,
+    ) -> (Vec<WebResult>, ProviderStatus) {
+        let name = "SearXNG";
+        if !is_safe_http_url(base_url) || !self.health.is_available(name) {
+            return (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms: 0 });
+        }
+        let t0 = Instant::now();
+        let base = base_url.trim().trim_end_matches('/');
+        let ss = match safesearch.to_ascii_lowercase().as_str() {
+            "strict" => "2",
+            "off" => "0",
+            _ => "1",
+        };
+        let mut url = format!(
+            "{base}/search?q={}&format=json&pageno={page}&safesearch={ss}",
+            url_encode(q)
+        );
+        if matches!(timeframe, "day" | "week" | "month" | "year") {
+            url.push_str("&time_range=");
+            url.push_str(timeframe);
+        }
+        let res = self.api_client.get(&url).send().await;
+        let ms = t0.elapsed().as_millis() as u64;
+        match res {
+            Ok(resp) if resp.status() == reqwest::StatusCode::OK => match resp.text().await {
+                Ok(txt) => {
+                    let items = parse_searxng_web_json(&txt);
+                    let ok = !items.is_empty();
+                    if ok {
+                        self.health.record_ok(name);
+                    } else {
+                        self.health.record_fail(name);
+                    }
+                    let count = items.len();
+                    (items, ProviderStatus { name: name.to_string(), ok, count, ms })
+                }
+                Err(_) => {
+                    self.health.record_fail(name);
+                    (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms })
+                }
+            },
+            Ok(resp) if resp.status() == reqwest::StatusCode::TOO_MANY_REQUESTS => {
+                self.health.record_cooldown(name, CIRCUIT_OPEN_DURATION);
+                (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms })
+            }
             _ => {
                 self.health.record_fail(name);
                 (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms })
@@ -4620,33 +5264,33 @@ impl SearchEngine {
             }
         }
 
-        // Remote DuckDuckGo autocomplete (zero tracking, fast JSON list).
+        // Remote autocomplete: Google Suggest primary (avoids bursting DDG on keystrokes); DDG fallback if empty.
         if !q.starts_with("http://") && !q.starts_with("https://") && !q.starts_with("grid://") {
-            let ac_url = format!(
-                "https://duckduckgo.com/ac/?q={}&type=list",
-                url_encode(&q)
-            );
-            if let Ok(resp) = self.api_client.get(&ac_url).timeout(Duration::from_millis(1200)).send().await
-                && resp.status().is_success()
-                && let Ok(txt) = resp.text().await
-                && let Ok(arr) = serde_json::from_str::<serde_json::Value>(&txt)
-                && let Some(suggs) = arr.get(1).and_then(|x| x.as_array())
-            {
-                for s in suggs {
-                    if items.len() >= 10 {
-                        break;
-                    }
-                    if let Some(st) = s.as_str() {
-                        let key = format!("q:{}", st.to_ascii_lowercase());
-                        if !st.eq_ignore_ascii_case(&q) && seen.insert(key) {
-                            items.push(SuggestionItem {
-                                kind: "query".to_string(),
-                                text: st.to_string(),
-                                subtitle: String::new(),
-                                url: None,
-                            });
-                        }
-                    }
+            let mut remote = self.fetch_google_suggest(&q).await;
+            if remote.is_empty() {
+                let ac_url = format!(
+                    "https://duckduckgo.com/ac/?q={}&type=list",
+                    url_encode(&q)
+                );
+                if let Ok(resp) = self.api_client.get(&ac_url).timeout(Duration::from_millis(1200)).send().await
+                    && resp.status() == reqwest::StatusCode::OK
+                    && let Ok(txt) = resp.text().await
+                {
+                    remote = parse_google_suggest_json(&txt);
+                }
+            }
+            for st in remote {
+                if items.len() >= 10 {
+                    break;
+                }
+                let key = format!("q:{}", st.to_ascii_lowercase());
+                if !st.eq_ignore_ascii_case(&q) && seen.insert(key) {
+                    items.push(SuggestionItem {
+                        kind: "query".to_string(),
+                        text: st,
+                        subtitle: String::new(),
+                        url: None,
+                    });
                 }
             }
         }
@@ -4905,6 +5549,55 @@ mod tests {
     }
 
     #[test]
+    fn test_ddg_lite_google_cse_suggest_searxng_parsers() {
+        let lite_html = r#"
+          <tr><td><a rel="nofollow" href="//duckduckgo.com/y.js?ad_domain=spam" class='result-link'>Sponsored Ad</a></td></tr>
+          <tr><td><a rel="nofollow" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Frust-lang.org%2F&amp;rut=1" class='result-link'>Rust <b>Programming</b></a></td></tr>
+          <tr><td class='result-snippet'>Fast and reliable systems language.</td></tr>
+          <tr><td><a href="https://docs.rs/" class="result-link">Docs.rs</a></td></tr>
+          <tr><td class="result-snippet">Rust crate documentation.</td></tr>
+        "#;
+        let lite = parse_ddg_lite_html(lite_html);
+        assert_eq!(lite.len(), 2);
+        assert_eq!(lite[0].url, "https://rust-lang.org/");
+        assert_eq!(lite[0].title, "Rust Programming");
+        assert_eq!(lite[0].snippet, "Fast and reliable systems language.");
+        assert_eq!(lite[1].url, "https://docs.rs/");
+
+        let g_sugg = r#"["rust prog",["rust programming","rust programming language","rust programming"," "]]"#;
+        assert_eq!(
+            parse_google_suggest_json(g_sugg),
+            vec!["rust programming", "rust programming language"]
+        );
+
+        let g_cse = r#"{"items":[{"title":"Rust Book","link":"https://doc.rust-lang.org/book/?utm_source=g","snippet":"Learn Rust.","displayLink":"doc.rust-lang.org","fileFormat":"PDF/Adobe Acrobat"}]}"#;
+        let gw = parse_google_cse_web_json(g_cse);
+        assert_eq!(gw.len(), 1);
+        assert_eq!(gw[0].url, "https://doc.rust-lang.org/book/");
+        assert_eq!(gw[0].filetype.as_deref(), Some("PDF"));
+        assert_eq!(gw[0].sources, vec!["Google"]);
+
+        let g_img = r#"{"items":[{"title":"Ferris","link":"https://example.com/ferris.png","image":{"thumbnailLink":"https://example.com/t.png","contextLink":"https://rust-lang.org/","width":800,"height":600}}]}"#;
+        let gi = parse_google_cse_images_json(g_img);
+        assert_eq!(gi.len(), 1);
+        assert_eq!(gi[0].image_url, "https://example.com/ferris.png");
+        assert_eq!(gi[0].source, "Google");
+        assert_eq!((gi[0].width, gi[0].height), (800, 600));
+
+        let sx_json = r#"{"results":[{"title":"Tokio","url":"https://tokio.rs/?fbclid=123","content":"Async runtime","publishedDate":"2026-12-01T10:00:00Z"}]}"#;
+        let sx = parse_searxng_web_json(sx_json);
+        assert_eq!(sx.len(), 1);
+        assert_eq!(sx[0].url, "https://tokio.rs/");
+        assert_eq!(sx[0].date.as_deref(), Some("2026-12-01"));
+        assert_eq!(sx[0].sources, vec!["SearXNG"]);
+
+        let health = HealthRegistry::default();
+        assert!(health.is_available("DuckDuckGo"));
+        health.record_cooldown("DuckDuckGo", Duration::from_secs(30));
+        assert!(!health.is_available("DuckDuckGo"));
+    }
+
+    #[test]
     fn test_local_grid_search() {
         let bms = vec![LocalItem {
             title: "Rust Docs".to_string(),
@@ -4927,8 +5620,9 @@ mod tests {
             page: 1,
             ..Default::default()
         }));
-        println!("WEB: results={} kp={} providers={:?} ms={}", web.web_results.len(), web.knowledge_panel.is_some(), web.providers, web.elapsed_ms);
+        println!("WEB: results={} kp={} related={} providers={:?} ms={}", web.web_results.len(), web.knowledge_panel.is_some(), web.related_searches.len(), web.providers, web.elapsed_ms);
         assert!(!web.web_results.is_empty(), "web search must return live results");
+        assert!(!web.related_searches.is_empty(), "related searches must populate via Bing or Google Suggest");
 
         let weather = eng.rt.block_on(eng.execute(SearchRequest {
             query: "weather in auckland".to_string(),

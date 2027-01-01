@@ -486,6 +486,9 @@ pub struct SearchState {
     pub blocked_domains: Vec<String>,
     pub show_discover_strip: bool,
     pub default_weather_city: String,
+    pub google_api_key: String,
+    pub google_cx: String,
+    pub searxng_url: String,
 }
 
 impl Default for SearchState {
@@ -498,6 +501,9 @@ impl Default for SearchState {
             blocked_domains: Vec::new(),
             show_discover_strip: true,
             default_weather_city: String::new(),
+            google_api_key: String::new(),
+            google_cx: String::new(),
+            searxng_url: String::new(),
         }
     }
 }

@@ -630,6 +630,12 @@ enum IpcMsg {
         show_discover_strip: Option<bool>,
         #[serde(default)]
         default_weather_city: Option<String>,
+        #[serde(default)]
+        google_api_key: Option<String>,
+        #[serde(default)]
+        google_cx: Option<String>,
+        #[serde(default)]
+        searxng_url: Option<String>,
     },
     SearchDomainRule {
         domain: String,
@@ -6196,7 +6202,17 @@ fn main() {
                             {
                                 return;
                             }
-                            let (bookmarks, history, boosted_domains, blocked_domains, default_weather_city, effective_safe) = {
+                            let (
+                                bookmarks,
+                                history,
+                                boosted_domains,
+                                blocked_domains,
+                                default_weather_city,
+                                google_api_key,
+                                google_cx,
+                                searxng_url,
+                                effective_safe,
+                            ) = {
                                 let mut g = data.write().unwrap();
                                 if !query.trim().is_empty() && !query.trim().starts_with('!') && page == 1 {
                                     g.record_search_query(&query);
@@ -6231,6 +6247,9 @@ fn main() {
                                     g.search.boosted_domains.clone(),
                                     g.search.blocked_domains.clone(),
                                     g.search.default_weather_city.clone(),
+                                    g.search.google_api_key.clone(),
+                                    g.search.google_cx.clone(),
+                                    g.search.searxng_url.clone(),
                                     safe,
                                 )
                             };
@@ -6246,6 +6265,9 @@ fn main() {
                                 boosted_domains,
                                 blocked_domains,
                                 default_weather_city,
+                                google_api_key,
+                                google_cx,
+                                searxng_url,
                             };
                             let proxy_s = proxy.clone();
                             search::engine().spawn_search(req, move |resp| {
@@ -6326,6 +6348,9 @@ fn main() {
                             safe_search,
                             show_discover_strip,
                             default_weather_city,
+                            google_api_key,
+                            google_cx,
+                            searxng_url,
                         } => {
                             if let Some(tid) = page_tab_id
                                 && !tabs.iter().any(|t| t.id == tid && t.url.starts_with("grid://"))
@@ -6347,6 +6372,18 @@ fn main() {
                                 }
                                 if let Some(city) = default_weather_city {
                                     g.search.default_weather_city = city.trim().chars().take(60).collect();
+                                }
+                                if let Some(k) = google_api_key {
+                                    g.search.google_api_key = k.trim().chars().take(256).collect();
+                                }
+                                if let Some(cx) = google_cx {
+                                    g.search.google_cx = cx.trim().chars().take(128).collect();
+                                }
+                                if let Some(u) = searxng_url {
+                                    let t = u.trim();
+                                    if t.is_empty() || t.starts_with("https://") || t.starts_with("http://") {
+                                        g.search.searxng_url = t.chars().take(256).collect();
+                                    }
                                 }
                                 g.save();
                                 json_for_script(&g.search)
@@ -7466,6 +7503,8 @@ mod tests {
         }
         assert!(!SEARCH_HTML.contains("Segoe UI"), "SEARCH_HTML must not reference legacy `Segoe UI`");
         assert!(!SEARCH_HTML.to_ascii_lowercase().contains("#fefce8"), "SEARCH_HTML must not reference legacy `#fefce8`");
+        assert!(!SEARCH_HTML.contains("tools-providers"), "SEARCH_HTML must not expose upstream provider badges");
+        assert!(!SEARCH_HTML.contains("prov-badge"), "SEARCH_HTML must not contain unused prov-badge styles");
     }
 
     #[test]
@@ -7487,6 +7526,11 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(dr, IpcMsg::SearchDomainRule { .. }));
+        let pref: IpcMsg = serde_json::from_str(
+            r#"{"type":"search_save_pref","google_api_key":"k","google_cx":"c","searxng_url":"https://searx.example.com"}"#,
+        )
+        .unwrap();
+        assert!(matches!(pref, IpcMsg::SearchSavePref { .. }));
         let sp: IpcMsg = serde_json::from_str(
             r#"{"type":"open_split_url","url":"https://rust-lang.org"}"#,
         )
