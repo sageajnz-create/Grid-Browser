@@ -1,7 +1,7 @@
 use crate::couch::validate_proxy_url;
 use axum::Router;
 use axum::body::Body;
-use axum::extract::{Path as AxumPath, State as AxumState};
+use axum::extract::{Path as AxumPath, Query as AxumQuery, State as AxumState};
 use axum::http::{HeaderMap, HeaderName, HeaderValue, Method, StatusCode, header};
 use axum::response::{IntoResponse, Response};
 use axum::routing::get;
@@ -9,7 +9,7 @@ use librqbit::api::TorrentIdOrHash;
 use librqbit::{
     AddTorrent, AddTorrentOptions, DhtSessionConfig, ManagedTorrent, Session, SessionOptions,
 };
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use std::collections::{HashMap, HashSet};
 use std::io::SeekFrom;
 use std::path::{Path, PathBuf};
@@ -262,14 +262,207 @@ pub fn build_magnet_uri(info_hash: &str, sources: &[String]) -> Result<String, S
     Ok(uri)
 }
 
+fn find_tool_binary(name: &str, win_fallbacks: &[&str]) -> Option<String> {
+    if let Some(path_var) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&path_var) {
+            let candidate = dir.join(name);
+            if candidate.is_file() {
+                return Some(candidate.to_string_lossy().to_string());
+            }
+        }
+    }
+    #[cfg(target_os = "windows")]
+    {
+        if let Some(local) = std::env::var_os("LOCALAPPDATA") {
+            let cand = PathBuf::from(local)
+                .join("Microsoft")
+                .join("WinGet")
+                .join("Links")
+                .join(name);
+            if cand.is_file() {
+                return Some(cand.to_string_lossy().to_string());
+            }
+        }
+        for fb in win_fallbacks {
+            if Path::new(fb).is_file() {
+                return Some((*fb).to_string());
+            }
+        }
+    }
+    #[cfg(not(target_os = "windows"))]
+    let _ = win_fallbacks;
+    None
+}
+
+fn resolve_ffmpeg_binary() -> Option<String> {
+    #[cfg(target_os = "windows")]
+    {
+        find_tool_binary(
+            "ffmpeg.exe",
+            &[
+                r"C:\ProgramData\chocolatey\bin\ffmpeg.exe",
+                r"C:\ffmpeg\bin\ffmpeg.exe",
+            ],
+        )
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        find_tool_binary("ffmpeg", &[])
+    }
+}
+
+fn resolve_ffprobe_binary() -> Option<String> {
+    #[cfg(target_os = "windows")]
+    {
+        find_tool_binary(
+            "ffprobe.exe",
+            &[
+                r"C:\ProgramData\chocolatey\bin\ffprobe.exe",
+                r"C:\ffmpeg\bin\ffprobe.exe",
+            ],
+        )
+    }
+    #[cfg(not(target_os = "windows"))]
+    {
+        find_tool_binary("ffprobe", &[])
+    }
+}
+
+pub fn is_browser_native_audio_codec(codec: &str) -> bool {
+    let c = codec.trim().to_ascii_lowercase();
+    matches!(
+        c.as_str(),
+        "aac" | "opus" | "vorbis" | "mp3" | "mp2" | "flac"
+    ) || c.starts_with("pcm_")
+}
+
+fn has_audio_token(lower: &str, token: &str) -> bool {
+    let bytes = lower.as_bytes();
+    let t = token.as_bytes();
+    if t.is_empty() || t.len() > bytes.len() {
+        return false;
+    }
+    let is_word = |b: u8| b.is_ascii_alphanumeric();
+    let mut start = 0;
+    while let Some(rel) = lower[start..].find(token) {
+        let idx = start + rel;
+        let end = idx + t.len();
+        let left_ok = idx == 0 || !is_word(bytes[idx - 1]);
+        let right_ok = end == bytes.len() || !is_word(bytes[end]);
+        if left_ok && right_ok {
+            return true;
+        }
+        start = idx + 1;
+    }
+    false
+}
+
+pub fn filename_is_hevc(text: &str) -> bool {
+    let lower = text.to_ascii_lowercase();
+    has_audio_token(&lower, "hevc")
+        || has_audio_token(&lower, "h265")
+        || has_audio_token(&lower, "h.265")
+        || has_audio_token(&lower, "x265")
+}
+
+pub fn filename_needs_audio_remux(text: &str) -> bool {
+    let lower = text
+        .split(['?', '#'])
+        .next()
+        .unwrap_or(text)
+        .to_ascii_lowercase();
+    for tok in [
+        "ac3", "ac-3", "eac3", "e-ac-3", "ddp", "dd+", "dd5.1", "dd2.0", "dts", "dtshd", "dts-hd",
+        "truehd", "atmos", "5.1", "7.1",
+    ] {
+        if has_audio_token(&lower, tok) {
+            return true;
+        }
+    }
+    let is_risky_container = lower.ends_with(".mkv") || lower.ends_with(".avi") || lower.ends_with(".ts");
+    let explicit_native = has_audio_token(&lower, "aac")
+        || has_audio_token(&lower, "opus")
+        || has_audio_token(&lower, "mp3");
+    is_risky_container && !explicit_native
+}
+
+pub fn build_ffmpeg_remux_args(
+    input_url: &str,
+    start_sec: f64,
+    audio_idx: usize,
+    is_hevc: bool,
+) -> Vec<String> {
+    let mut args = vec![
+        "-hide_banner".to_string(),
+        "-loglevel".to_string(),
+        "error".to_string(),
+    ];
+    if start_sec.is_finite() && start_sec > 0.5 {
+        args.push("-ss".to_string());
+        args.push(format!("{start_sec:.2}"));
+    }
+    args.push("-i".to_string());
+    args.push(input_url.to_string());
+    args.push("-map".to_string());
+    args.push("0:v:0".to_string());
+    args.push("-map".to_string());
+    args.push(format!("0:a:{audio_idx}?"));
+    args.push("-c:v".to_string());
+    args.push("copy".to_string());
+    if is_hevc {
+        args.push("-tag:v".to_string());
+        args.push("hvc1".to_string());
+    }
+    args.push("-c:a".to_string());
+    args.push("aac".to_string());
+    args.push("-ac".to_string());
+    args.push("2".to_string());
+    args.push("-ar".to_string());
+    args.push("48000".to_string());
+    args.push("-b:a".to_string());
+    args.push("192k".to_string());
+    args.push("-f".to_string());
+    args.push("mp4".to_string());
+    args.push("-movflags".to_string());
+    args.push("frag_keyframe+empty_moov+default_base_moof".to_string());
+    args.push("pipe:1".to_string());
+    args
+}
+
 #[derive(Debug, Clone, Serialize)]
 pub struct StartedTorrent {
     pub stream_url: String,
+    pub remux_url: Option<String>,
+    pub probe_url: String,
     pub torrent_id: usize,
     pub file_idx: usize,
     pub file_name: String,
     pub file_size: u64,
     pub mime_type: String,
+    pub recommended_remux: bool,
+    pub is_hevc: bool,
+    pub ffmpeg_available: bool,
+}
+
+#[derive(Debug, Clone, Serialize)]
+pub struct PreparedHttpStream {
+    pub stream_url: String,
+    pub remux_url: Option<String>,
+    pub probe_url: String,
+    pub mime_type: String,
+    pub recommended_remux: bool,
+    pub is_hevc: bool,
+    pub ffmpeg_available: bool,
+}
+
+#[derive(Debug, Deserialize, Default)]
+struct RemuxQuery {
+    #[serde(default)]
+    t: f64,
+    #[serde(default)]
+    a: usize,
+    #[serde(default)]
+    hevc: u8,
 }
 
 #[derive(Debug, Clone)]
@@ -290,6 +483,10 @@ struct ProxyTarget {
 
 struct StreamerState {
     cache_dir: PathBuf,
+    local_addr: String,
+    ffmpeg_path: Option<String>,
+    ffprobe_path: Option<String>,
+    active_remux_cancel: tokio::sync::Mutex<Option<tokio::sync::oneshot::Sender<()>>>,
     session: Mutex<Option<Arc<Session>>>,
     session_init_lock: tokio::sync::Mutex<()>,
     active: RwLock<Option<ActiveTorrentInfo>>,
@@ -300,6 +497,12 @@ struct StreamerState {
 }
 
 impl StreamerState {
+    async fn cancel_active_remux(&self) {
+        if let Some(tx) = self.active_remux_cancel.lock().await.take() {
+            let _ = tx.send(());
+        }
+    }
+
     async fn ensure_session(&self) -> Result<Arc<Session>, String> {
         if let Some(s) = self.session.lock().unwrap().clone() {
             return Ok(s);
@@ -336,6 +539,7 @@ impl StreamerState {
     }
 
     async fn clear_torrents(&self, delete_files: bool) -> (u64, u64) {
+        self.cancel_active_remux().await;
         let before = dir_size_bytes(&self.cache_dir);
         *self.active.write().unwrap() = None;
         if let Some(session) = self.current_session() {
@@ -382,8 +586,24 @@ impl CouchStreamer {
             .build()
             .map_err(|e| format!("Failed to build stream HTTP client: {e}"))?;
 
+        let (listener, addr) = runtime
+            .block_on(async {
+                let l = TcpListener::bind("127.0.0.1:0").await?;
+                let a = l.local_addr()?;
+                Ok::<_, std::io::Error>((l, a))
+            })
+            .map_err(|e| format!("Failed to bind local streamer port: {e}"))?;
+        let base_url = format!("http://{addr}");
+
+        let ffmpeg_path = resolve_ffmpeg_binary();
+        let ffprobe_path = resolve_ffprobe_binary();
+
         let state = Arc::new(StreamerState {
             cache_dir,
+            local_addr: base_url.clone(),
+            ffmpeg_path,
+            ffprobe_path,
+            active_remux_cancel: tokio::sync::Mutex::new(None),
             session: Mutex::new(None),
             session_init_lock: tokio::sync::Mutex::new(()),
             active: RwLock::new(None),
@@ -395,15 +615,25 @@ impl CouchStreamer {
 
         let app = Router::new()
             .route("/status", get(handle_status))
-            .route("/torrent/{tid}/file/{fid}", get(handle_torrent_stream).head(handle_torrent_stream))
-            .route("/proxy/{token}", get(handle_proxy_stream).head(handle_proxy_stream))
+            .route(
+                "/torrent/{tid}/file/{fid}",
+                get(handle_torrent_stream).head(handle_torrent_stream),
+            )
+            .route(
+                "/proxy/{token}",
+                get(handle_proxy_stream).head(handle_proxy_stream),
+            )
+            .route(
+                "/remux/torrent/{tid}/file/{fid}",
+                get(handle_remux_torrent),
+            )
+            .route("/remux/proxy/{token}", get(handle_remux_proxy))
+            .route(
+                "/probe/torrent/{tid}/file/{fid}",
+                get(handle_probe_torrent),
+            )
+            .route("/probe/proxy/{token}", get(handle_probe_proxy))
             .with_state(state.clone());
-
-        let (listener, addr) = runtime.block_on(async {
-            let l = TcpListener::bind("127.0.0.1:0").await?;
-            let a = l.local_addr()?;
-            Ok::<_, std::io::Error>((l, a))
-        }).map_err(|e| format!("Failed to bind local streamer port: {e}"))?;
 
         runtime.spawn(async move {
             let _ = axum::serve(listener, app).await;
@@ -411,13 +641,17 @@ impl CouchStreamer {
 
         Ok(Self {
             runtime,
-            base_url: format!("http://{addr}"),
+            base_url,
             state,
         })
     }
 
     pub fn base_url(&self) -> &str {
         &self.base_url
+    }
+
+    pub fn ffmpeg_available(&self) -> bool {
+        self.state.ffmpeg_path.is_some()
     }
 
     pub fn cache_size_bytes(&self) -> u64 {
@@ -429,10 +663,10 @@ impl CouchStreamer {
         raw_url: &str,
         raw_headers: HashMap<String, String>,
         allowed_local_origin: Option<&str>,
-    ) -> Result<(String, &'static str), String> {
+    ) -> Result<PreparedHttpStream, String> {
         let parsed = validate_proxy_url(raw_url, allowed_local_origin)?;
         let clean_url = parsed.to_string();
-        let mime = infer_video_mime(&clean_url);
+        let mime = infer_video_mime(&clean_url).to_string();
 
         let mut headers = HashMap::new();
         for (k, v) in raw_headers {
@@ -450,7 +684,7 @@ impl CouchStreamer {
             map.insert(
                 token.clone(),
                 ProxyTarget {
-                    url: clean_url,
+                    url: clean_url.clone(),
                     headers,
                 },
             );
@@ -460,7 +694,22 @@ impl CouchStreamer {
                 map.remove(&oldest);
             }
         }
-        Ok((format!("{}/proxy/{token}", self.base_url), mime))
+        let has_ffmpeg = self.state.ffmpeg_path.is_some();
+        let is_hls = mime == "application/vnd.apple.mpegurl";
+        let remux_url = if has_ffmpeg && !is_hls {
+            Some(format!("{}/remux/proxy/{token}", self.base_url))
+        } else {
+            None
+        };
+        Ok(PreparedHttpStream {
+            stream_url: format!("{}/proxy/{token}", self.base_url),
+            remux_url,
+            probe_url: format!("{}/probe/proxy/{token}", self.base_url),
+            mime_type: mime,
+            recommended_remux: has_ffmpeg && !is_hls && filename_needs_audio_remux(&clean_url),
+            is_hevc: filename_is_hevc(&clean_url),
+            ffmpeg_available: has_ffmpeg,
+        })
     }
 
     pub fn start_torrent(
@@ -549,13 +798,24 @@ impl CouchStreamer {
                 mime_type: mime.clone(),
             });
 
+            let has_ffmpeg = state.ffmpeg_path.is_some();
+            let remux_url = if has_ffmpeg {
+                Some(format!("{base_url}/remux/torrent/{tid}/file/{chosen_idx}"))
+            } else {
+                None
+            };
             Ok(StartedTorrent {
                 stream_url: format!("{base_url}/torrent/{tid}/file/{chosen_idx}"),
+                remux_url,
+                probe_url: format!("{base_url}/probe/torrent/{tid}/file/{chosen_idx}"),
                 torrent_id: tid,
                 file_idx: chosen_idx,
-                file_name: chosen_name,
+                file_name: chosen_name.clone(),
                 file_size: chosen_size,
                 mime_type: mime,
+                recommended_remux: has_ffmpeg && filename_needs_audio_remux(&chosen_name),
+                is_hevc: filename_is_hevc(&chosen_name),
+                ffmpeg_available: has_ffmpeg,
             })
         })
     }
@@ -594,6 +854,7 @@ async fn handle_status(AxumState(state): AxumState<Arc<StreamerState>>) -> Respo
         "ready": true,
         "active": active.is_some(),
         "cache_bytes": cache_bytes,
+        "ffmpeg_available": state.ffmpeg_path.is_some(),
     });
     if let Some(info) = active {
         json["torrent_id"] = serde_json::json!(info.torrent_id);
@@ -791,6 +1052,255 @@ async fn handle_proxy_stream(
     builder.body(body).unwrap()
 }
 
+async fn spawn_ffmpeg_remux(
+    state: Arc<StreamerState>,
+    input_url: String,
+    q: RemuxQuery,
+) -> Response {
+    let Some(ffmpeg) = state.ffmpeg_path.clone() else {
+        return (StatusCode::SERVICE_UNAVAILABLE, "FFmpeg not installed").into_response();
+    };
+    state.cancel_active_remux().await;
+    let (cancel_tx, mut cancel_rx) = tokio::sync::oneshot::channel::<()>();
+    *state.active_remux_cancel.lock().await = Some(cancel_tx);
+
+    let args = build_ffmpeg_remux_args(&input_url, q.t.max(0.0), q.a, q.hevc != 0);
+    let mut cmd = tokio::process::Command::new(&ffmpeg);
+    cmd.args(&args)
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::null())
+        .stdin(std::process::Stdio::null())
+        .kill_on_drop(true);
+    #[cfg(target_os = "windows")]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => {
+            return (
+                StatusCode::INTERNAL_SERVER_ERROR,
+                format!("Failed to start ffmpeg: {e}"),
+            )
+                .into_response();
+        }
+    };
+    let Some(stdout) = child.stdout.take() else {
+        let _ = child.kill().await;
+        return (StatusCode::INTERNAL_SERVER_ERROR, "Missing ffmpeg stdout").into_response();
+    };
+
+    let (writer, reader) = tokio::io::duplex(256 * 1024);
+    tokio::spawn(async move {
+        let mut reader_in = tokio::io::BufReader::with_capacity(64 * 1024, stdout);
+        let mut writer = writer;
+        let mut buf = vec![0u8; 64 * 1024];
+        loop {
+            tokio::select! {
+                _ = &mut cancel_rx => {
+                    let _ = child.kill().await;
+                    break;
+                }
+                n = tokio::io::AsyncReadExt::read(&mut reader_in, &mut buf) => {
+                    match n {
+                        Ok(0) => break,
+                        Ok(sz) => {
+                            if tokio::io::AsyncWriteExt::write_all(&mut writer, &buf[..sz]).await.is_err() {
+                                let _ = child.kill().await;
+                                break;
+                            }
+                        }
+                        Err(_) => {
+                            let _ = child.kill().await;
+                            break;
+                        }
+                    }
+                }
+            }
+        }
+        let _ = child.wait().await;
+    });
+
+    let stream = ReaderStream::with_capacity(reader, 64 * 1024);
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "video/mp4")
+        .header(header::CONTENT_DISPOSITION, "inline")
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Body::from_stream(stream))
+        .unwrap()
+}
+
+async fn handle_remux_torrent(
+    AxumState(state): AxumState<Arc<StreamerState>>,
+    AxumPath((tid, fid)): AxumPath<(usize, usize)>,
+    AxumQuery(q): AxumQuery<RemuxQuery>,
+) -> Response {
+    let input_url = format!("{}/torrent/{tid}/file/{fid}", state.local_addr);
+    spawn_ffmpeg_remux(state, input_url, q).await
+}
+
+async fn handle_remux_proxy(
+    AxumState(state): AxumState<Arc<StreamerState>>,
+    AxumPath(token): AxumPath<String>,
+    AxumQuery(q): AxumQuery<RemuxQuery>,
+) -> Response {
+    let input_url = format!("{}/proxy/{token}", state.local_addr);
+    spawn_ffmpeg_remux(state, input_url, q).await
+}
+
+async fn run_ffprobe(state: Arc<StreamerState>, input_url: String) -> Response {
+    let ffmpeg_avail = state.ffmpeg_path.is_some();
+    let Some(ffprobe) = state.ffprobe_path.clone() else {
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .body(Body::from(
+                serde_json::json!({
+                    "probed": false,
+                    "ffmpeg_available": ffmpeg_avail,
+                    "audio_tracks": [],
+                    "needs_remux": false
+                })
+                .to_string(),
+            ))
+            .unwrap();
+    };
+
+    let mut cmd = tokio::process::Command::new(&ffprobe);
+    cmd.args([
+        "-v",
+        "quiet",
+        "-print_format",
+        "json",
+        "-show_format",
+        "-show_streams",
+        &input_url,
+    ])
+    .stdout(std::process::Stdio::piped())
+    .stderr(std::process::Stdio::null())
+    .stdin(std::process::Stdio::null())
+    .kill_on_drop(true);
+    #[cfg(target_os = "windows")]
+    {
+        const CREATE_NO_WINDOW: u32 = 0x08000000;
+        cmd.creation_flags(CREATE_NO_WINDOW);
+    }
+
+    let out_res = tokio::time::timeout(Duration::from_secs(12), cmd.output()).await;
+    let Ok(Ok(out)) = out_res else {
+        return Response::builder()
+            .status(StatusCode::OK)
+            .header(header::CONTENT_TYPE, "application/json")
+            .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+            .body(Body::from(
+                serde_json::json!({
+                    "probed": false,
+                    "ffmpeg_available": ffmpeg_avail,
+                    "audio_tracks": [],
+                    "needs_remux": false
+                })
+                .to_string(),
+            ))
+            .unwrap();
+    };
+
+    let parsed: serde_json::Value =
+        serde_json::from_slice(&out.stdout).unwrap_or_else(|_| serde_json::json!({}));
+    let duration_sec = parsed
+        .get("format")
+        .and_then(|f| f.get("duration"))
+        .and_then(|v| v.as_str())
+        .and_then(|s| s.parse::<f64>().ok())
+        .unwrap_or(0.0);
+
+    let mut video_codec = String::new();
+    let mut audio_tracks = Vec::new();
+    let mut a_idx = 0usize;
+    if let Some(streams) = parsed.get("streams").and_then(|v| v.as_array()) {
+        for s in streams {
+            let ct = s.get("codec_type").and_then(|v| v.as_str()).unwrap_or("");
+            let cn = s
+                .get("codec_name")
+                .and_then(|v| v.as_str())
+                .unwrap_or("")
+                .to_string();
+            if ct == "video" && video_codec.is_empty() {
+                video_codec = cn;
+            } else if ct == "audio" {
+                let lang = s
+                    .get("tags")
+                    .and_then(|t| t.get("language"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("und")
+                    .to_string();
+                let title = s
+                    .get("tags")
+                    .and_then(|t| t.get("title"))
+                    .and_then(|v| v.as_str())
+                    .unwrap_or("")
+                    .to_string();
+                let channels = s.get("channels").and_then(|v| v.as_u64()).unwrap_or(0);
+                let native = is_browser_native_audio_codec(&cn);
+                audio_tracks.push(serde_json::json!({
+                    "index": a_idx,
+                    "codec": cn,
+                    "language": lang,
+                    "title": title,
+                    "channels": channels,
+                    "native": native,
+                }));
+                a_idx += 1;
+            }
+        }
+    }
+
+    let is_hevc = matches!(video_codec.as_str(), "hevc" | "h265");
+    let first_native = audio_tracks
+        .first()
+        .and_then(|t| t.get("native"))
+        .and_then(|v| v.as_bool())
+        .unwrap_or(true);
+    let needs_remux = !audio_tracks.is_empty() && !first_native;
+
+    let body = serde_json::json!({
+        "probed": true,
+        "duration_sec": duration_sec,
+        "video_codec": video_codec,
+        "is_hevc": is_hevc,
+        "audio_tracks": audio_tracks,
+        "needs_remux": needs_remux,
+        "ffmpeg_available": ffmpeg_avail,
+    });
+    Response::builder()
+        .status(StatusCode::OK)
+        .header(header::CONTENT_TYPE, "application/json")
+        .header(header::ACCESS_CONTROL_ALLOW_ORIGIN, "*")
+        .header(header::CACHE_CONTROL, "no-store")
+        .body(Body::from(body.to_string()))
+        .unwrap()
+}
+
+async fn handle_probe_torrent(
+    AxumState(state): AxumState<Arc<StreamerState>>,
+    AxumPath((tid, fid)): AxumPath<(usize, usize)>,
+) -> Response {
+    let input_url = format!("{}/torrent/{tid}/file/{fid}", state.local_addr);
+    run_ffprobe(state, input_url).await
+}
+
+async fn handle_probe_proxy(
+    AxumState(state): AxumState<Arc<StreamerState>>,
+    AxumPath(token): AxumPath<String>,
+) -> Response {
+    let input_url = format!("{}/proxy/{token}", state.local_addr);
+    run_ffprobe(state, input_url).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -872,5 +1382,37 @@ mod tests {
         assert_eq!(dir_size_bytes(&dir), 0);
         assert!(dir.exists());
         let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_audio_codec_and_remux_helpers() {
+        assert!(is_browser_native_audio_codec("aac"));
+        assert!(is_browser_native_audio_codec("OPUS"));
+        assert!(is_browser_native_audio_codec("pcm_s16le"));
+        assert!(!is_browser_native_audio_codec("eac3"));
+        assert!(!is_browser_native_audio_codec("ac3"));
+        assert!(!is_browser_native_audio_codec("dts"));
+        assert!(!is_browser_native_audio_codec("truehd"));
+
+        assert!(filename_needs_audio_remux("Movie.2025.1080p.WEB-DL.DDP5.1.Atmos.H.265.mkv"));
+        assert!(filename_needs_audio_remux("Show.S01E01.720p.HDTV.mkv"));
+        assert!(filename_needs_audio_remux("Film.AC3.mp4"));
+        assert!(!filename_needs_audio_remux("Film.1080p.WEB-DL.AAC.mp4"));
+        assert!(!filename_needs_audio_remux("Clip.AAC.mkv"));
+
+        assert!(filename_is_hevc("Movie.2160p.HEVC.x265.mkv"));
+        assert!(!filename_is_hevc("Movie.1080p.x264.mp4"));
+
+        let args = build_ffmpeg_remux_args("http://127.0.0.1:9999/torrent/0/file/1", 125.5, 2, true);
+        assert!(args.windows(2).any(|w| w == ["-ss", "125.50"]));
+        assert!(args.windows(2).any(|w| w == ["-map", "0:a:2?"]));
+        assert!(args.windows(2).any(|w| w == ["-tag:v", "hvc1"]));
+        assert!(args.windows(2).any(|w| w == ["-c:v", "copy"]));
+        assert!(args.windows(2).any(|w| w == ["-c:a", "aac"]));
+        assert_eq!(args.last().map(|s| s.as_str()), Some("pipe:1"));
+
+        let args_no_seek = build_ffmpeg_remux_args("http://127.0.0.1:9999/proxy/p1", 0.0, 0, false);
+        assert!(!args_no_seek.iter().any(|a| a == "-ss"));
+        assert!(!args_no_seek.iter().any(|a| a == "-tag:v"));
     }
 }

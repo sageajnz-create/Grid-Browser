@@ -611,11 +611,13 @@ fn couch_streamer_info_json() -> String {
             "ready": true,
             "base_url": s.base_url(),
             "cache_bytes": s.cache_size_bytes(),
+            "ffmpeg_available": s.ffmpeg_available(),
         })),
         None => json_for_script(&serde_json::json!({
             "ready": false,
             "base_url": "",
             "cache_bytes": 0,
+            "ffmpeg_available": false,
         })),
     }
 }
@@ -5877,15 +5879,14 @@ fn main() {
                                         headers,
                                         allowed_local.as_deref(),
                                     ) {
-                                        Ok((stream_url, mime)) => {
+                                        Ok(prepared) => {
+                                            let payload = serde_json::to_value(&prepared)
+                                                .unwrap_or_else(|_| serde_json::json!({}));
                                             let _ = proxy.send_event(UserEvent::CouchStreamStarted {
                                                 tab_id: tid,
                                                 req_id,
                                                 ok: true,
-                                                payload: serde_json::json!({
-                                                    "stream_url": stream_url,
-                                                    "mime_type": mime,
-                                                }),
+                                                payload,
                                                 error: String::new(),
                                             });
                                         }
@@ -6672,6 +6673,9 @@ mod tests {
             "id=\"detail-modal\"",
             "id=\"hud-monitor\"",
             "id=\"hud-cache\"",
+            "id=\"pl-vol\"",
+            "id=\"pl-btn-audio\"",
+            "object-fit: contain",
             "COUCH_STATE_JSON",
             "DISPLAY_PROFILE_JSON",
             "THEME_JSON",
