@@ -16,6 +16,7 @@ mod platform;
 mod side_panel;
 mod split_view;
 mod state;
+mod streamer;
 mod vpn;
 mod window_ipc;
 
@@ -579,6 +580,44 @@ enum IpcMsg {
     CouchSrtToVtt { req_id: String, srt: String },
     CouchOpenExternal { url: String, player: String },
     CouchRefreshDisplay,
+    CouchStartTorrent {
+        req_id: String,
+        info_hash: String,
+        #[serde(default)]
+        file_idx: Option<usize>,
+        #[serde(default)]
+        filename: Option<String>,
+        #[serde(default)]
+        sources: Vec<String>,
+    },
+    CouchPrepareHttpStream {
+        req_id: String,
+        url: String,
+        #[serde(default)]
+        headers: HashMap<String, String>,
+    },
+    CouchStopStream {
+        #[serde(default)]
+        clear_cache: Option<bool>,
+    },
+    CouchClearCache,
+}
+
+static COUCH_STREAMER_GLOBAL: OnceLock<Option<Arc<streamer::CouchStreamer>>> = OnceLock::new();
+
+fn couch_streamer_info_json() -> String {
+    match COUCH_STREAMER_GLOBAL.get().and_then(|o| o.as_ref()) {
+        Some(s) => json_for_script(&serde_json::json!({
+            "ready": true,
+            "base_url": s.base_url(),
+            "cache_bytes": s.cache_size_bytes(),
+        })),
+        None => json_for_script(&serde_json::json!({
+            "ready": false,
+            "base_url": "",
+            "cache_bytes": 0,
+        })),
+    }
 }
 
 fn json_for_script<T: serde::Serialize>(val: &T) -> String {
@@ -999,11 +1038,13 @@ fn render_custom_page(
                 "work_mode": data.settings.work_mode,
             }));
             let players_json = json_for_script(&couch::detect_external_players());
+            let streamer_json = couch_streamer_info_json();
             COUCH_HTML
                 .replace("/*COUCH_STATE_JSON*/{}", &couch_json)
                 .replace("/*DISPLAY_PROFILE_JSON*/{}", &display_json)
                 .replace("/*THEME_JSON*/{}", &theme_json)
                 .replace("/*EXTERNAL_PLAYERS_JSON*/[]", &players_json)
+                .replace("/*STREAMER_INFO_JSON*/{}", &streamer_json)
         }
         "settings" | "bookmarks" | "history" | "downloads" => {
             let page_json = serde_json::to_string(page).unwrap_or_else(|_| "\"settings\"".to_string());
@@ -2296,6 +2337,13 @@ fn sync_downloads_page(tabs: &[Tab], downloads: &[DownloadEntry]) {
 }
 
 fn prepare_for_exit(data: &Arc<RwLock<BrowserData>>, tabs: &[Tab], window: &Window) {
+    let auto_clear = data
+        .read()
+        .map(|g| g.couch.settings.auto_clear_cache)
+        .unwrap_or(true);
+    if let Some(Some(s)) = COUCH_STREAMER_GLOBAL.get() {
+        s.shutdown(auto_clear);
+    }
     platform::reconcile_downloads_on_exit(data);
     save_last_session(data, tabs);
     window_ipc::cleanup_self();
@@ -2745,6 +2793,14 @@ fn main() {
         let g = data.read().unwrap();
         couch::detect_display_profile(&window, &g.couch.settings)
     }));
+    let couch_streamer: Option<Arc<streamer::CouchStreamer>> = match streamer::CouchStreamer::start() {
+        Ok(s) => Some(Arc::new(s)),
+        Err(e) => {
+            eprintln!("Grid: native couch streamer unavailable: {e}");
+            None
+        }
+    };
+    let _ = COUCH_STREAMER_GLOBAL.set(couch_streamer.clone());
     {
         let _s = perf::span("startup.sync_extensions_call");
         platform::sync_extensions_folder(&chrome_webview, &extensions_dir, proxy.clone());
@@ -3632,6 +3688,39 @@ fn main() {
                         let _ = t.webview.evaluate_script(&js);
                     }
                 }
+                UserEvent::CouchStreamStarted {
+                    tab_id,
+                    req_id,
+                    ok,
+                    payload,
+                    error,
+                } => {
+                    let req_json = json_for_script(&req_id);
+                    let payload_json = json_for_script(&payload);
+                    let err_json = json_for_script(&error);
+                    let js = format!(
+                        "window.__onCouchStreamStarted && window.__onCouchStreamStarted({req_json}, {ok}, {payload_json}, {err_json});"
+                    );
+                    if let Some(t) = tabs.iter().find(|t| t.id == tab_id) {
+                        let _ = t.webview.evaluate_script(&js);
+                    }
+                }
+                UserEvent::CouchCacheCleared {
+                    tab_id,
+                    freed_bytes,
+                    remaining_bytes,
+                } => {
+                    let js = format!(
+                        "window.__onCouchCacheCleared && window.__onCouchCacheCleared({freed_bytes}, {remaining_bytes});"
+                    );
+                    for t in &tabs {
+                        if t.url.starts_with("grid://couch")
+                            && tab_id.is_none_or(|tid| tid == t.id)
+                        {
+                            let _ = t.webview.evaluate_script(&js);
+                        }
+                    }
+                }
                 UserEvent::ResizeSplit { ratio } => {
                     let clamped = split_view::clamp_ratio(ratio);
                     if let Some(sg) = split_groups
@@ -3792,8 +3881,26 @@ fn main() {
                             if let Some(pos) = tabs.iter().position(|t| t.id == id) {
                                 let _s = perf::span("tab.close");
                                 let removed = tabs.remove(pos);
+                                let was_couch = removed.url.starts_with("grid://couch");
                                 LAYOUT_CACHE.with(|c| c.borrow_mut().remove_tab(id));
                                 closed_urls.push(removed.url);
+                                if was_couch && !tabs.iter().any(|t| t.url.starts_with("grid://couch")) {
+                                    let auto_clear = data
+                                        .read()
+                                        .map(|g| g.couch.settings.auto_clear_cache)
+                                        .unwrap_or(true);
+                                    if let Some(s) = couch_streamer.clone() {
+                                        let proxy_cc = proxy.clone();
+                                        std::thread::spawn(move || {
+                                            let (freed, rem) = s.stop_active_stream(auto_clear);
+                                            let _ = proxy_cc.send_event(UserEvent::CouchCacheCleared {
+                                                tab_id: None,
+                                                freed_bytes: freed,
+                                                remaining_bytes: rem,
+                                            });
+                                        });
+                                    }
+                                }
                                 split_groups.retain(|sg| sg.left_id != id && sg.right_id != id);
                                 if tabs.is_empty() {
                                     prepare_for_exit(&data, &tabs, &window);
@@ -5647,11 +5754,12 @@ fn main() {
                                 g.couch.settings.clone()
                             };
                             let dp = display_profile.read().unwrap().clone();
+                            let native_ready = couch_streamer.is_some();
                             let ranked = couch::filter_and_rank_streams(
                                 &streams,
                                 &settings,
                                 &dp,
-                                server_connected,
+                                server_connected || native_ready,
                             );
                             let req_json = json_for_script(&req_id);
                             let ranked_json = json_for_script(&ranked);
@@ -5696,6 +5804,145 @@ fn main() {
                             };
                             *display_profile.write().unwrap() = new_disp.clone();
                             push_couch_display(&tabs, &new_disp);
+                        }
+                        IpcMsg::CouchStartTorrent {
+                            req_id,
+                            info_hash,
+                            file_idx,
+                            filename,
+                            sources,
+                        } => {
+                            let tid = page_tab_id.unwrap_or(active_tab_id);
+                            let auto_clear = data
+                                .read()
+                                .map(|g| g.couch.settings.auto_clear_cache)
+                                .unwrap_or(true);
+                            let Some(streamer) = couch_streamer.clone() else {
+                                let _ = proxy.send_event(UserEvent::CouchStreamStarted {
+                                    tab_id: tid,
+                                    req_id,
+                                    ok: false,
+                                    payload: serde_json::json!({}),
+                                    error: "Native streaming engine unavailable".to_string(),
+                                });
+                                return;
+                            };
+                            let proxy_st = proxy.clone();
+                            std::thread::spawn(move || {
+                                match streamer.start_torrent(
+                                    &info_hash,
+                                    file_idx,
+                                    filename.as_deref(),
+                                    &sources,
+                                    auto_clear,
+                                ) {
+                                    Ok(started) => {
+                                        let payload = serde_json::to_value(&started)
+                                            .unwrap_or_else(|_| serde_json::json!({}));
+                                        let _ = proxy_st.send_event(UserEvent::CouchStreamStarted {
+                                            tab_id: tid,
+                                            req_id,
+                                            ok: true,
+                                            payload,
+                                            error: String::new(),
+                                        });
+                                    }
+                                    Err(err) => {
+                                        let _ = proxy_st.send_event(UserEvent::CouchStreamStarted {
+                                            tab_id: tid,
+                                            req_id,
+                                            ok: false,
+                                            payload: serde_json::json!({}),
+                                            error: err,
+                                        });
+                                    }
+                                }
+                            });
+                        }
+                        IpcMsg::CouchPrepareHttpStream {
+                            req_id,
+                            url,
+                            headers,
+                        } => {
+                            let tid = page_tab_id.unwrap_or(active_tab_id);
+                            let allowed_local = {
+                                let g = data.read().unwrap();
+                                let s = g.couch.settings.streaming_server_url.trim().to_string();
+                                if s.is_empty() { None } else { Some(s) }
+                            };
+                            match couch_streamer.as_ref() {
+                                Some(streamer) => {
+                                    match streamer.register_proxy_stream(
+                                        &url,
+                                        headers,
+                                        allowed_local.as_deref(),
+                                    ) {
+                                        Ok((stream_url, mime)) => {
+                                            let _ = proxy.send_event(UserEvent::CouchStreamStarted {
+                                                tab_id: tid,
+                                                req_id,
+                                                ok: true,
+                                                payload: serde_json::json!({
+                                                    "stream_url": stream_url,
+                                                    "mime_type": mime,
+                                                }),
+                                                error: String::new(),
+                                            });
+                                        }
+                                        Err(err) => {
+                                            let _ = proxy.send_event(UserEvent::CouchStreamStarted {
+                                                tab_id: tid,
+                                                req_id,
+                                                ok: false,
+                                                payload: serde_json::json!({}),
+                                                error: err,
+                                            });
+                                        }
+                                    }
+                                }
+                                None => {
+                                    let _ = proxy.send_event(UserEvent::CouchStreamStarted {
+                                        tab_id: tid,
+                                        req_id,
+                                        ok: false,
+                                        payload: serde_json::json!({}),
+                                        error: "Native streaming engine unavailable".to_string(),
+                                    });
+                                }
+                            }
+                        }
+                        IpcMsg::CouchStopStream { clear_cache } => {
+                            let tid = page_tab_id;
+                            let auto_clear = clear_cache.unwrap_or_else(|| {
+                                data.read()
+                                    .map(|g| g.couch.settings.auto_clear_cache)
+                                    .unwrap_or(true)
+                            });
+                            if let Some(streamer) = couch_streamer.clone() {
+                                let proxy_cc = proxy.clone();
+                                std::thread::spawn(move || {
+                                    let (freed, rem) = streamer.stop_active_stream(auto_clear);
+                                    let _ = proxy_cc.send_event(UserEvent::CouchCacheCleared {
+                                        tab_id: tid,
+                                        freed_bytes: freed,
+                                        remaining_bytes: rem,
+                                    });
+                                });
+                            }
+                        }
+                        IpcMsg::CouchClearCache => {
+                            let tid = page_tab_id;
+                            if let Some(streamer) = couch_streamer.clone() {
+                                let proxy_cc = proxy.clone();
+                                std::thread::spawn(move || {
+                                    let (freed, rem) = streamer.clear_all_cache();
+                                    let _ = proxy_cc.send_event(UserEvent::CouchCacheCleared {
+                                        tab_id: tid,
+                                        freed_bytes: freed,
+                                        remaining_bytes: rem,
+                                    });
+                                });
+                            }
                         }
                         IpcMsg::Shortcut { action } => match action.as_str() {
                             "new_tab" => {
@@ -6417,15 +6664,19 @@ mod tests {
             "__onCouchFetchResult",
             "__onCouchStreamsRanked",
             "__onCouchVttReady",
+            "__onCouchStreamStarted",
+            "__onCouchCacheCleared",
             "__applyTheme",
             "stremio-addons.net",
             "id=\"couch-player\"",
             "id=\"detail-modal\"",
             "id=\"hud-monitor\"",
+            "id=\"hud-cache\"",
             "COUCH_STATE_JSON",
             "DISPLAY_PROFILE_JSON",
             "THEME_JSON",
             "EXTERNAL_PLAYERS_JSON",
+            "STREAMER_INFO_JSON",
         ] {
             assert!(
                 COUCH_HTML.contains(required),
@@ -6478,5 +6729,19 @@ mod tests {
             serde_json::from_str(r#"{"type":"couch_srt_to_vtt","req_id":"v1","srt":"hi"}"#)
                 .unwrap();
         assert!(matches!(vtt, IpcMsg::CouchSrtToVtt { .. }));
+        let tor: IpcMsg = serde_json::from_str(
+            r#"{"type":"couch_start_torrent","req_id":"t1","info_hash":"0123456789abcdef0123456789abcdef01234567"}"#,
+        )
+        .unwrap();
+        assert!(matches!(tor, IpcMsg::CouchStartTorrent { .. }));
+        let prx: IpcMsg = serde_json::from_str(
+            r#"{"type":"couch_prepare_http_stream","req_id":"p1","url":"https://example.com/v.mp4"}"#,
+        )
+        .unwrap();
+        assert!(matches!(prx, IpcMsg::CouchPrepareHttpStream { .. }));
+        let stp: IpcMsg = serde_json::from_str(r#"{"type":"couch_stop_stream"}"#).unwrap();
+        assert!(matches!(stp, IpcMsg::CouchStopStream { .. }));
+        let clr: IpcMsg = serde_json::from_str(r#"{"type":"couch_clear_cache"}"#).unwrap();
+        assert!(matches!(clr, IpcMsg::CouchClearCache));
     }
 }

@@ -291,6 +291,8 @@ pub struct CouchSettings {
     pub external_player: String,
     pub include_nsfw_addons: bool,
     pub community_catalog_url: String,
+    pub auto_clear_cache: bool,
+    pub max_cache_mb: u64,
 }
 
 impl Default for CouchSettings {
@@ -316,6 +318,8 @@ impl Default for CouchSettings {
             external_player: "builtin".to_string(),
             include_nsfw_addons: false,
             community_catalog_url: "https://stremio-addons.net/api/v0".to_string(),
+            auto_clear_cache: true,
+            max_cache_mb: 512,
         }
     }
 }
@@ -1822,6 +1826,8 @@ mod tests {
         assert!(legacy.couch.settings.exclude_3d);
         assert!(legacy.couch.settings.exclude_dolby_vision);
         assert!(legacy.couch.settings.prefer_direct_play);
+        assert!(legacy.couch.settings.auto_clear_cache);
+        assert_eq!(legacy.couch.settings.max_cache_mb, 512);
         assert_eq!(legacy.couch.addons.len(), 4);
         assert!(
             legacy

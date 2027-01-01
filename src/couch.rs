@@ -502,7 +502,7 @@ pub fn parse_stream_metadata(stream: &serde_json::Value, server_connected: bool)
         }
     } else if has_info_hash {
         if server_connected {
-            "torrent_server"
+            "torrent_native"
         } else {
             "torrent_external"
         }
@@ -592,7 +592,7 @@ pub fn filter_and_rank_streams(
             match meta.play_kind.as_str() {
                 "direct" => score += if settings.prefer_direct_play { 300 } else { 180 },
                 "hls" => score += if settings.prefer_direct_play { 220 } else { 140 },
-                "torrent_server" => score += 150,
+                "torrent_native" | "torrent_server" => score += 240,
                 "youtube" => score += 80,
                 "torrent_external" => score += 20,
                 _ => {}
@@ -1126,6 +1126,9 @@ mod tests {
         assert_eq!(m.play_kind, "torrent_external");
         assert!(m.audio.contains(&"Atmos".to_string()));
         assert!(m.audio.contains(&"7.1".to_string()));
+
+        let m_native = parse_stream_metadata(&s, true);
+        assert_eq!(m_native.play_kind, "torrent_native");
 
         let cam = json!({
             "name": "Stream",

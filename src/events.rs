@@ -89,4 +89,16 @@ pub enum UserEvent {
         ok: bool,
         message: String,
     },
+    CouchStreamStarted {
+        tab_id: u64,
+        req_id: String,
+        ok: bool,
+        payload: serde_json::Value,
+        error: String,
+    },
+    CouchCacheCleared {
+        tab_id: Option<u64>,
+        freed_bytes: u64,
+        remaining_bytes: u64,
+    },
 }

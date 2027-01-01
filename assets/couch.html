@@ -556,7 +556,8 @@
             </div>
             <span class="pill monitor" id="hud-monitor">📺 Detecting display…</span>
             <span class="pill" id="hud-addons">0 addons</span>
-            <span class="pill" id="hud-server">Server: checking…</span>
+            <span class="pill ok" id="hud-server">⚡ Native Engine</span>
+            <button type="button" class="hud-btn" id="hud-cache" style="padding:4px 10px;font-family:var(--font-mono);font-size:11.5px" title="Click to clear temporary stream cache">🧹 Cache: 0 MB</button>
         </div>
         <div class="hud-right">
             <button type="button" class="hud-btn" id="btn-hud-fs">⛶ TV Fullscreen</button>
@@ -643,6 +644,7 @@
     const INITIAL_DISPLAY = /*DISPLAY_PROFILE_JSON*/{};
     const INITIAL_THEME = /*THEME_JSON*/{};
     const EXTERNAL_PLAYERS = /*EXTERNAL_PLAYERS_JSON*/[];
+    const STREAMER_INFO = /*STREAMER_INFO_JSON*/{};
 
     const VIEWS = ['home', 'discover', 'search', 'library', 'addons', 'settings'];
     const THEME_ALIASES = { matrix: 'emerald', amber: 'crimson', frost: 'midnight' };
@@ -657,6 +659,11 @@
     let activeView = 'home';
     let addonsSubTab = 'installed';
     let serverConnected = false;
+    let nativeEngineReady = !!(STREAMER_INFO && STREAMER_INFO.ready);
+    let streamerBaseUrl = (STREAMER_INFO && STREAMER_INFO.base_url) || '';
+    let cacheBytes = Number((STREAMER_INFO && STREAMER_INFO.cache_bytes) || 0);
+    let hlsInstance = null;
+    let hlsLibPromise = null;
     let homeShelves = [];
     let heroItem = null;
     let homeLoaded = false;
@@ -693,6 +700,7 @@
     const pendingFetch = new Map();
     const pendingRank = new Map();
     const pendingVtt = new Map();
+    const pendingStream = new Map();
 
     const $ = (id) => document.getElementById(id);
     const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
@@ -793,6 +801,89 @@
     window.__onCouchExternalResult = (ok, message) => {
         showToast(message || (ok ? 'Launched external player' : 'External player failed'), ok ? 'ok' : 'err');
     };
+
+    window.__onCouchStreamStarted = (reqId, ok, payload, err) => {
+        const cb = pendingStream.get(reqId);
+        if (!cb) return;
+        pendingStream.delete(reqId);
+        if (ok) cb.resolve(payload || {});
+        else cb.reject(new Error(err || 'Failed to prepare native stream'));
+    };
+
+    window.__onCouchCacheCleared = (freedBytes, remainingBytes) => {
+        cacheBytes = Number(remainingBytes) || 0;
+        updateHud();
+        const freedMb = (Number(freedBytes) || 0) / (1024 * 1024);
+        if (freedMb >= 0.05) {
+            showToast(`🧹 Stream cache cleared (${freedMb.toFixed(1)} MB freed)`, 'ok');
+        }
+        const csCache = $('cs-cache-val');
+        if (csCache) csCache.textContent = formatBytes(cacheBytes);
+    };
+
+    function formatBytes(b) {
+        const n = Math.max(0, Number(b) || 0);
+        if (n >= 1024 * 1024 * 1024) return (n / (1024 * 1024 * 1024)).toFixed(2) + ' GB';
+        if (n >= 1024 * 1024) return (n / (1024 * 1024)).toFixed(1) + ' MB';
+        if (n >= 1024) return Math.round(n / 1024) + ' KB';
+        return '0 MB';
+    }
+
+    function requestNativeTorrent(raw) {
+        return new Promise((resolve, reject) => {
+            const reqId = 't' + (reqSeq++);
+            pendingStream.set(reqId, { resolve, reject });
+            const bh = raw.behaviorHints || {};
+            if (!sendIpc({
+                type: 'couch_start_torrent',
+                req_id: reqId,
+                info_hash: raw.infoHash,
+                file_idx: raw.fileIdx != null ? Number(raw.fileIdx) : null,
+                filename: bh.filename || null,
+                sources: Array.isArray(raw.sources) ? raw.sources : [],
+            })) {
+                pendingStream.delete(reqId);
+                reject(new Error('IPC unavailable'));
+            }
+        });
+    }
+
+    function requestProxyHttpStream(url, headers) {
+        return new Promise((resolve, reject) => {
+            const reqId = 'p' + (reqSeq++);
+            pendingStream.set(reqId, { resolve, reject });
+            if (!sendIpc({
+                type: 'couch_prepare_http_stream',
+                req_id: reqId,
+                url,
+                headers: headers || {},
+            })) {
+                pendingStream.delete(reqId);
+                reject(new Error('IPC unavailable'));
+            }
+        });
+    }
+
+    function ensureHlsLib() {
+        if (window.Hls) return Promise.resolve(window.Hls);
+        if (hlsLibPromise) return hlsLibPromise;
+        hlsLibPromise = new Promise((resolve, reject) => {
+            const s = document.createElement('script');
+            s.src = 'https://cdn.jsdelivr.net/npm/hls.js@1.5.17/dist/hls.min.js';
+            s.async = true;
+            s.onload = () => window.Hls ? resolve(window.Hls) : reject(new Error('hls.js failed to load'));
+            s.onerror = () => { hlsLibPromise = null; reject(new Error('Could not load hls.js')); };
+            document.head.appendChild(s);
+        });
+        return hlsLibPromise;
+    }
+
+    function destroyHls() {
+        if (hlsInstance) {
+            try { hlsInstance.destroy(); } catch (_) {}
+            hlsInstance = null;
+        }
+    }
 
     function proxyFetch(url) {
         return new Promise((resolve, reject) => {
@@ -915,8 +1006,15 @@
         const en = (state.addons || []).filter((a) => a.enabled).length;
         $('hud-addons').textContent = `${en} active addon${en === 1 ? '' : 's'}`;
         const srv = $('hud-server');
-        srv.textContent = serverConnected ? '● P2P Server Ready' : '○ P2P Server Off';
-        srv.className = 'pill ' + (serverConnected ? 'ok' : '');
+        if (nativeEngineReady) {
+            srv.textContent = '⚡ Native Engine';
+            srv.className = 'pill ok';
+        } else {
+            srv.textContent = serverConnected ? '● P2P Server Ready' : '○ Engine Offline';
+            srv.className = 'pill ' + (serverConnected ? 'ok' : 'err');
+        }
+        const cb = $('hud-cache');
+        if (cb) cb.textContent = `🧹 Cache: ${formatBytes(cacheBytes)}`;
     }
 
     function isInLibrary(id, type) {
@@ -994,6 +1092,7 @@
     });
     $('btn-hud-fs').addEventListener('click', () => sendIpc({ type: 'toggle_fullscreen' }));
     $('btn-hud-browser').addEventListener('click', () => sendIpc({ type: 'navigate', url: 'grid://newtab' }));
+    $('hud-cache').addEventListener('click', () => sendIpc({ type: 'couch_clear_cache' }));
 
     function renderActiveView() {
         if (activeView === 'home') { if (!homeLoaded) loadHome(); else renderHome(); }
@@ -1649,6 +1748,7 @@
                     <div>
                         <div class="setting-row"><div><div class="setting-name">Auto-Play Best Stream</div></div><input type="checkbox" class="toggle" id="cs-autoplay" ${s.auto_play_best ? 'checked' : ''} /></div>
                         <div class="setting-row"><div><div class="setting-name">Auto-Fullscreen Couch Mode</div></div><input type="checkbox" class="toggle" id="cs-autofs" ${s.auto_fullscreen ? 'checked' : ''} /></div>
+                        <div class="setting-row"><div><div class="setting-name">Auto-Clear Cache on Stop / Exit</div><div class="setting-desc">Immediately wipes temporary stream files when you stop watching or close Grid.</div></div><input type="checkbox" class="toggle" id="cs-auto-clear" ${s.auto_clear_cache !== false ? 'checked' : ''} /></div>
                         <div class="setting-row"><div><div class="setting-name">Include NSFW Addons in Store</div></div><input type="checkbox" class="toggle" id="cs-nsfw" ${s.include_nsfw_addons ? 'checked' : ''} /></div>
                     </div>
                     <div>
@@ -1663,8 +1763,15 @@
                             </select></div>
                     </div>
                 </div>
+                <div class="setting-row" style="padding-top:14px">
+                    <div><div class="setting-name">Stream Cache Usage</div><div class="setting-desc">Temporary native stream buffer stored in your system temp folder and auto-cleared.</div></div>
+                    <div style="display:flex;gap:10px;align-items:center">
+                        <span class="pill" id="cs-cache-val">${formatBytes(cacheBytes)}</span>
+                        <button type="button" class="btn sm danger" id="cs-clear-cache">🧹 Clear Cache Now</button>
+                    </div>
+                </div>
                 <div class="setting-row" style="border-bottom:none;padding-top:14px">
-                    <div><div class="setting-name">Local Stremio Streaming Server URL</div><div class="setting-desc">Optional: if Stremio Desktop / stremio-server runs locally, Grid streams torrent infoHashes natively.</div></div>
+                    <div><div class="setting-name">External Stremio Server URL (Optional Fallback)</div><div class="setting-desc">Grid has a built-in native BitTorrent &amp; HTTP streaming engine; only set this if you prefer Stremio Desktop's server.</div></div>
                     <div style="display:flex;gap:8px;align-items:center">
                         <input type="text" class="text-in" style="width:240px" id="cs-srv-url" value="${esc(s.streaming_server_url || 'http://127.0.0.1:11470')}" />
                         <button type="button" class="btn sm secondary" id="cs-test-srv">Test</button>
@@ -1687,6 +1794,7 @@
                 hide_unplayable_torrents: $('cs-hide-tor').checked,
                 auto_play_best: $('cs-autoplay').checked,
                 auto_fullscreen: $('cs-autofs').checked,
+                auto_clear_cache: $('cs-auto-clear').checked,
                 include_nsfw_addons: $('cs-nsfw').checked,
                 subtitle_language: $('cs-sub-lang').value.trim() || 'eng',
                 subtitle_size_px: Math.max(16, Math.min(56, Number($('cs-sub-px').value) || 28)),
@@ -1698,9 +1806,10 @@
             sendIpc({ type: 'couch_save_settings', settings: next });
             showToast('Display & filter settings saved', 'ok');
         };
-        ['cs-res-mode','cs-res-pol','cs-4k-1440','cs-sort','cs-max-gb','cs-cam','cs-3d','cs-dv','cs-hdr','cs-direct','cs-hide-tor','cs-autoplay','cs-autofs','cs-nsfw','cs-sub-lang','cs-sub-px','cs-ext-pl','cs-srv-url']
+        ['cs-res-mode','cs-res-pol','cs-4k-1440','cs-sort','cs-max-gb','cs-cam','cs-3d','cs-dv','cs-hdr','cs-direct','cs-hide-tor','cs-autoplay','cs-autofs','cs-auto-clear','cs-nsfw','cs-sub-lang','cs-sub-px','cs-ext-pl','cs-srv-url']
             .forEach((id) => $(id).addEventListener('change', save));
         $('cs-refresh-disp').addEventListener('click', () => sendIpc({ type: 'couch_refresh_display' }));
+        $('cs-clear-cache').addEventListener('click', () => sendIpc({ type: 'couch_clear_cache' }));
         $('cs-test-srv').addEventListener('click', async () => {
             save();
             const ok = await checkStreamingServer();
@@ -1783,7 +1892,7 @@
         currentDetail.rankedStreams = ranked;
         renderStreamsSection();
         if ((state.settings || {}).auto_play_best && ranked.length) {
-            const best = ranked.find((r) => !r.filtered_out && (r.meta.play_kind === 'direct' || r.meta.play_kind === 'hls' || r.meta.play_kind === 'torrent_server'));
+            const best = ranked.find((r) => !r.filtered_out && (r.meta.play_kind === 'direct' || r.meta.play_kind === 'hls' || r.meta.play_kind === 'torrent_native' || r.meta.play_kind === 'torrent_server'));
             if (best) startPlayback(best);
         }
     }
@@ -1890,11 +1999,12 @@
                 const raw = r.raw || {};
                 const m = r.meta || {};
                 const title = [raw.name, raw.title || raw.description].filter(Boolean).join(' — ').replace(/\s+/g, ' ').slice(0, 180) || 'Stream';
-                const kindTag = m.play_kind === 'direct' ? '<span class="tag ok">Direct Play</span>'
-                    : m.play_kind === 'hls' ? '<span class="tag teal">HLS</span>'
+                const kindTag = m.play_kind === 'direct' ? '<span class="tag ok">▶ Direct Play</span>'
+                    : m.play_kind === 'hls' ? '<span class="tag teal">📺 HLS Stream</span>'
+                    : m.play_kind === 'torrent_native' ? '<span class="tag ok">⚡ Native Stream</span>'
                     : m.play_kind === 'torrent_server' ? '<span class="tag teal">Local Server</span>'
                     : m.play_kind === 'youtube' ? '<span class="tag accent">YouTube</span>'
-                    : '<span class="tag warn">External / P2P</span>';
+                    : '<span class="tag">Open in Tab</span>';
                 return `<button type="button" class="stream-row ${r.filtered_out ? 'filtered' : ''}" data-play-idx="${idx}">
                     <div class="stream-main">
                         <div class="stream-title">${esc(title)}</div>
@@ -1934,6 +2044,9 @@
         const raw = streamObj.raw || {};
         if (raw.url) return { kind: raw.url.toLowerCase().includes('.m3u8') ? 'hls' : 'direct', url: raw.url };
         if (raw.infoHash) {
+            if (nativeEngineReady) {
+                return { kind: 'torrent_native', url: '' };
+            }
             if (serverConnected) {
                 const srv = String((state.settings || {}).streaming_server_url || 'http://127.0.0.1:11470').replace(/\/+$/, '');
                 const idx = raw.fileIdx != null ? raw.fileIdx : 0;
@@ -1965,18 +2078,84 @@
         }, 3800);
     }
 
-    function startPlayback(rankedStream) {
+    async function pollNativeStatus() {
+        if (!playerState || !streamerBaseUrl) return;
+        try {
+            const res = await fetch(`${streamerBaseUrl}/status`);
+            if (!res.ok) return;
+            const st = await res.json();
+            cacheBytes = Number(st.cache_bytes) || 0;
+            updateHud();
+            const csCache = $('cs-cache-val');
+            if (csCache) csCache.textContent = formatBytes(cacheBytes);
+            if (st.active && playerState) {
+                const bits = [];
+                if (st.file_name) bits.push(st.file_name);
+                if (st.peers_live != null) bits.push(`${st.peers_live} peers`);
+                if (st.download_speed_mbps != null) bits.push(`${Number(st.download_speed_mbps).toFixed(2)} MB/s`);
+                if (st.progress_pct != null) bits.push(`${st.progress_pct}% buffered`);
+                bits.push(`Cache ${formatBytes(cacheBytes)}`);
+                $('player-sub').textContent = bits.join(' • ');
+            }
+        } catch (_) {}
+    }
+
+    function attachVideoWithResume(videoEl, srcUrl, meta, vidId, isHls) {
+        destroyHls();
+        const tryResume = () => {
+            const prog = findWatchProgress(meta.id, meta.type || 'movie');
+            if (prog && prog.position_sec > 15 && (!prog.video_id || prog.video_id === vidId)) {
+                videoEl.addEventListener('loadedmetadata', function resumeOnce() {
+                    videoEl.removeEventListener('loadedmetadata', resumeOnce);
+                    if (prog.position_sec < (videoEl.duration || Infinity) - 20) videoEl.currentTime = prog.position_sec;
+                });
+            }
+        };
+        if (isHls && !videoEl.canPlayType('application/vnd.apple.mpegurl')) {
+            ensureHlsLib().then((Hls) => {
+                if (!playerState) return;
+                if (Hls.isSupported()) {
+                    hlsInstance = new Hls({ enableWorker: true, maxBufferLength: 30 });
+                    hlsInstance.loadSource(srcUrl);
+                    hlsInstance.attachMedia(videoEl);
+                    hlsInstance.on(Hls.Events.MANIFEST_PARSED, () => {
+                        tryResume();
+                        videoEl.play().catch(() => {});
+                    });
+                } else {
+                    videoEl.src = srcUrl;
+                    tryResume();
+                    videoEl.play().catch(() => {});
+                }
+            }).catch(() => {
+                showPlayerNotice(`<div>HLS stream (.m3u8) needs hls.js or an external player.</div><button type="button" class="btn primary sm" id="pn-launch-ext">↗ Open in External Player</button>`);
+                $('pn-launch-ext')?.addEventListener('click', () => sendIpc({ type: 'couch_open_external', url: srcUrl, player: EXTERNAL_PLAYERS[0] || 'system' }));
+            });
+            return;
+        }
+        videoEl.src = srcUrl;
+        tryResume();
+        videoEl.play().catch(() => {});
+    }
+
+    async function startPlayback(rankedStream) {
         const target = resolvePlayableUrl(rankedStream);
         const prefExt = (state.settings || {}).external_player || 'builtin';
-        if (target.kind === 'external' || target.kind === 'torrent_external') {
+        // Never hijack streams into the OS download manager; external links open in a Grid tab.
+        if (target.kind === 'external') {
             if (target.url) {
-                sendIpc({ type: 'couch_open_external', url: target.url, player: prefExt === 'builtin' ? 'system' : prefExt });
+                sendIpc({ type: 'new_tab', url: target.url });
+                showToast('Opened stream link in a Grid tab', 'ok');
             } else {
                 showToast('No playable link on this stream.', 'err');
             }
             return;
         }
-        if (prefExt !== 'builtin' && (target.kind === 'direct' || target.kind === 'hls' || target.kind === 'torrent_server')) {
+        if (target.kind === 'torrent_external') {
+            showToast('Native streaming engine unavailable — try another stream or start Stremio server.', 'err');
+            return;
+        }
+        if (prefExt !== 'builtin' && (prefExt === 'mpv' || prefExt === 'vlc') && target.url) {
             sendIpc({ type: 'couch_open_external', url: target.url, player: prefExt });
             return;
         }
@@ -1986,10 +2165,17 @@
         const activeVideo = currentDetail ? videos.find((v) => v.id === currentDetail.selectedVideoId) : null;
         const vidId = activeVideo ? activeVideo.id : meta.id;
 
-        if (playerState && playerState.progressTimer) clearInterval(playerState.progressTimer);
-        if (playerState && playerState.vttUrl) URL.revokeObjectURL(playerState.vttUrl);
+        if (playerState) {
+            clearInterval(playerState.progressTimer);
+            clearInterval(playerState.statusTimer);
+            clearTimeout(playerState.osdTimer);
+            if (playerState.vttUrl) URL.revokeObjectURL(playerState.vttUrl);
+        }
+        destroyHls();
 
+        const myToken = reqSeq++;
         playerState = {
+            token: myToken,
             meta,
             videoObj: activeVideo,
             videoId: vidId,
@@ -2001,11 +2187,14 @@
             vttUrl: null,
             drawer: '',
             progressTimer: 0,
+            statusTimer: 0,
             osdTimer: 0,
         };
 
         const videoEl = $('player-video');
         const iframeEl = $('player-iframe');
+        videoEl.pause();
+        videoEl.removeAttribute('src');
         videoEl.querySelectorAll('track').forEach((t) => t.remove());
         showPlayerNotice('');
         $('player-drawer').classList.remove('visible');
@@ -2019,31 +2208,74 @@
         $('pl-btn-next-ep').style.display = hasNextEp ? 'inline-flex' : 'none';
 
         if (target.kind === 'youtube') {
-            videoEl.pause();
             videoEl.style.display = 'none';
             iframeEl.style.display = 'block';
             iframeEl.src = target.url;
-        } else {
-            iframeEl.src = '';
-            iframeEl.style.display = 'none';
-            videoEl.style.display = 'block';
-            if (target.kind === 'hls' && !videoEl.canPlayType('application/vnd.apple.mpegurl')) {
-                showPlayerNotice(`<div>HLS stream (.m3u8) detected — this WebView may need an external player.</div><button type="button" class="btn primary sm" id="pn-launch-ext">↗ Open in External Player</button>`);
-                const bn = $('pn-launch-ext');
-                if (bn) bn.addEventListener('click', () => sendIpc({ type: 'couch_open_external', url: target.url, player: EXTERNAL_PLAYERS[0] || 'system' }));
+            bumpOsd();
+            return;
+        }
+
+        iframeEl.src = '';
+        iframeEl.style.display = 'none';
+        videoEl.style.display = 'block';
+
+        if (target.kind === 'torrent_native') {
+            const startedAt = Date.now();
+            showPlayerNotice(`<div style="font-weight:700">⚡ Connecting to peers &amp; starting native stream…</div>
+                <div style="font-family:var(--font-mono);font-size:12px;color:#bfb7a6" id="pn-wait-sec">Searching DHT &amp; trackers (0s)… Cache auto-clears when you exit.</div>
+                <button type="button" class="btn sm" id="pn-cancel-wait">⚡ Switch Source</button>`);
+            $('pn-cancel-wait')?.addEventListener('click', () => { showPlayerNotice(''); toggleDrawer('sources'); });
+            const waitTick = setInterval(() => {
+                const el = $('pn-wait-sec');
+                if (!el || !playerState || playerState.token !== myToken) { clearInterval(waitTick); return; }
+                const s = Math.floor((Date.now() - startedAt) / 1000);
+                el.textContent = `Searching DHT & trackers (${s}s)… Cache auto-clears when you exit.`;
+            }, 1000);
+            try {
+                const started = await requestNativeTorrent(rankedStream.raw || {});
+                clearInterval(waitTick);
+                if (!playerState || playerState.token !== myToken) return;
+                showPlayerNotice('');
+                playerState.playUrl = started.stream_url;
+                if (started.file_name) $('player-sub').textContent = `${started.file_name} • ${rankedStream.meta?.resolution_label || ''}`;
+                attachVideoWithResume(videoEl, started.stream_url, meta, vidId, false);
+                playerState.progressTimer = setInterval(saveWatchProgress, 10000);
+                playerState.statusTimer = setInterval(pollNativeStatus, 1500);
+                pollNativeStatus();
+                loadSubtitlesForPlayer();
+            } catch (err) {
+                clearInterval(waitTick);
+                if (!playerState || playerState.token !== myToken) return;
+                showPlayerNotice(`<div style="color:var(--signal-err)">${esc(err.message)}</div>
+                    <button type="button" class="btn sm" id="pn-err-sw">⚡ Switch Source</button>`);
+                $('pn-err-sw')?.addEventListener('click', () => { showPlayerNotice(''); toggleDrawer('sources'); });
             }
-            videoEl.src = target.url;
-            const prog = findWatchProgress(meta.id, meta.type || 'movie');
-            if (prog && prog.position_sec > 15 && (!prog.video_id || prog.video_id === vidId)) {
-                videoEl.addEventListener('loadedmetadata', function resumeOnce() {
-                    videoEl.removeEventListener('loadedmetadata', resumeOnce);
-                    if (prog.position_sec < (videoEl.duration || Infinity) - 20) videoEl.currentTime = prog.position_sec;
-                });
+            bumpOsd();
+            return;
+        }
+
+        if ((target.kind === 'direct' || target.kind === 'hls') && nativeEngineReady) {
+            const bh = (rankedStream.raw || {}).behaviorHints || {};
+            const reqHeaders = (bh.proxyHeaders && bh.proxyHeaders.request) || {};
+            try {
+                const proxied = await requestProxyHttpStream(target.url, reqHeaders);
+                if (!playerState || playerState.token !== myToken) return;
+                const playUrl = proxied.stream_url || target.url;
+                playerState.playUrl = playUrl;
+                attachVideoWithResume(videoEl, playUrl, meta, vidId, target.kind === 'hls');
+            } catch (_) {
+                if (!playerState || playerState.token !== myToken) return;
+                attachVideoWithResume(videoEl, target.url, meta, vidId, target.kind === 'hls');
             }
-            videoEl.play().catch(() => {});
             playerState.progressTimer = setInterval(saveWatchProgress, 10000);
             loadSubtitlesForPlayer();
+            bumpOsd();
+            return;
         }
+
+        attachVideoWithResume(videoEl, target.url, meta, vidId, target.kind === 'hls');
+        playerState.progressTimer = setInterval(saveWatchProgress, 10000);
+        loadSubtitlesForPlayer();
         bumpOsd();
     }
 
@@ -2142,8 +2374,10 @@
 
     function closePlayer() {
         saveWatchProgress();
+        destroyHls();
         if (playerState) {
             clearInterval(playerState.progressTimer);
+            clearInterval(playerState.statusTimer);
             clearTimeout(playerState.osdTimer);
             if (playerState.vttUrl) URL.revokeObjectURL(playerState.vttUrl);
         }
@@ -2153,6 +2387,7 @@
         $('player-iframe').src = '';
         $('player-drawer').classList.remove('visible');
         $('couch-player').classList.remove('visible');
+        sendIpc({ type: 'couch_stop_stream' });
     }
 
     const vEl = $('player-video');
