@@ -55,7 +55,7 @@
     function isGridInternal() {
         // Grid's own arcade pages (Pac-Man + Space Invaders + Chess) implement
         // controller support ON TOP of us; they must not trigger the handoff.
-        if (window.__gridPacApi || window.__gridInvadersApi || window.__gridChessApi) return true;
+        if (window.__gridPacApi || window.__gridInvadersApi || window.__gridChessApi || window.__pacCouchCtrl) return true;
         const isGridOrigin = location.protocol === 'grid:'
             || location.protocol === 'grid-chrome:'
             || (location.protocol === 'http:' && /^grid\.[a-z0-9-]+$/i.test(location.hostname));
@@ -912,6 +912,12 @@
     function handleButton(button, pressed, repeat) {
         if (!hostFocused || isNativeControllerActive()) { syncNativeStateToHost(); return; }
         lastNativeInputAt = Date.now();
+        if (window.__pacCouchCtrl && typeof window.__pacCouchCtrl.handleButton === 'function') {
+            if (window.__pacCouchCtrl.handleButton(button, pressed, repeat)) {
+                setActive(false);
+                return;
+            }
+        }
         setActive(true);
 
         if (isPacGameOverActive()) {
@@ -1168,6 +1174,12 @@
     function handleAnalog(lx, ly, rx, ry) {
         if (!hostFocused || isNativeControllerActive()) { syncNativeStateToHost(); return; }
         lastNativeInputAt = Date.now();
+        if (window.__pacCouchCtrl && typeof window.__pacCouchCtrl.handleButton === 'function') {
+            if (window.__pacCouchCtrl.handleButton(button, pressed, repeat)) {
+                setActive(false);
+                return;
+            }
+        }
         setActive(true);
 
         if (isPacGameplayActive()) {

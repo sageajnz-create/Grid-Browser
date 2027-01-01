@@ -67,4 +67,26 @@ pub enum UserEvent {
         info: ExtensionManifestInfo,
     },
     Gamepad(GamepadEvent),
+    CouchFetchResult {
+        tab_id: u64,
+        req_id: String,
+        ok: bool,
+        body: String,
+        error: String,
+    },
+    CouchAddonInstalled {
+        ok: bool,
+        message: String,
+        addon: Option<crate::state::CouchAddon>,
+        open_couch: bool,
+    },
+    CouchInstallAddonUrl {
+        url: String,
+        open_couch: bool,
+    },
+    CouchExternalPlayerResult {
+        tab_id: u64,
+        ok: bool,
+        message: String,
+    },
 }

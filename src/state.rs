@@ -236,6 +236,227 @@ pub struct SavedCredential {
     pub updated_at: DateTime<Utc>,
 }
 
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CouchAddon {
+    pub id: String,
+    pub name: String,
+    pub manifest_url: String,
+    pub version: String,
+    pub description: String,
+    pub logo: String,
+    pub configure_url: String,
+    pub enabled: bool,
+    pub manifest_json: Option<serde_json::Value>,
+    pub builtin: bool,
+}
+
+impl Default for CouchAddon {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            name: String::new(),
+            manifest_url: String::new(),
+            version: String::new(),
+            description: String::new(),
+            logo: String::new(),
+            configure_url: String::new(),
+            enabled: true,
+            manifest_json: None,
+            builtin: false,
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CouchSettings {
+    pub resolution_mode: String,
+    pub resolution_policy: String,
+    pub allow_4k_on_1440p: bool,
+    pub exclude_cam: bool,
+    pub exclude_3d: bool,
+    pub exclude_dolby_vision: bool,
+    pub exclude_hdr: bool,
+    pub max_size_gb: f64,
+    pub prefer_direct_play: bool,
+    pub hide_unplayable_torrents: bool,
+    pub sort_mode: String,
+    pub auto_play_best: bool,
+    pub auto_fullscreen: bool,
+    pub preferred_language: String,
+    pub subtitle_language: String,
+    pub subtitle_size_px: u32,
+    pub streaming_server_url: String,
+    pub external_player: String,
+    pub include_nsfw_addons: bool,
+    pub community_catalog_url: String,
+}
+
+impl Default for CouchSettings {
+    fn default() -> Self {
+        Self {
+            resolution_mode: "auto".to_string(),
+            resolution_policy: "cap".to_string(),
+            allow_4k_on_1440p: false,
+            exclude_cam: true,
+            exclude_3d: true,
+            exclude_dolby_vision: true,
+            exclude_hdr: false,
+            max_size_gb: 0.0,
+            prefer_direct_play: true,
+            hide_unplayable_torrents: false,
+            sort_mode: "smart".to_string(),
+            auto_play_best: false,
+            auto_fullscreen: false,
+            preferred_language: "en".to_string(),
+            subtitle_language: "eng".to_string(),
+            subtitle_size_px: 28,
+            streaming_server_url: "http://127.0.0.1:11470".to_string(),
+            external_player: "builtin".to_string(),
+            include_nsfw_addons: false,
+            community_catalog_url: "https://stremio-addons.net/api/v0".to_string(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CouchWatchItem {
+    pub id: String,
+    pub item_type: String,
+    pub name: String,
+    pub poster: String,
+    pub background: String,
+    pub year: String,
+    pub video_id: Option<String>,
+    pub season: Option<u32>,
+    pub episode: Option<u32>,
+    pub episode_title: Option<String>,
+    pub position_sec: f64,
+    pub duration_sec: f64,
+    pub updated_at: DateTime<Utc>,
+}
+
+impl Default for CouchWatchItem {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            item_type: "movie".to_string(),
+            name: String::new(),
+            poster: String::new(),
+            background: String::new(),
+            year: String::new(),
+            video_id: None,
+            season: None,
+            episode: None,
+            episode_title: None,
+            position_sec: 0.0,
+            duration_sec: 0.0,
+            updated_at: Utc::now(),
+        }
+    }
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CouchLibraryItem {
+    pub id: String,
+    pub item_type: String,
+    pub name: String,
+    pub poster: String,
+    pub background: String,
+    pub year: String,
+    pub added_at: DateTime<Utc>,
+}
+
+impl Default for CouchLibraryItem {
+    fn default() -> Self {
+        Self {
+            id: String::new(),
+            item_type: "movie".to_string(),
+            name: String::new(),
+            poster: String::new(),
+            background: String::new(),
+            year: String::new(),
+            added_at: Utc::now(),
+        }
+    }
+}
+
+pub fn default_couch_addons() -> Vec<CouchAddon> {
+    vec![
+        CouchAddon {
+            id: "com.linvo.cinemeta".to_string(),
+            name: "Cinemeta".to_string(),
+            manifest_url: "https://v3-cinemeta.strem.io/manifest.json".to_string(),
+            version: "3.0.14".to_string(),
+            description: "Official movie & series metadata, catalogs, and search.".to_string(),
+            logo: String::new(),
+            configure_url: String::new(),
+            enabled: true,
+            manifest_json: None,
+            builtin: true,
+        },
+        CouchAddon {
+            id: "org.stremio.opensubtitlesv3".to_string(),
+            name: "OpenSubtitles v3".to_string(),
+            manifest_url: "https://opensubtitles-v3.strem.io/manifest.json".to_string(),
+            version: "1.0.0".to_string(),
+            description: "Multi-language community subtitles for movies and series.".to_string(),
+            logo: String::new(),
+            configure_url: String::new(),
+            enabled: true,
+            manifest_json: None,
+            builtin: true,
+        },
+        CouchAddon {
+            id: "pw.ers.netflix-catalog".to_string(),
+            name: "Streaming Catalogs".to_string(),
+            manifest_url: "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/manifest.json".to_string(),
+            version: "1.0.0".to_string(),
+            description: "Trending catalogs across Netflix, HBO, Disney+, Prime, and Apple TV+.".to_string(),
+            logo: String::new(),
+            configure_url: "https://7a82163c306e-stremio-netflix-catalog-addon.baby-beamup.club/configure".to_string(),
+            enabled: true,
+            manifest_json: None,
+            builtin: true,
+        },
+        CouchAddon {
+            id: "com.elfhosted.streailer".to_string(),
+            name: "Streailer".to_string(),
+            manifest_url: "https://streailer.elfhosted.com/manifest.json".to_string(),
+            version: "1.0.0".to_string(),
+            description: "Instant YouTube trailer streams for movies and shows.".to_string(),
+            logo: String::new(),
+            configure_url: String::new(),
+            enabled: true,
+            manifest_json: None,
+            builtin: true,
+        },
+    ]
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct CouchState {
+    pub settings: CouchSettings,
+    pub addons: Vec<CouchAddon>,
+    pub library: Vec<CouchLibraryItem>,
+    pub continue_watching: Vec<CouchWatchItem>,
+}
+
+impl Default for CouchState {
+    fn default() -> Self {
+        Self {
+            settings: CouchSettings::default(),
+            addons: default_couch_addons(),
+            library: Vec::new(),
+            continue_watching: Vec::new(),
+        }
+    }
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BrowserData {
@@ -258,6 +479,8 @@ pub struct BrowserData {
     /// Runtime-only: previous session captured at startup for the restore prompt.
     #[serde(skip)]
     pub pending_restore_session: Vec<String>,
+    /// Couch Streamer Mode state (addons, display filters, library, progress).
+    pub couch: CouchState,
 }
 
 impl BrowserData {
@@ -786,6 +1009,117 @@ impl BrowserData {
         }
         added
     }
+
+    pub fn upsert_couch_addon(&mut self, addon: CouchAddon) {
+        let norm_url = addon.manifest_url.trim().to_ascii_lowercase();
+        let norm_id = addon.id.trim().to_ascii_lowercase();
+        if let Some(existing) = self.couch.addons.iter_mut().find(|a| {
+            (!norm_url.is_empty() && a.manifest_url.trim().to_ascii_lowercase() == norm_url)
+                || (!norm_id.is_empty() && a.id.trim().to_ascii_lowercase() == norm_id)
+        }) {
+            let preserve_builtin = existing.builtin;
+            let preserve_enabled = existing.enabled;
+            *existing = addon;
+            if preserve_builtin {
+                existing.builtin = true;
+            }
+            existing.enabled = preserve_enabled;
+        } else {
+            self.couch.addons.push(addon);
+        }
+        self.save();
+    }
+
+    pub fn remove_couch_addon(&mut self, id_or_url: &str) -> bool {
+        let needle = id_or_url.trim().to_ascii_lowercase();
+        let before = self.couch.addons.len();
+        self.couch.addons.retain(|a| {
+            a.id.trim().to_ascii_lowercase() != needle
+                && a.manifest_url.trim().to_ascii_lowercase() != needle
+        });
+        let removed = self.couch.addons.len() != before;
+        if removed {
+            self.save();
+        }
+        removed
+    }
+
+    pub fn set_couch_addon_enabled(&mut self, id_or_url: &str, enabled: bool) {
+        let needle = id_or_url.trim().to_ascii_lowercase();
+        if let Some(a) = self.couch.addons.iter_mut().find(|a| {
+            a.id.trim().to_ascii_lowercase() == needle
+                || a.manifest_url.trim().to_ascii_lowercase() == needle
+        }) {
+            a.enabled = enabled;
+            self.save();
+        }
+    }
+
+    pub fn move_couch_addon(&mut self, id_or_url: &str, delta: i32) {
+        let needle = id_or_url.trim().to_ascii_lowercase();
+        let Some(pos) = self.couch.addons.iter().position(|a| {
+            a.id.trim().to_ascii_lowercase() == needle
+                || a.manifest_url.trim().to_ascii_lowercase() == needle
+        }) else {
+            return;
+        };
+        let target = (pos as isize + delta as isize)
+            .clamp(0, self.couch.addons.len().saturating_sub(1) as isize) as usize;
+        if target != pos {
+            let item = self.couch.addons.remove(pos);
+            self.couch.addons.insert(target, item);
+            self.save();
+        }
+    }
+
+    pub fn reset_couch_addons_to_defaults(&mut self) {
+        self.couch.addons = default_couch_addons();
+        self.save();
+    }
+
+    pub fn toggle_couch_library_item(&mut self, mut item: CouchLibraryItem) -> bool {
+        if item.id.trim().is_empty() {
+            return false;
+        }
+        let id = item.id.clone();
+        let item_type = item.item_type.clone();
+        if let Some(pos) = self
+            .couch
+            .library
+            .iter()
+            .position(|x| x.id == id && x.item_type == item_type)
+        {
+            self.couch.library.remove(pos);
+            self.save();
+            false
+        } else {
+            item.added_at = Utc::now();
+            self.couch.library.insert(0, item);
+            self.save();
+            true
+        }
+    }
+
+    pub fn upsert_couch_watch_progress(&mut self, mut item: CouchWatchItem) {
+        if item.id.trim().is_empty() {
+            return;
+        }
+        item.updated_at = Utc::now();
+        self.couch
+            .continue_watching
+            .retain(|x| !(x.id == item.id && x.item_type == item.item_type));
+        self.couch.continue_watching.insert(0, item);
+        self.couch.continue_watching.truncate(60);
+        self.save();
+    }
+
+    pub fn remove_couch_watch_progress(&mut self, id: &str) {
+        let before = self.couch.continue_watching.len();
+        self.couch.continue_watching.retain(|x| x.id != id);
+        if self.couch.continue_watching.len() != before {
+            self.save();
+        }
+    }
 }
 
 /// Returns true when a download file exists at `path` with the exact
@@ -1110,6 +1444,7 @@ pub fn resolve_omnibox_input(raw: &str, search_engine: &str) -> String {
         return format!("grid://{rest}");
     }
     if trimmed.starts_with("grid://")
+        || trimmed.starts_with("stremio://")
         || trimmed.starts_with("http://")
         || trimmed.starts_with("https://")
         || trimmed.starts_with("file://")
@@ -1476,5 +1811,109 @@ mod tests {
         assert_eq!(dl_crdl.status, "Interrupted");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_couch_state_defaults_and_legacy_deserialization() {
+        let legacy: BrowserData = serde_json::from_str("{}").unwrap();
+        assert_eq!(legacy.couch.settings.resolution_mode, "auto");
+        assert_eq!(legacy.couch.settings.resolution_policy, "cap");
+        assert!(legacy.couch.settings.exclude_cam);
+        assert!(legacy.couch.settings.exclude_3d);
+        assert!(legacy.couch.settings.exclude_dolby_vision);
+        assert!(legacy.couch.settings.prefer_direct_play);
+        assert_eq!(legacy.couch.addons.len(), 4);
+        assert!(
+            legacy
+                .couch
+                .addons
+                .iter()
+                .any(|a| a.id == "com.linvo.cinemeta")
+        );
+        assert!(
+            legacy
+                .couch
+                .addons
+                .iter()
+                .any(|a| a.id == "org.stremio.opensubtitlesv3")
+        );
+    }
+
+    #[test]
+    fn test_couch_addons_library_and_progress_crud() {
+        let mut data = BrowserData::default();
+        let initial_len = data.couch.addons.len();
+
+        let custom = CouchAddon {
+            id: "com.example.test".to_string(),
+            name: "Test Addon".to_string(),
+            manifest_url: "https://example.com/manifest.json".to_string(),
+            version: "1.0.0".to_string(),
+            ..Default::default()
+        };
+        data.upsert_couch_addon(custom.clone());
+        assert_eq!(data.couch.addons.len(), initial_len + 1);
+
+        // Re-upserting same id updates in place without duplicating and keeps enabled state.
+        data.set_couch_addon_enabled("com.example.test", false);
+        let mut updated = custom;
+        updated.version = "2.0.0".to_string();
+        updated.enabled = true;
+        data.upsert_couch_addon(updated);
+        assert_eq!(data.couch.addons.len(), initial_len + 1);
+        let entry = data
+            .couch
+            .addons
+            .iter()
+            .find(|a| a.id == "com.example.test")
+            .unwrap();
+        assert_eq!(entry.version, "2.0.0");
+        assert!(!entry.enabled);
+
+        // Move up and remove.
+        data.move_couch_addon("com.example.test", -1);
+        assert_eq!(
+            data.couch.addons[initial_len - 1].id,
+            "com.example.test"
+        );
+        assert!(data.remove_couch_addon("com.example.test"));
+        assert!(!data.remove_couch_addon("com.example.test"));
+        assert_eq!(data.couch.addons.len(), initial_len);
+
+        // Library toggle.
+        let lib = CouchLibraryItem {
+            id: "tt1234567".to_string(),
+            item_type: "movie".to_string(),
+            name: "Demo".to_string(),
+            ..Default::default()
+        };
+        assert!(data.toggle_couch_library_item(lib.clone()));
+        assert_eq!(data.couch.library.len(), 1);
+        assert!(!data.toggle_couch_library_item(lib));
+        assert!(data.couch.library.is_empty());
+
+        // Watch progress dedup & cap at 60.
+        for i in 0..65u32 {
+            data.upsert_couch_watch_progress(CouchWatchItem {
+                id: format!("tt{i:07}"),
+                item_type: "movie".to_string(),
+                name: format!("Movie {i}"),
+                position_sec: 12.0,
+                duration_sec: 120.0,
+                ..Default::default()
+            });
+        }
+        assert_eq!(data.couch.continue_watching.len(), 60);
+        assert_eq!(data.couch.continue_watching[0].id, "tt0000064");
+        data.remove_couch_watch_progress("tt0000064");
+        assert_eq!(data.couch.continue_watching.len(), 59);
+    }
+
+    #[test]
+    fn test_resolve_omnibox_stremio_passthrough() {
+        assert_eq!(
+            resolve_omnibox_input("stremio://torrentio.strem.fun/manifest.json", "google"),
+            "stremio://torrentio.strem.fun/manifest.json"
+        );
     }
 }

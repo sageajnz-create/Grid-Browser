@@ -1,0 +1,2330 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover">
+<title>Couch Streamer — Grid</title>
+<style>
+    :root {
+        --font-display: 'Bahnschrift', 'Franklin Gothic Medium', 'Trebuchet MS', sans-serif;
+        --font-mono: 'Cascadia Mono', 'Consolas', 'Lucida Console', 'Liberation Mono', monospace;
+        --font-ui: 'Bahnschrift', 'Trebuchet MS', 'Corbel', sans-serif;
+        --c-void: #0c0d10;
+        --c-chassis: #0e1014;
+        --c-panel: #16191f;
+        --c-panel-hi: #1e222a;
+        --ink-1: #e8e2d4;
+        --ink-2: #bfb7a6;
+        --ink-3: #999182;
+        --accent: #df7d44;
+        --accent-2: #52b8ae;
+        --signal-ok: #7fb87a;
+        --signal-err: #d95c4f;
+        --rule: rgba(232, 226, 212, 0.13);
+        --rule-hi: rgba(82, 184, 174, 0.42);
+        --btn-ink: #0c0d10;
+        --btn-bd: rgba(0, 0, 0, 0.35);
+        --btn-hi: rgba(255, 255, 255, 0.22);
+        --inset-hi: rgba(232, 226, 212, 0.08);
+        --shadow-offset: rgba(0, 0, 0, 0.55);
+        --signal-ok-bg: rgba(127, 184, 122, 0.14);
+        --signal-ok-bd: rgba(127, 184, 122, 0.48);
+        --signal-err-bg: rgba(217, 92, 79, 0.12);
+        --signal-err-bd: rgba(217, 92, 79, 0.52);
+        --accent-soft: rgba(223, 125, 68, 0.14);
+        --accent-bd: rgba(223, 125, 68, 0.48);
+        --accent-2-soft: rgba(82, 184, 174, 0.14);
+        --accent-2-bd: rgba(82, 184, 174, 0.45);
+        --scrim: rgba(12, 13, 16, 0.84);
+        --crosshatch: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'%3E%3Cpath d='M0 8L8 0M-2 2L2 -2M6 10L10 6' stroke='%23e8e2d4' stroke-opacity='0.04' stroke-width='0.75'/%3E%3Cpath d='M0 0L8 8M-2 6L2 10M6 -2L10 2' stroke='%23e8e2d4' stroke-opacity='0.025' stroke-width='0.75'/%3E%3C/svg%3E");
+        --sub-size: 28px;
+    }
+    html[data-theme="cyber"] {
+        --c-void: #0d0b12; --c-chassis: #100e17; --c-panel: #181522; --c-panel-hi: #211d2e;
+        --accent: #cc6d9b; --accent-2: #4aaeb8; --rule-hi: rgba(74, 174, 184, 0.42);
+        --accent-soft: rgba(204, 109, 155, 0.14); --accent-bd: rgba(204, 109, 155, 0.48);
+        --accent-2-soft: rgba(74, 174, 184, 0.14); --accent-2-bd: rgba(74, 174, 184, 0.45);
+    }
+    html[data-theme="emerald"] {
+        --c-void: #090e0c; --c-chassis: #0c120f; --c-panel: #131c18; --c-panel-hi: #1a2620;
+        --accent: #5ba87f; --accent-2: #a8b55c; --rule-hi: rgba(91, 168, 127, 0.42);
+        --accent-soft: rgba(91, 168, 127, 0.14); --accent-bd: rgba(91, 168, 127, 0.48);
+        --accent-2-soft: rgba(168, 181, 92, 0.14); --accent-2-bd: rgba(168, 181, 92, 0.45);
+    }
+    html[data-theme="crimson"] {
+        --c-void: #110b0c; --c-chassis: #150e10; --c-panel: #1e1517; --c-panel-hi: #281c1f;
+        --accent: #c96266; --accent-2: #cfa04e; --rule-hi: rgba(201, 98, 102, 0.42);
+        --accent-soft: rgba(201, 98, 102, 0.14); --accent-bd: rgba(201, 98, 102, 0.48);
+        --accent-2-soft: rgba(207, 160, 78, 0.14); --accent-2-bd: rgba(207, 160, 78, 0.45);
+    }
+    html[data-theme="midnight"] {
+        --c-void: #0b0c0f; --c-chassis: #0f1014; --c-panel: #17191f; --c-panel-hi: #20232b;
+        --accent: #5c9cc4; --accent-2: #a6aeb8; --rule-hi: rgba(92, 156, 196, 0.42);
+        --accent-soft: rgba(92, 156, 196, 0.14); --accent-bd: rgba(92, 156, 196, 0.48);
+        --accent-2-soft: rgba(166, 174, 184, 0.14); --accent-2-bd: rgba(166, 174, 184, 0.42);
+    }
+    html[data-mode="light"] {
+        --c-void: #dcd6c8; --c-chassis: #e6e1d6; --c-panel: #efebe2; --c-panel-hi: #e2dcd0;
+        --ink-1: #191714; --ink-2: #3a352f; --ink-3: #524c44;
+        --accent: #a34717; --accent-2: #126862; --signal-ok: #2f6b32; --signal-err: #a83328;
+        --rule: rgba(25, 23, 20, 0.16); --rule-hi: rgba(18, 104, 98, 0.42);
+        --btn-ink: #efebe2; --scrim: rgba(25, 23, 20, 0.72);
+        --shadow-offset: rgba(25, 23, 20, 0.2);
+        --accent-soft: rgba(163, 71, 23, 0.11); --accent-bd: rgba(163, 71, 23, 0.42);
+        --accent-2-soft: rgba(18, 104, 98, 0.11); --accent-2-bd: rgba(18, 104, 98, 0.42);
+        --signal-ok-bg: rgba(47, 107, 50, 0.11); --signal-ok-bd: rgba(47, 107, 50, 0.42);
+        --signal-err-bg: rgba(168, 51, 40, 0.1); --signal-err-bd: rgba(168, 51, 40, 0.45);
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    ::-webkit-scrollbar { width: 8px; height: 8px; }
+    ::-webkit-scrollbar-track { background: var(--c-void); }
+    ::-webkit-scrollbar-thumb { background: var(--c-panel-hi); border: 1px solid var(--rule); border-radius: 3px; }
+    ::-webkit-scrollbar-thumb:hover { background: var(--accent); }
+
+    body {
+        height: 100vh;
+        overflow: hidden;
+        background-color: var(--c-void);
+        background-image: var(--crosshatch);
+        color: var(--ink-1);
+        font-family: var(--font-ui);
+        display: flex;
+        flex-direction: column;
+    }
+
+    /* Focus rings for 10-foot controller & keyboard navigation */
+    button:focus-visible, input:focus-visible, select:focus-visible,
+    .couch-focus {
+        outline: 3px solid var(--accent) !important;
+        outline-offset: 2px;
+        box-shadow: 0 0 0 6px var(--accent-soft), 0 10px 26px rgba(0, 0, 0, 0.45) !important;
+    }
+
+    /* Top HUD */
+    .couch-hud {
+        height: 58px;
+        flex-shrink: 0;
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 12px;
+        padding: 0 20px;
+        background-color: var(--c-chassis);
+        background-image: var(--crosshatch);
+        border-bottom: 1px solid var(--rule);
+        z-index: 20;
+    }
+    .hud-left, .hud-right { display: flex; align-items: center; gap: 10px; min-width: 0; }
+    .brand {
+        display: flex; align-items: center; gap: 10px;
+        font-family: var(--font-mono); font-size: 14px; font-weight: 700;
+        letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent);
+        white-space: nowrap;
+    }
+    .pill {
+        display: inline-flex; align-items: center; gap: 6px;
+        padding: 5px 10px; border-radius: 4px;
+        border: 1px solid var(--rule); background: var(--c-panel);
+        color: var(--ink-2); font-family: var(--font-mono); font-size: 11.5px;
+        white-space: nowrap;
+    }
+    .pill.monitor { border-color: var(--accent-2-bd); background: var(--accent-2-soft); color: var(--accent-2); font-weight: 700; }
+    .pill.ok { border-color: var(--signal-ok-bd); background: var(--signal-ok-bg); color: var(--signal-ok); }
+    .pill.err { border-color: var(--signal-err-bd); background: var(--signal-err-bg); color: var(--signal-err); }
+    .hud-btn {
+        display: inline-flex; align-items: center; gap: 6px;
+        padding: 7px 13px; border-radius: 5px;
+        border: 1px solid var(--rule); background: var(--c-panel);
+        color: var(--ink-1); font-family: var(--font-ui); font-size: 13px; font-weight: 600;
+        cursor: pointer; white-space: nowrap;
+        transition: background-color 0.14s ease, border-color 0.14s ease, transform 0.12s ease;
+    }
+    .hud-btn:hover { background: var(--c-panel-hi); border-color: var(--rule-hi); }
+    .hud-btn.primary { background: var(--accent); color: var(--btn-ink); border-color: var(--btn-bd); font-weight: 700; }
+
+    /* Shell */
+    .couch-shell { flex: 1; display: flex; min-height: 0; overflow: hidden; }
+
+    .couch-rail {
+        width: 210px; flex-shrink: 0;
+        background-color: var(--c-chassis);
+        background-image: var(--crosshatch);
+        border-right: 1px solid var(--rule);
+        padding: 14px 12px;
+        display: flex; flex-direction: column; gap: 6px;
+        overflow-y: auto;
+    }
+    .rail-btn {
+        display: flex; align-items: center; gap: 11px;
+        width: 100%; padding: 12px 14px; border-radius: 6px;
+        border: 1px solid transparent; background: transparent;
+        color: var(--ink-2); font-family: var(--font-ui); font-size: 15px; font-weight: 600;
+        text-align: left; cursor: pointer;
+        transition: background-color 0.14s ease, border-color 0.14s ease, color 0.14s ease;
+    }
+    .rail-btn:hover { background: var(--c-panel); color: var(--ink-1); border-color: var(--rule); }
+    .rail-btn.active {
+        background: var(--c-panel-hi); color: var(--ink-1); border-color: var(--rule-hi);
+        box-shadow: inset 3px 0 0 var(--accent);
+    }
+    .rail-spacer { flex: 1; }
+    .rail-hint {
+        margin-top: 8px; padding: 10px 10px; border-radius: 5px;
+        border: 1px solid var(--rule); background: var(--c-panel);
+        color: var(--ink-3); font-family: var(--font-mono); font-size: 10.5px; line-height: 1.55;
+    }
+
+    .couch-main {
+        flex: 1; min-width: 0; overflow-y: auto; overflow-x: hidden;
+        padding: 20px 28px 56px;
+        scroll-behavior: smooth;
+    }
+
+    /* Hero Spotlight */
+    .hero {
+        position: relative;
+        border-radius: 10px;
+        overflow: hidden;
+        border: 1px solid var(--rule);
+        background: var(--c-panel);
+        min-height: 330px;
+        display: flex;
+        align-items: flex-end;
+        margin-bottom: 28px;
+        box-shadow: 0 14px 36px rgba(0, 0, 0, 0.42);
+    }
+    .hero-bg {
+        position: absolute; inset: 0;
+        background-size: cover; background-position: center 22%;
+        filter: saturate(1.08);
+    }
+    .hero-vignette {
+        position: absolute; inset: 0;
+        background: linear-gradient(90deg, rgba(12,13,16,0.95) 0%, rgba(12,13,16,0.78) 44%, rgba(12,13,16,0.28) 100%),
+                    linear-gradient(0deg, rgba(12,13,16,0.96) 0%, rgba(12,13,16,0.2) 55%, rgba(12,13,16,0.35) 100%);
+    }
+    .hero-content {
+        position: relative; z-index: 2;
+        padding: 30px 34px; max-width: 680px;
+        color: #f4efe4;
+    }
+    .hero-kicker {
+        display: inline-flex; align-items: center; gap: 8px;
+        font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+        letter-spacing: 0.12em; text-transform: uppercase;
+        color: var(--accent-2); margin-bottom: 8px;
+    }
+    .hero-title {
+        font-family: var(--font-display); font-size: 38px; font-weight: 700;
+        line-height: 1.08; margin-bottom: 10px;
+        text-shadow: 0 4px 16px rgba(0, 0, 0, 0.65);
+    }
+    .hero-meta {
+        display: flex; flex-wrap: wrap; gap: 10px; align-items: center;
+        font-family: var(--font-mono); font-size: 12.5px; color: #d8d0c0; margin-bottom: 12px;
+    }
+    .hero-desc {
+        font-size: 15px; line-height: 1.5; color: #d6cebe; margin-bottom: 18px;
+        display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden;
+    }
+    .hero-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+
+    /* Buttons */
+    .btn {
+        display: inline-flex; align-items: center; justify-content: center; gap: 8px;
+        padding: 10px 18px; border-radius: 6px;
+        border: 1px solid var(--rule); background: var(--c-panel-hi);
+        color: var(--ink-1); font-family: var(--font-ui); font-size: 14px; font-weight: 700;
+        cursor: pointer; white-space: nowrap;
+        transition: transform 0.12s ease, background-color 0.14s ease, border-color 0.14s ease;
+    }
+    .btn:hover { border-color: var(--rule-hi); transform: translateY(-1px); }
+    .btn.primary { background: var(--accent); color: var(--btn-ink); border-color: var(--btn-bd); }
+    .btn.secondary { background: var(--accent-2-soft); color: var(--accent-2); border-color: var(--accent-2-bd); }
+    .btn.danger { background: var(--signal-err-bg); color: var(--signal-err); border-color: var(--signal-err-bd); }
+    .btn.sm { padding: 6px 12px; font-size: 12.5px; }
+    .btn:disabled { opacity: 0.5; cursor: not-allowed; transform: none; }
+
+    /* Shelves & Poster Cards */
+    .shelf { margin-bottom: 30px; }
+    .shelf-head {
+        display: flex; align-items: baseline; justify-content: space-between;
+        gap: 12px; margin-bottom: 12px;
+    }
+    .shelf-title {
+        font-family: var(--font-display); font-size: 20px; font-weight: 700;
+        letter-spacing: 0.02em; color: var(--ink-1);
+    }
+    .shelf-sub { font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.08em; }
+    .shelf-row {
+        display: flex; gap: 16px; overflow-x: auto; padding: 6px 4px 14px;
+        scroll-behavior: smooth;
+    }
+    .poster-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(170px, 1fr));
+        gap: 18px;
+        padding: 6px 2px 16px;
+    }
+    .poster-card {
+        flex: 0 0 174px;
+        display: flex; flex-direction: column;
+        background: var(--c-panel); border: 1px solid var(--rule);
+        border-radius: 8px; overflow: hidden; cursor: pointer;
+        text-align: left; padding: 0; color: inherit;
+        transition: transform 0.16s ease, border-color 0.16s ease, box-shadow 0.16s ease;
+    }
+    .poster-grid .poster-card { flex: unset; width: 100%; }
+    .poster-card:hover, .poster-card.couch-focus {
+        transform: scale(1.04) translateY(-2px);
+        border-color: var(--accent);
+        z-index: 3;
+    }
+    .poster-art {
+        position: relative; width: 100%; aspect-ratio: 2 / 3;
+        background: linear-gradient(155deg, var(--c-panel-hi), var(--c-void));
+        overflow: hidden;
+    }
+    .poster-art img { width: 100%; height: 100%; object-fit: cover; display: block; }
+    .poster-fallback {
+        width: 100%; height: 100%; display: flex; align-items: center; justify-content: center;
+        padding: 14px; text-align: center; color: var(--ink-3);
+        font-family: var(--font-display); font-size: 16px; font-weight: 700;
+    }
+    .poster-badge {
+        position: absolute; top: 8px; right: 8px;
+        background: rgba(12, 13, 16, 0.85); color: #f4efe4;
+        border: 1px solid rgba(255,255,255,0.16);
+        border-radius: 4px; padding: 2px 6px;
+        font-family: var(--font-mono); font-size: 10.5px; font-weight: 700;
+    }
+    .poster-progress {
+        position: absolute; left: 0; right: 0; bottom: 0; height: 4px;
+        background: rgba(0, 0, 0, 0.65);
+    }
+    .poster-progress > span { display: block; height: 100%; background: var(--accent); }
+    .poster-info { padding: 10px 11px 12px; }
+    .poster-name {
+        font-size: 14px; font-weight: 700; color: var(--ink-1);
+        white-space: nowrap; overflow: hidden; text-overflow: ellipsis;
+    }
+    .poster-meta { font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); margin-top: 3px; }
+
+    /* Filters / Chips / Toolbar */
+    .view-title { font-family: var(--font-display); font-size: 28px; font-weight: 700; margin-bottom: 6px; }
+    .view-sub { color: var(--ink-2); font-size: 14px; margin-bottom: 18px; line-height: 1.45; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; margin-bottom: 16px; }
+    .chip-row { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    .chip {
+        padding: 7px 14px; border-radius: 999px;
+        border: 1px solid var(--rule); background: var(--c-panel);
+        color: var(--ink-2); font-family: var(--font-ui); font-size: 13px; font-weight: 600;
+        cursor: pointer; white-space: nowrap;
+    }
+    .chip:hover { border-color: var(--rule-hi); color: var(--ink-1); }
+    .chip.active { background: var(--accent-soft); border-color: var(--accent); color: var(--accent); font-weight: 700; }
+
+    .text-in, .sel-in {
+        background: var(--c-chassis); color: var(--ink-1);
+        border: 1px solid var(--rule); border-radius: 6px;
+        padding: 10px 14px; font-family: var(--font-ui); font-size: 14px;
+        min-width: 140px;
+    }
+    .text-in:focus, .sel-in:focus { border-color: var(--accent-2); outline: none; }
+    .search-big { flex: 1; min-width: 260px; font-size: 17px; padding: 13px 18px; }
+
+    /* Cards & Settings */
+    .panel {
+        background: var(--c-panel); border: 1px solid var(--rule);
+        border-radius: 8px; padding: 18px 20px; margin-bottom: 16px;
+        box-shadow: inset 0 1px 0 var(--inset-hi), 2px 2px 0 var(--shadow-offset);
+    }
+    .panel-title {
+        font-family: var(--font-display); font-size: 15px; font-weight: 700;
+        letter-spacing: 0.05em; text-transform: uppercase; color: var(--accent-2);
+        margin-bottom: 12px; padding-bottom: 8px; border-bottom: 1px solid var(--rule);
+    }
+    .grid-2 { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 16px; }
+    .stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+    .stat-box {
+        background: var(--c-chassis); border: 1px solid var(--rule); border-radius: 6px;
+        padding: 10px 12px;
+    }
+    .stat-label { font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-3); text-transform: uppercase; }
+    .stat-val { font-family: var(--font-mono); font-size: 15px; font-weight: 700; color: var(--ink-1); margin-top: 3px; }
+    .setting-row {
+        display: flex; align-items: center; justify-content: space-between;
+        gap: 16px; padding: 11px 0; border-bottom: 1px solid var(--rule);
+    }
+    .setting-row:last-child { border-bottom: none; }
+    .setting-name { font-size: 14.5px; font-weight: 700; color: var(--ink-1); }
+    .setting-desc { font-size: 12.5px; color: var(--ink-3); margin-top: 2px; }
+    input[type="checkbox"].toggle {
+        width: 22px; height: 22px; accent-color: var(--accent); cursor: pointer; flex-shrink: 0;
+    }
+
+    /* Addons Hub */
+    .tab-bar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 16px; }
+    .addon-list { display: flex; flex-direction: column; gap: 12px; }
+    .addon-card {
+        display: flex; gap: 14px; align-items: flex-start;
+        background: var(--c-panel); border: 1px solid var(--rule);
+        border-radius: 8px; padding: 14px 16px;
+    }
+    .addon-logo {
+        width: 52px; height: 52px; flex-shrink: 0; border-radius: 8px;
+        background: var(--c-chassis); border: 1px solid var(--rule);
+        display: flex; align-items: center; justify-content: center;
+        overflow: hidden; font-family: var(--font-display); font-size: 20px; font-weight: 700;
+        color: var(--accent);
+    }
+    .addon-logo img { width: 100%; height: 100%; object-fit: cover; }
+    .addon-body { flex: 1; min-width: 0; }
+    .addon-top { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
+    .addon-name { font-size: 16px; font-weight: 700; color: var(--ink-1); }
+    .tag {
+        display: inline-flex; align-items: center; gap: 4px;
+        padding: 2px 7px; border-radius: 4px;
+        border: 1px solid var(--rule); background: var(--c-chassis);
+        color: var(--ink-2); font-family: var(--font-mono); font-size: 10.5px; font-weight: 700;
+    }
+    .tag.ok { border-color: var(--signal-ok-bd); background: var(--signal-ok-bg); color: var(--signal-ok); }
+    .tag.accent { border-color: var(--accent-bd); background: var(--accent-soft); color: var(--accent); }
+    .tag.teal { border-color: var(--accent-2-bd); background: var(--accent-2-soft); color: var(--accent-2); }
+    .tag.warn { border-color: var(--signal-err-bd); background: var(--signal-err-bg); color: var(--signal-err); }
+    .addon-desc { font-size: 13px; color: var(--ink-2); margin: 5px 0 8px; line-height: 1.4; }
+    .addon-url { font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); word-break: break-all; }
+    .addon-actions { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: flex-end; flex-shrink: 0; }
+    .store-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(360px, 1fr)); gap: 14px; }
+    .store-grid .addon-card { flex-direction: column; height: 100%; }
+    .store-grid .addon-actions { width: 100%; justify-content: flex-start; margin-top: auto; padding-top: 8px; }
+
+    /* Pack Cards */
+    .pack-card {
+        display: flex; flex-direction: column; gap: 10px;
+        background: var(--c-panel); border: 1px solid var(--rule); border-radius: 8px; padding: 18px;
+    }
+    .pack-card h3 { font-family: var(--font-display); font-size: 18px; color: var(--ink-1); }
+    .pack-card p { font-size: 13px; color: var(--ink-2); line-height: 1.45; flex: 1; }
+
+    /* Detail Modal */
+    .modal-backdrop {
+        display: none; position: fixed; inset: 0; z-index: 60;
+        background: var(--scrim); overflow-y: auto; padding: 28px 34px;
+    }
+    .modal-backdrop.visible { display: block; }
+    .detail-sheet {
+        max-width: 1160px; margin: 0 auto;
+        background: var(--c-chassis); border: 1px solid var(--rule-hi);
+        border-radius: 12px; overflow: hidden;
+        box-shadow: 0 24px 60px rgba(0, 0, 0, 0.65);
+    }
+    .detail-hero {
+        position: relative; padding: 28px 32px; display: flex; gap: 26px; align-items: flex-end;
+        background-size: cover; background-position: center 20%; min-height: 290px;
+    }
+    .detail-poster {
+        position: relative; z-index: 2;
+        width: 165px; aspect-ratio: 2/3; border-radius: 8px; overflow: hidden;
+        border: 1px solid rgba(255,255,255,0.2); flex-shrink: 0; background: var(--c-panel);
+        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.6);
+    }
+    .detail-poster img { width: 100%; height: 100%; object-fit: cover; }
+    .detail-info { position: relative; z-index: 2; flex: 1; min-width: 0; color: #f4efe4; }
+    .detail-info h2 { font-family: var(--font-display); font-size: 32px; margin-bottom: 8px; }
+    .detail-body { padding: 22px 30px 30px; }
+    .detail-close {
+        position: absolute; top: 16px; right: 16px; z-index: 4;
+        width: 40px; height: 40px; border-radius: 50%;
+        background: rgba(12, 13, 16, 0.78); color: #f4efe4;
+        border: 1px solid rgba(255,255,255,0.25); font-size: 18px; cursor: pointer;
+    }
+    .ep-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(260px, 1fr)); gap: 12px; margin-bottom: 22px; }
+    .ep-card {
+        display: flex; flex-direction: column; gap: 6px; text-align: left;
+        background: var(--c-panel); border: 1px solid var(--rule); border-radius: 7px;
+        padding: 12px; color: var(--ink-1); cursor: pointer;
+    }
+    .ep-card.active { border-color: var(--accent); background: var(--accent-soft); }
+    .ep-card .ep-num { font-family: var(--font-mono); font-size: 11px; color: var(--accent-2); font-weight: 700; }
+    .ep-card .ep-title { font-size: 14px; font-weight: 700; }
+    .ep-card .ep-ov { font-size: 12px; color: var(--ink-3); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+
+    /* Stream Picker */
+    .stream-banner {
+        display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;
+        gap: 10px; padding: 10px 14px; border-radius: 6px; margin-bottom: 12px;
+        border: 1px solid var(--accent-2-bd); background: var(--accent-2-soft);
+        font-family: var(--font-mono); font-size: 12px; color: var(--ink-1);
+    }
+    .stream-list { display: flex; flex-direction: column; gap: 9px; }
+    .stream-row {
+        display: flex; align-items: center; gap: 14px; width: 100%; text-align: left;
+        padding: 12px 15px; border-radius: 7px;
+        border: 1px solid var(--rule); background: var(--c-panel);
+        color: var(--ink-1); cursor: pointer;
+    }
+    .stream-row:hover { border-color: var(--accent); background: var(--c-panel-hi); }
+    .stream-row.filtered { opacity: 0.55; border-style: dashed; }
+    .stream-main { flex: 1; min-width: 0; }
+    .stream-title { font-size: 14px; font-weight: 700; margin-bottom: 5px; word-break: break-word; }
+    .stream-pills { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; }
+
+    /* Video Player Overlay */
+    .player-overlay {
+        display: none; position: fixed; inset: 0; z-index: 100;
+        background: #000; flex-direction: column; overflow: hidden;
+    }
+    .player-overlay.visible { display: flex; }
+    .player-stage { position: relative; flex: 1; display: flex; align-items: center; justify-content: center; background: #000; }
+    .player-stage video, .player-stage iframe {
+        width: 100%; height: 100%; background: #000; border: 0;
+    }
+    video::cue {
+        font-size: var(--sub-size, 28px);
+        color: #f8f5ef;
+        background: rgba(0, 0, 0, 0.72);
+        text-shadow: 0 2px 4px #000;
+    }
+    .player-osd {
+        position: absolute; inset: 0; pointer-events: none;
+        display: flex; flex-direction: column; justify-content: space-between;
+        transition: opacity 0.25s ease;
+    }
+    .player-osd.hidden { opacity: 0; }
+    .player-osd > * { pointer-events: auto; }
+    .player-osd.hidden > * { pointer-events: none; }
+    .player-top {
+        padding: 18px 24px;
+        background: linear-gradient(180deg, rgba(0,0,0,0.88) 0%, transparent 100%);
+        display: flex; align-items: center; justify-content: space-between; gap: 14px; color: #f4efe4;
+    }
+    .player-bottom {
+        padding: 18px 24px 22px;
+        background: linear-gradient(0deg, rgba(0,0,0,0.92) 0%, transparent 100%);
+        display: flex; flex-direction: column; gap: 12px; color: #f4efe4;
+    }
+    .player-seek { width: 100%; accent-color: var(--accent); cursor: pointer; height: 8px; }
+    .player-controls { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 12px; }
+    .player-controls-left, .player-controls-right { display: flex; align-items: center; gap: 10px; }
+    .player-notice {
+        position: absolute; top: 82px; left: 50%; transform: translateX(-50%);
+        max-width: 680px; padding: 14px 20px; border-radius: 8px;
+        background: rgba(22, 25, 31, 0.95); border: 1px solid var(--accent-bd);
+        color: #f4efe4; text-align: center; z-index: 5;
+        display: none; flex-direction: column; gap: 10px; align-items: center;
+    }
+    .player-notice.visible { display: flex; }
+    .player-drawer {
+        position: absolute; top: 68px; right: 20px; bottom: 112px; width: 340px; max-width: 90vw;
+        background: rgba(14, 16, 20, 0.96); border: 1px solid var(--rule-hi);
+        border-radius: 10px; padding: 16px; overflow-y: auto; z-index: 6;
+        display: none; flex-direction: column; gap: 10px; color: var(--ink-1);
+    }
+    .player-drawer.visible { display: flex; }
+
+    /* Toast */
+    .toast {
+        position: fixed; bottom: 24px; right: 24px; z-index: 140;
+        padding: 12px 18px; border-radius: 7px;
+        background: var(--c-panel-hi); border: 1px solid var(--accent-2-bd);
+        color: var(--ink-1); font-size: 13.5px; font-weight: 600;
+        box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+        display: none; max-width: 420px;
+    }
+    .toast.visible { display: block; }
+    .toast.err { border-color: var(--signal-err-bd); color: var(--signal-err); }
+    .toast.ok { border-color: var(--signal-ok-bd); color: var(--signal-ok); }
+
+    .empty-state {
+        padding: 36px 24px; text-align: center; border-radius: 8px;
+        border: 1px dashed var(--rule); color: var(--ink-3); font-size: 14px;
+    }
+</style>
+</head>
+<body>
+    <header class="couch-hud">
+        <div class="hud-left">
+            <div class="brand">
+                <svg width="22" height="22" viewBox="0 0 38 38" fill="none" aria-hidden="true">
+                    <rect x="2" y="2" width="34" height="34" rx="7" style="fill:var(--c-chassis);stroke:var(--accent-2)" stroke-width="2"/>
+                    <path d="M26.5 13.5 L22.5 9.5 H14.5 L9.5 14.5 V23.5 L14.5 28.5 H23.5 L28.5 23.5 V18.5 H19.5" style="stroke:var(--accent-2)" stroke-width="3.2" stroke-linecap="square"/>
+                    <circle cx="20" cy="18.5" r="2.2" style="fill:var(--accent)"/>
+                </svg>
+                COUCH STREAMER
+            </div>
+            <span class="pill monitor" id="hud-monitor">📺 Detecting display…</span>
+            <span class="pill" id="hud-addons">0 addons</span>
+            <span class="pill" id="hud-server">Server: checking…</span>
+        </div>
+        <div class="hud-right">
+            <button type="button" class="hud-btn" id="btn-hud-fs">⛶ TV Fullscreen</button>
+            <button type="button" class="hud-btn" id="btn-hud-browser">← Browser</button>
+        </div>
+    </header>
+
+    <div class="couch-shell">
+        <nav class="couch-rail" aria-label="Couch Streamer navigation">
+            <button type="button" class="rail-btn active" data-view="home">🏠 Home</button>
+            <button type="button" class="rail-btn" data-view="discover">🎬 Discover</button>
+            <button type="button" class="rail-btn" data-view="search">🔎 Search</button>
+            <button type="button" class="rail-btn" data-view="library">★ Library</button>
+            <button type="button" class="rail-btn" data-view="addons">🧩 Addons Hub</button>
+            <button type="button" class="rail-btn" data-view="settings">📺 Display &amp; Filters</button>
+            <div class="rail-spacer"></div>
+            <div class="rail-hint">
+                [D-Pad] Move • [A] Open<br>
+                [LB/RB] Switch tab<br>
+                [X] Search • [B] Back<br>
+                [F11] Fullscreen
+            </div>
+        </nav>
+        <main class="couch-main" id="couch-main"></main>
+    </div>
+
+    <!-- Title Detail Modal -->
+    <div class="modal-backdrop" id="detail-modal">
+        <div class="detail-sheet" id="detail-sheet"></div>
+    </div>
+
+    <!-- Built-in 10-Foot Video Player -->
+    <div class="player-overlay" id="couch-player">
+        <div class="player-stage" id="player-stage">
+            <video id="player-video" crossorigin="anonymous" playsinline></video>
+            <iframe id="player-iframe" style="display:none" allow="autoplay; fullscreen; encrypted-media" allowfullscreen></iframe>
+            <div class="player-notice" id="player-notice"></div>
+            <div class="player-drawer" id="player-drawer"></div>
+            <div class="player-osd" id="player-osd">
+                <div class="player-top">
+                    <div>
+                        <div style="font-family:var(--font-display);font-size:22px;font-weight:700" id="player-title">Now Playing</div>
+                        <div style="font-family:var(--font-mono);font-size:12px;color:#bfb7a6" id="player-sub"></div>
+                    </div>
+                    <div style="display:flex;gap:8px;align-items:center">
+                        <button type="button" class="btn sm" id="pl-btn-sources">⚡ Sources</button>
+                        <button type="button" class="btn sm" id="pl-btn-subs">CC Subtitles</button>
+                        <button type="button" class="btn sm" id="pl-btn-ext">↗ External</button>
+                        <button type="button" class="btn sm danger" id="pl-btn-close">✕ Exit</button>
+                    </div>
+                </div>
+                <div class="player-bottom">
+                    <input type="range" class="player-seek" id="pl-seek" min="0" max="100" value="0" step="0.1" />
+                    <div class="player-controls">
+                        <div class="player-controls-left">
+                            <button type="button" class="btn primary sm" id="pl-btn-play">⏸ Pause</button>
+                            <button type="button" class="btn sm" id="pl-btn-back15">↺ -15s</button>
+                            <button type="button" class="btn sm" id="pl-btn-fwd15">↻ +15s</button>
+                            <button type="button" class="btn sm" id="pl-btn-next-ep" style="display:none">⏭ Next Ep</button>
+                            <span style="font-family:var(--font-mono);font-size:12.5px" id="pl-time">0:00 / 0:00</span>
+                        </div>
+                        <div class="player-controls-right">
+                            <button type="button" class="btn sm" id="pl-btn-mute">🔊</button>
+                            <select class="sel-in" id="pl-speed" style="min-width:86px;padding:6px 8px">
+                                <option value="0.75">0.75×</option>
+                                <option value="1" selected>1.0×</option>
+                                <option value="1.25">1.25×</option>
+                                <option value="1.5">1.5×</option>
+                                <option value="2">2.0×</option>
+                            </select>
+                            <button type="button" class="btn sm" id="pl-btn-fs">⛶ Fullscreen</button>
+                        </div>
+                    </div>
+                </div>
+            </div>
+        </div>
+    </div>
+
+    <div class="toast" id="couch-toast"></div>
+
+<script>
+(() => {
+    const INITIAL_STATE = /*COUCH_STATE_JSON*/{};
+    const INITIAL_DISPLAY = /*DISPLAY_PROFILE_JSON*/{};
+    const INITIAL_THEME = /*THEME_JSON*/{};
+    const EXTERNAL_PLAYERS = /*EXTERNAL_PLAYERS_JSON*/[];
+
+    const VIEWS = ['home', 'discover', 'search', 'library', 'addons', 'settings'];
+    const THEME_ALIASES = { matrix: 'emerald', amber: 'crimson', frost: 'midnight' };
+
+    let state = Object.assign({ settings: {}, addons: [], library: [], continue_watching: [] }, INITIAL_STATE);
+    let display = Object.assign({
+        monitor_name: 'Primary Display', physical_width: 1920, physical_height: 1080,
+        logical_width: 1920, logical_height: 1080, scale_factor: 1,
+        refresh_hz: null, tier_label: '1080p Full HD', recommended_max_p: 1080, effective_max_p: 1080
+    }, INITIAL_DISPLAY);
+
+    let activeView = 'home';
+    let addonsSubTab = 'installed';
+    let serverConnected = false;
+    let homeShelves = [];
+    let heroItem = null;
+    let homeLoaded = false;
+
+    // Discover state
+    let discType = 'movie';
+    let discCatalogKey = '';
+    let discGenre = '';
+    let discItems = [];
+    let discSkip = 0;
+
+    // Search state
+    let searchQuery = '';
+    let searchResults = [];
+    let searchBusy = false;
+
+    // Addon Store state
+    let storeCategories = [];
+    let storeAddons = [];
+    let storeQuery = '';
+    let storeCategory = '';
+    let storeSort = 'stars';
+    let storeReadyOnly = false;
+    let storeLoading = false;
+    let addonHealth = {};
+
+    // Detail & Player state
+    let currentDetail = null; // { meta, selectedSeason, selectedVideoId, rankedStreams, showFiltered }
+    let playerState = null;   // { meta, video, stream, streams, subtitles, vttUrl, progressTimer, osdTimer, drawer }
+    let manifestCache = {};
+
+    // IPC pending callbacks
+    let reqSeq = 1;
+    const pendingFetch = new Map();
+    const pendingRank = new Map();
+    const pendingVtt = new Map();
+
+    const $ = (id) => document.getElementById(id);
+    const esc = (s) => String(s == null ? '' : s).replace(/[&<>"']/g, (c) => ({
+        '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
+    }[c]));
+
+    function sendIpc(msg) {
+        try {
+            if (window.ipc && typeof window.ipc.postMessage === 'function') {
+                window.ipc.postMessage(JSON.stringify(msg));
+                return true;
+            }
+        } catch (_) {}
+        return false;
+    }
+
+    function applyTheme(t) {
+        const raw = (t && t.theme_accent) || 'arcade';
+        const theme = THEME_ALIASES[raw] || raw;
+        const mode = (t && t.theme_mode) || 'dark';
+        const resolved = mode === 'system'
+            ? (window.matchMedia && window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark')
+            : (mode === 'light' ? 'light' : 'dark');
+        document.documentElement.setAttribute('data-theme', theme);
+        document.documentElement.setAttribute('data-mode', resolved);
+    }
+    window.__applyTheme = applyTheme;
+    applyTheme(INITIAL_THEME);
+
+    function applySubSize() {
+        const px = Math.max(16, Math.min(56, Number((state.settings || {}).subtitle_size_px) || 28));
+        document.documentElement.style.setProperty('--sub-size', px + 'px');
+    }
+    applySubSize();
+
+    let toastTimer = 0;
+    function showToast(msg, kind = '') {
+        const el = $('couch-toast');
+        el.textContent = msg;
+        el.className = 'toast visible' + (kind ? ' ' + kind : '');
+        clearTimeout(toastTimer);
+        toastTimer = setTimeout(() => { el.classList.remove('visible'); }, 3600);
+    }
+
+    // IPC Callback Bridges
+    window.__onCouchFetchResult = (reqId, ok, body, err) => {
+        const cb = pendingFetch.get(reqId);
+        if (!cb) return;
+        pendingFetch.delete(reqId);
+        if (ok) cb.resolve(body);
+        else cb.reject(new Error(err || 'Proxy fetch failed'));
+    };
+
+    window.__onCouchStreamsRanked = (reqId, ranked) => {
+        const cb = pendingRank.get(reqId);
+        if (!cb) return;
+        pendingRank.delete(reqId);
+        cb.resolve(ranked || []);
+    };
+
+    window.__onCouchVttReady = (reqId, vtt) => {
+        const cb = pendingVtt.get(reqId);
+        if (!cb) return;
+        pendingVtt.delete(reqId);
+        cb.resolve(vtt || '');
+    };
+
+    window.__onCouchStateUpdated = (nextState) => {
+        const prevAddonCount = (state.addons || []).length;
+        state = Object.assign({ settings: {}, addons: [], library: [], continue_watching: [] }, nextState || {});
+        applySubSize();
+        updateHud();
+        if (activeView === 'addons' || activeView === 'library' || activeView === 'settings') renderActiveView();
+        else if ((state.addons || []).length !== prevAddonCount && activeView === 'home') {
+            homeLoaded = false;
+            loadHome();
+        }
+    };
+
+    window.__onCouchDisplayChanged = (nextDisp) => {
+        const prevCap = display.effective_max_p;
+        const prevName = display.monitor_name;
+        display = Object.assign(display, nextDisp || {});
+        updateHud();
+        if (prevCap !== display.effective_max_p || prevName !== display.monitor_name) {
+            const capLbl = display.effective_max_p > 0 ? display.effective_max_p + 'p' : 'Unlimited';
+            showToast(`Display updated: ${display.physical_width}×${display.physical_height} (${display.tier_label}) • Cap: ${capLbl}`, 'ok');
+            if (activeView === 'settings') renderActiveView();
+            if (currentDetail && currentDetail.rawStreams) rerankCurrentDetailStreams();
+        }
+    };
+
+    window.__onCouchAddonStatus = (ok, message) => {
+        showToast(message || (ok ? 'Addon updated' : 'Addon install failed'), ok ? 'ok' : 'err');
+        if (ok && activeView === 'home') { homeLoaded = false; loadHome(); }
+    };
+
+    window.__onCouchExternalResult = (ok, message) => {
+        showToast(message || (ok ? 'Launched external player' : 'External player failed'), ok ? 'ok' : 'err');
+    };
+
+    function proxyFetch(url) {
+        return new Promise((resolve, reject) => {
+            const reqId = 'f' + (reqSeq++);
+            pendingFetch.set(reqId, { resolve, reject });
+            if (!sendIpc({ type: 'couch_proxy_fetch', req_id: reqId, url })) {
+                pendingFetch.delete(reqId);
+                reject(new Error('IPC unavailable'));
+            }
+            setTimeout(() => {
+                if (pendingFetch.has(reqId)) {
+                    pendingFetch.delete(reqId);
+                    reject(new Error('Request timed out'));
+                }
+            }, 18000);
+        });
+    }
+
+    async function fetchTextSmart(url) {
+        try {
+            const ctrl = new AbortController();
+            const t = setTimeout(() => ctrl.abort(), 7000);
+            const res = await fetch(url, { signal: ctrl.signal });
+            clearTimeout(t);
+            if (!res.ok) throw new Error('HTTP ' + res.status);
+            return await res.text();
+        } catch (_) {
+            return await proxyFetch(url);
+        }
+    }
+
+    async function fetchJsonSmart(url) {
+        const text = await fetchTextSmart(url);
+        return JSON.parse(text.replace(/^\uFEFF/, ''));
+    }
+
+    function rankStreamsNative(streams) {
+        return new Promise((resolve) => {
+            const reqId = 'r' + (reqSeq++);
+            pendingRank.set(reqId, { resolve });
+            if (!sendIpc({
+                type: 'couch_rank_streams',
+                req_id: reqId,
+                streams: streams || [],
+                server_connected: !!serverConnected,
+            })) {
+                pendingRank.delete(reqId);
+                resolve((streams || []).map((raw) => ({ raw, meta: {}, score: 0, matched_monitor: true, filtered_out: false, filter_reasons: [] })));
+            }
+        });
+    }
+
+    function srtToVttNative(srt) {
+        return new Promise((resolve) => {
+            const reqId = 'v' + (reqSeq++);
+            pendingVtt.set(reqId, { resolve });
+            if (!sendIpc({ type: 'couch_srt_to_vtt', req_id: reqId, srt })) {
+                pendingVtt.delete(reqId);
+                const clean = String(srt || '').replace(/^\uFEFF/, '').replace(/\r\n/g, '\n');
+                resolve(clean.trimStart().startsWith('WEBVTT') ? clean : 'WEBVTT\n\n' + clean.replace(/(\d{2}:\d{2}:\d{2}),(\d{3})/g, '$1.$2'));
+            }
+        });
+    }
+
+    function addonBaseUrl(manifestUrl) {
+        return String(manifestUrl || '').replace(/\/manifest\.json(\?.*)?$/i, '').replace(/\/+$/, '');
+    }
+
+    async function ensureManifest(addon) {
+        if (!addon) return null;
+        if (addon.manifest_json && typeof addon.manifest_json === 'object') return addon.manifest_json;
+        if (manifestCache[addon.manifest_url]) return manifestCache[addon.manifest_url];
+        try {
+            const m = await fetchJsonSmart(addon.manifest_url);
+            manifestCache[addon.manifest_url] = m;
+            return m;
+        } catch (_) {
+            return null;
+        }
+    }
+
+    function manifestSupportsResource(manifest, resourceName, type, id) {
+        if (!manifest || !Array.isArray(manifest.resources)) return false;
+        const mTypes = Array.isArray(manifest.types) ? manifest.types : [];
+        const mPrefixes = Array.isArray(manifest.idPrefixes) ? manifest.idPrefixes : null;
+        for (const r of manifest.resources) {
+            if (typeof r === 'string') {
+                if (r !== resourceName) continue;
+                if (type && mTypes.length && !mTypes.includes(type)) continue;
+                if (id && mPrefixes && mPrefixes.length && !mPrefixes.some((p) => id.startsWith(p))) continue;
+                return true;
+            } else if (r && r.name === resourceName) {
+                const rTypes = Array.isArray(r.types) ? r.types : mTypes;
+                const rPrefixes = Array.isArray(r.idPrefixes) ? r.idPrefixes : mPrefixes;
+                if (type && rTypes.length && !rTypes.includes(type)) continue;
+                if (id && rPrefixes && rPrefixes.length && !rPrefixes.some((p) => id.startsWith(p))) continue;
+                return true;
+            }
+        }
+        return false;
+    }
+
+    async function checkStreamingServer() {
+        const base = String((state.settings || {}).streaming_server_url || 'http://127.0.0.1:11470').trim().replace(/\/+$/, '');
+        if (!base) { serverConnected = false; updateHud(); return false; }
+        try {
+            const text = await fetchTextSmart(base + '/settings');
+            serverConnected = text.includes('{') && text.length > 2;
+        } catch (_) {
+            serverConnected = false;
+        }
+        updateHud();
+        return serverConnected;
+    }
+
+    function updateHud() {
+        const cap = display.effective_max_p > 0 ? display.effective_max_p + 'p' : 'Any';
+        const hz = display.refresh_hz ? ` • ${display.refresh_hz}Hz` : '';
+        $('hud-monitor').textContent = `📺 ${display.physical_width}×${display.physical_height}${hz} • Cap: ${cap}`;
+        const en = (state.addons || []).filter((a) => a.enabled).length;
+        $('hud-addons').textContent = `${en} active addon${en === 1 ? '' : 's'}`;
+        const srv = $('hud-server');
+        srv.textContent = serverConnected ? '● P2P Server Ready' : '○ P2P Server Off';
+        srv.className = 'pill ' + (serverConnected ? 'ok' : '');
+    }
+
+    function isInLibrary(id, type) {
+        return (state.library || []).some((x) => x.id === id && x.item_type === type);
+    }
+
+    function findWatchProgress(id, type) {
+        return (state.continue_watching || []).find((x) => x.id === id && x.item_type === type) || null;
+    }
+
+    function formatTime(sec) {
+        sec = Math.max(0, Math.floor(Number(sec) || 0));
+        const h = Math.floor(sec / 3600);
+        const m = Math.floor((sec % 3600) / 60);
+        const s = sec % 60;
+        const pad = (n) => String(n).padStart(2, '0');
+        return h > 0 ? `${h}:${pad(m)}:${pad(s)}` : `${m}:${pad(s)}`;
+    }
+
+    function formatYear(item) {
+        if (!item) return '';
+        if (item.year) return String(item.year);
+        if (item.releaseInfo) return String(item.releaseInfo);
+        return '';
+    }
+
+    function posterCardHtml(item, progressItem) {
+        const title = item.name || item.title || item.id;
+        const img = item.poster || '';
+        const rating = item.imdbRating ? `★ ${esc(item.imdbRating)}` : '';
+        const yr = formatYear(item);
+        const pct = progressItem && progressItem.duration_sec > 0
+            ? Math.min(100, Math.max(3, Math.round((progressItem.position_sec / progressItem.duration_sec) * 100)))
+            : 0;
+        const metaLine = [yr, item.type || item.item_type || ''].filter(Boolean).join(' • ');
+        const payload = esc(JSON.stringify({ id: item.id, type: item.type || item.item_type || 'movie', name: title, poster: img, background: item.background || '', year: yr }));
+        return `<button type="button" class="poster-card" data-open-meta="${payload}">
+            <div class="poster-art">
+                ${img ? `<img src="${esc(img)}" loading="lazy" alt="${esc(title)}" onerror="this.style.display='none';this.nextElementSibling.style.display='flex'">` : ''}
+                <div class="poster-fallback" style="${img ? 'display:none' : 'display:flex'}">${esc(title)}</div>
+                ${rating ? `<span class="poster-badge">${rating}</span>` : ''}
+                ${pct > 0 ? `<div class="poster-progress"><span style="width:${pct}%"></span></div>` : ''}
+            </div>
+            <div class="poster-info">
+                <div class="poster-name">${esc(title)}</div>
+                <div class="poster-meta">${esc(progressItem && progressItem.episode ? `S${progressItem.season || 1}E${progressItem.episode} • ${formatTime(progressItem.position_sec)}` : metaLine)}</div>
+            </div>
+        </button>`;
+    }
+
+    function bindMetaOpeners(root) {
+        root.querySelectorAll('[data-open-meta]').forEach((el) => {
+            el.addEventListener('click', () => {
+                try {
+                    const stub = JSON.parse(el.getAttribute('data-open-meta'));
+                    openDetail(stub);
+                } catch (_) {}
+            });
+        });
+    }
+
+    // ---- Navigation ----
+    function switchView(view) {
+        if (!VIEWS.includes(view)) return;
+        activeView = view;
+        document.querySelectorAll('.rail-btn').forEach((b) => {
+            b.classList.toggle('active', b.dataset.view === view);
+        });
+        $('couch-main').scrollTop = 0;
+        renderActiveView();
+    }
+
+    document.querySelectorAll('.rail-btn').forEach((b) => {
+        b.addEventListener('click', () => switchView(b.dataset.view));
+    });
+    $('btn-hud-fs').addEventListener('click', () => sendIpc({ type: 'toggle_fullscreen' }));
+    $('btn-hud-browser').addEventListener('click', () => sendIpc({ type: 'navigate', url: 'grid://newtab' }));
+
+    function renderActiveView() {
+        if (activeView === 'home') { if (!homeLoaded) loadHome(); else renderHome(); }
+        else if (activeView === 'discover') renderDiscover();
+        else if (activeView === 'search') renderSearch();
+        else if (activeView === 'library') renderLibrary();
+        else if (activeView === 'addons') renderAddonsHub();
+        else if (activeView === 'settings') renderSettings();
+    }
+
+    // ---- HOME ----
+    async function loadHome() {
+        homeLoaded = true;
+        $('couch-main').innerHTML = `<div class="empty-state">Loading catalogs from your enabled addons…</div>`;
+        const enabled = (state.addons || []).filter((a) => a.enabled);
+        const manifests = await Promise.all(enabled.map(async (a) => ({ addon: a, manifest: await ensureManifest(a) })));
+
+        const jobs = [];
+        for (const { addon, manifest } of manifests) {
+            if (!manifest || !Array.isArray(manifest.catalogs)) continue;
+            const base = addonBaseUrl(addon.manifest_url);
+            let addedFromAddon = 0;
+            for (const cat of manifest.catalogs) {
+                if (addedFromAddon >= 4) break;
+                const reqSearch = Array.isArray(cat.extra) && cat.extra.some((e) => e.name === 'search' && e.isRequired);
+                if (reqSearch) continue;
+                addedFromAddon++;
+                const url = `${base}/catalog/${encodeURIComponent(cat.type)}/${encodeURIComponent(cat.id)}.json`;
+                jobs.push({
+                    title: cat.name ? `${cat.name} (${cat.type})` : `${addon.name} ${cat.type}`,
+                    addonName: addon.name,
+                    type: cat.type,
+                    url,
+                });
+                if (jobs.length >= 10) break;
+            }
+            if (jobs.length >= 10) break;
+        }
+
+        const results = await Promise.all(jobs.map(async (j) => {
+            try {
+                const data = await fetchJsonSmart(j.url);
+                const metas = Array.isArray(data.metas) ? data.metas.slice(0, 20) : [];
+                return metas.length ? Object.assign({}, j, { metas }) : null;
+            } catch (_) {
+                return null;
+            }
+        }));
+        homeShelves = results.filter(Boolean);
+        if (homeShelves.length && homeShelves[0].metas.length) {
+            heroItem = homeShelves[0].metas.find((m) => m.background || m.poster) || homeShelves[0].metas[0];
+        } else {
+            heroItem = null;
+        }
+        if (activeView === 'home') renderHome();
+    }
+
+    function renderHome() {
+        const main = $('couch-main');
+        let html = '';
+        if (heroItem) {
+            const bg = heroItem.background || heroItem.poster || '';
+            const yr = formatYear(heroItem);
+            const genres = Array.isArray(heroItem.genres) ? heroItem.genres.slice(0, 4).join(' • ') : '';
+            const stub = { id: heroItem.id, type: heroItem.type || 'movie', name: heroItem.name, poster: heroItem.poster || '', background: bg, year: yr };
+            const inLib = isInLibrary(stub.id, stub.type);
+            html += `<section class="hero">
+                <div class="hero-bg" style="background-image:url('${esc(bg)}')"></div>
+                <div class="hero-vignette"></div>
+                <div class="hero-content">
+                    <div class="hero-kicker">★ Featured Spotlight • ${esc(display.tier_label)} Ready</div>
+                    <h1 class="hero-title">${esc(heroItem.name)}</h1>
+                    <div class="hero-meta">
+                        ${heroItem.imdbRating ? `<span>★ ${esc(heroItem.imdbRating)}</span>` : ''}
+                        ${yr ? `<span>${esc(yr)}</span>` : ''}
+                        <span>${esc((heroItem.type || 'movie').toUpperCase())}</span>
+                        ${genres ? `<span>${esc(genres)}</span>` : ''}
+                    </div>
+                    <p class="hero-desc">${esc(heroItem.description || 'Pick a stream filtered automatically for your monitor resolution.')}</p>
+                    <div class="hero-actions">
+                        <button type="button" class="btn primary" id="hero-play">▶ Play / Streams</button>
+                        <button type="button" class="btn" id="hero-lib">${inLib ? '✓ In Watchlist' : '＋ Watchlist'}</button>
+                    </div>
+                </div>
+            </section>`;
+        }
+
+        if ((state.continue_watching || []).length) {
+            html += `<section class="shelf">
+                <div class="shelf-head"><h2 class="shelf-title">Continue Watching</h2><span class="shelf-sub">${state.continue_watching.length} saved</span></div>
+                <div class="shelf-row">${state.continue_watching.map((w) => posterCardHtml({ id: w.id, type: w.item_type, name: w.name, poster: w.poster, background: w.background, year: w.year }, w)).join('')}</div>
+            </section>`;
+        }
+
+        if ((state.library || []).length) {
+            html += `<section class="shelf">
+                <div class="shelf-head"><h2 class="shelf-title">My Watchlist</h2><span class="shelf-sub">${state.library.length} titles</span></div>
+                <div class="shelf-row">${state.library.map((l) => posterCardHtml({ id: l.id, type: l.item_type, name: l.name, poster: l.poster, background: l.background, year: l.year })).join('')}</div>
+            </section>`;
+        }
+
+        for (const sh of homeShelves) {
+            html += `<section class="shelf">
+                <div class="shelf-head"><h2 class="shelf-title">${esc(sh.title)}</h2><span class="shelf-sub">${esc(sh.addonName)}</span></div>
+                <div class="shelf-row">${sh.metas.map((m) => posterCardHtml(m, findWatchProgress(m.id, m.type || sh.type))).join('')}</div>
+            </section>`;
+        }
+
+        if (!homeShelves.length) {
+            html += `<div class="empty-state">No catalogs loaded yet. Visit <b>Addons Hub</b> to install community catalog &amp; stream addons or check your internet connection.<br><br><button type="button" class="btn primary" id="go-addons-empty">Open Addons Hub</button></div>`;
+        }
+        main.innerHTML = html;
+        bindMetaOpeners(main);
+        const hp = $('hero-play');
+        if (hp && heroItem) hp.addEventListener('click', () => openDetail({ id: heroItem.id, type: heroItem.type || 'movie', name: heroItem.name, poster: heroItem.poster || '', background: heroItem.background || '', year: formatYear(heroItem) }));
+        const hl = $('hero-lib');
+        if (hl && heroItem) hl.addEventListener('click', () => {
+            sendIpc({ type: 'couch_toggle_library', item: { id: heroItem.id, item_type: heroItem.type || 'movie', name: heroItem.name, poster: heroItem.poster || '', background: heroItem.background || '', year: formatYear(heroItem) } });
+            hl.textContent = hl.textContent.includes('In Watchlist') ? '＋ Watchlist' : '✓ In Watchlist';
+        });
+        const ga = $('go-addons-empty');
+        if (ga) ga.addEventListener('click', () => switchView('addons'));
+    }
+
+    // ---- DISCOVER ----
+    async function renderDiscover() {
+        const main = $('couch-main');
+        const enabled = (state.addons || []).filter((a) => a.enabled);
+        const entries = [];
+        for (const a of enabled) {
+            const m = await ensureManifest(a);
+            if (!m || !Array.isArray(m.catalogs)) continue;
+            for (const c of m.catalogs) {
+                const reqSearch = Array.isArray(c.extra) && c.extra.some((e) => e.name === 'search' && e.isRequired);
+                if (reqSearch) continue;
+                entries.push({ key: `${a.id}|${c.type}|${c.id}`, addon: a, catalog: c });
+            }
+        }
+        const types = Array.from(new Set(entries.map((e) => e.catalog.type)));
+        if (!types.includes(discType) && types.length) discType = types[0];
+        const filtered = entries.filter((e) => e.catalog.type === discType);
+        if (!filtered.some((e) => e.key === discCatalogKey) && filtered.length) {
+            discCatalogKey = filtered[0].key;
+            discGenre = '';
+            discSkip = 0;
+            discItems = [];
+        }
+        const chosen = filtered.find((e) => e.key === discCatalogKey) || null;
+        const genreExtra = chosen && Array.isArray(chosen.catalog.extra) ? chosen.catalog.extra.find((e) => e.name === 'genre') : null;
+        const genres = genreExtra && Array.isArray(genreExtra.options) ? genreExtra.options : [];
+
+        main.innerHTML = `<h1 class="view-title">Discover</h1>
+            <p class="view-sub">Browse catalogs across all enabled addons.</p>
+            <div class="chip-row">${types.map((t) => `<button type="button" class="chip ${t === discType ? 'active' : ''}" data-disc-type="${esc(t)}">${esc(t)}</button>`).join('')}</div>
+            <div class="toolbar">
+                <select class="sel-in" id="disc-cat">${filtered.map((e) => `<option value="${esc(e.key)}" ${e.key === discCatalogKey ? 'selected' : ''}>${esc(e.catalog.name || e.catalog.id)} — ${esc(e.addon.name)}</option>`).join('')}</select>
+                ${genres.length ? `<select class="sel-in" id="disc-genre"><option value="">All Genres</option>${genres.map((g) => `<option value="${esc(g)}" ${g === discGenre ? 'selected' : ''}>${esc(g)}</option>`).join('')}</select>` : ''}
+                <button type="button" class="btn primary sm" id="disc-refresh">↻ Load</button>
+            </div>
+            <div class="poster-grid" id="disc-grid">${discItems.length ? discItems.map((m) => posterCardHtml(m, findWatchProgress(m.id, m.type || discType))).join('') : '<div class="empty-state" style="grid-column:1/-1">Loading catalog…</div>'}</div>
+            <div style="text-align:center;margin-top:16px"><button type="button" class="btn" id="disc-more">Load More</button></div>`;
+
+        main.querySelectorAll('[data-disc-type]').forEach((b) => b.addEventListener('click', () => {
+            discType = b.dataset.discType; discCatalogKey = ''; discGenre = ''; discSkip = 0; discItems = []; renderDiscover();
+        }));
+        const catSel = $('disc-cat');
+        if (catSel) catSel.addEventListener('change', () => { discCatalogKey = catSel.value; discGenre = ''; discSkip = 0; discItems = []; renderDiscover(); });
+        const gSel = $('disc-genre');
+        if (gSel) gSel.addEventListener('change', () => { discGenre = gSel.value; discSkip = 0; discItems = []; renderDiscover(); });
+        $('disc-refresh').addEventListener('click', () => { discSkip = 0; discItems = []; loadDiscoverPage(chosen, false); });
+        $('disc-more').addEventListener('click', () => { discSkip += 20; loadDiscoverPage(chosen, true); });
+        bindMetaOpeners(main);
+        if (!discItems.length && chosen) loadDiscoverPage(chosen, false);
+    }
+
+    async function loadDiscoverPage(chosen, append) {
+        if (!chosen) return;
+        const base = addonBaseUrl(chosen.addon.manifest_url);
+        const extras = [];
+        if (discGenre) extras.push(`genre=${encodeURIComponent(discGenre)}`);
+        if (discSkip > 0) extras.push(`skip=${discSkip}`);
+        const url = extras.length
+            ? `${base}/catalog/${encodeURIComponent(chosen.catalog.type)}/${encodeURIComponent(chosen.catalog.id)}/${extras.join('&')}.json`
+            : `${base}/catalog/${encodeURIComponent(chosen.catalog.type)}/${encodeURIComponent(chosen.catalog.id)}.json`;
+        try {
+            const data = await fetchJsonSmart(url);
+            const list = Array.isArray(data.metas) ? data.metas : [];
+            discItems = append ? discItems.concat(list) : list;
+            const grid = $('disc-grid');
+            if (grid) {
+                grid.innerHTML = discItems.length
+                    ? discItems.map((m) => posterCardHtml(m, findWatchProgress(m.id, m.type || discType))).join('')
+                    : '<div class="empty-state" style="grid-column:1/-1">No titles returned by this catalog.</div>';
+                bindMetaOpeners(grid);
+            }
+        } catch (err) {
+            showToast('Catalog load failed: ' + err.message, 'err');
+        }
+    }
+
+    // ---- SEARCH ----
+    function renderSearch() {
+        const main = $('couch-main');
+        main.innerHTML = `<h1 class="view-title">Search</h1>
+            <p class="view-sub">Searches every enabled catalog addon in parallel.</p>
+            <form class="toolbar" id="search-form">
+                <input type="text" class="text-in search-big" id="search-input" placeholder="Search movies, series, anime…" value="${esc(searchQuery)}" />
+                <button type="submit" class="btn primary">🔎 Search</button>
+            </form>
+            <div id="search-status" style="color:var(--ink-3);font-family:var(--font-mono);font-size:12px;margin-bottom:14px">${searchBusy ? 'Searching addons…' : (searchResults.length ? `${searchResults.length} results` : '')}</div>
+            <div class="poster-grid" id="search-grid">${searchResults.length ? searchResults.map((m) => posterCardHtml(m, findWatchProgress(m.id, m.type || 'movie'))).join('') : '<div class="empty-state" style="grid-column:1/-1">Type a title above or press [X] on your controller.</div>'}</div>`;
+        bindMetaOpeners(main);
+        $('search-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            searchQuery = $('search-input').value.trim();
+            if (searchQuery) runGlobalSearch(searchQuery);
+        });
+    }
+
+    async function runGlobalSearch(q) {
+        searchBusy = true;
+        searchResults = [];
+        if ($('search-status')) $('search-status').textContent = `Searching for "${q}"…`;
+        const enabled = (state.addons || []).filter((a) => a.enabled);
+        const jobs = [];
+        for (const a of enabled) {
+            const m = await ensureManifest(a);
+            if (!m || !Array.isArray(m.catalogs)) continue;
+            const base = addonBaseUrl(a.manifest_url);
+            for (const c of m.catalogs) {
+                const canSearch = Array.isArray(c.extra) && c.extra.some((e) => e.name === 'search');
+                if (!canSearch) continue;
+                jobs.push(`${base}/catalog/${encodeURIComponent(c.type)}/${encodeURIComponent(c.id)}/search=${encodeURIComponent(q)}.json`);
+            }
+        }
+        const seen = new Set();
+        const combined = [];
+        await Promise.all(jobs.map(async (u) => {
+            try {
+                const d = await fetchJsonSmart(u);
+                for (const meta of (d.metas || [])) {
+                    const k = `${meta.type || 'movie'}:${meta.id}`;
+                    if (!seen.has(k)) { seen.add(k); combined.push(meta); }
+                }
+            } catch (_) {}
+        }));
+        searchResults = combined;
+        searchBusy = false;
+        if (activeView === 'search') {
+            $('search-status').textContent = `${combined.length} result${combined.length === 1 ? '' : 's'} for "${q}"`;
+            $('search-grid').innerHTML = combined.length
+                ? combined.map((m) => posterCardHtml(m, findWatchProgress(m.id, m.type || 'movie'))).join('')
+                : '<div class="empty-state" style="grid-column:1/-1">No matching titles found across your addons.</div>';
+            bindMetaOpeners($('search-grid'));
+        }
+    }
+
+    // ---- LIBRARY ----
+    function renderLibrary() {
+        const main = $('couch-main');
+        const cw = state.continue_watching || [];
+        const lib = state.library || [];
+        let html = `<h1 class="view-title">Library</h1><p class="view-sub">Your saved watchlist and Continue Watching history, synced with your Grid profile.</p>`;
+        html += `<section class="shelf"><div class="shelf-head"><h2 class="shelf-title">Continue Watching</h2><span class="shelf-sub">${cw.length} items</span></div>`;
+        html += cw.length
+            ? `<div class="poster-grid">${cw.map((w) => `<div style="display:flex;flex-direction:column;gap:6px">${posterCardHtml({ id: w.id, type: w.item_type, name: w.name, poster: w.poster, background: w.background, year: w.year }, w)}<button type="button" class="btn sm danger" data-rm-cw="${esc(w.id)}">Remove</button></div>`).join('')}</div>`
+            : `<div class="empty-state">Nothing in progress yet. Start watching any title to track your progress here.</div>`;
+        html += `</section>`;
+        html += `<section class="shelf"><div class="shelf-head"><h2 class="shelf-title">Watchlist</h2><span class="shelf-sub">${lib.length} items</span></div>`;
+        html += lib.length
+            ? `<div class="poster-grid">${lib.map((l) => posterCardHtml({ id: l.id, type: l.item_type, name: l.name, poster: l.poster, background: l.background, year: l.year })).join('')}</div>`
+            : `<div class="empty-state">Your watchlist is empty. Click <b>＋ Watchlist</b> on any movie or series.</div>`;
+        html += `</section>`;
+        main.innerHTML = html;
+        bindMetaOpeners(main);
+        main.querySelectorAll('[data-rm-cw]').forEach((b) => b.addEventListener('click', () => {
+            sendIpc({ type: 'couch_remove_progress', id: b.dataset.rmCw });
+        }));
+    }
+
+    // ---- ADDONS HUB ----
+    function renderAddonsHub() {
+        const main = $('couch-main');
+        main.innerHTML = `<h1 class="view-title">Addons Hub</h1>
+            <p class="view-sub">Pull the best community Stremio addons live, install smart packs, or paste any <code>manifest.json</code> / <code>stremio://</code> link. Clicking <b>Install</b> on any addon configure page opened in Grid installs it automatically.</p>
+            <div class="tab-bar">
+                <button type="button" class="chip ${addonsSubTab === 'installed' ? 'active' : ''}" data-atab="installed">Installed (${(state.addons || []).length})</button>
+                <button type="button" class="chip ${addonsSubTab === 'store' ? 'active' : ''}" data-atab="store">Community Store (Live)</button>
+                <button type="button" class="chip ${addonsSubTab === 'packs' ? 'active' : ''}" data-atab="packs">Quick Packs &amp; URL</button>
+            </div>
+            <div id="addons-pane"></div>`;
+        main.querySelectorAll('[data-atab]').forEach((b) => b.addEventListener('click', () => {
+            addonsSubTab = b.dataset.atab;
+            renderAddonsHub();
+        }));
+        if (addonsSubTab === 'installed') renderInstalledAddons($('addons-pane'));
+        else if (addonsSubTab === 'store') renderCommunityStore($('addons-pane'));
+        else renderPacksAndUrl($('addons-pane'));
+    }
+
+    function renderInstalledAddons(pane) {
+        const addons = state.addons || [];
+        pane.innerHTML = `<div class="toolbar">
+                <button type="button" class="btn sm" id="ad-ping-all">🩺 Ping All</button>
+                <button type="button" class="btn sm" id="ad-export">📤 Export JSON</button>
+                <button type="button" class="btn sm" id="ad-import">📥 Import JSON</button>
+                <button type="button" class="btn sm danger" id="ad-reset">↺ Restore Defaults</button>
+            </div>
+            <div class="addon-list">${addons.length ? addons.map((a, idx) => {
+                const h = addonHealth[a.manifest_url];
+                const hBadge = h ? `<span class="tag ${h.ok ? 'ok' : 'warn'}">${h.ok ? h.ms + ' ms' : 'Offline'}</span>` : '';
+                return `<div class="addon-card">
+                    <div class="addon-logo">${a.logo ? `<img src="${esc(a.logo)}" alt="" onerror="this.style.display='none'">` : esc((a.name || '?')[0].toUpperCase())}</div>
+                    <div class="addon-body">
+                        <div class="addon-top">
+                            <span class="addon-name">${esc(a.name)}</span>
+                            <span class="tag">v${esc(a.version || '1.0')}</span>
+                            ${a.builtin ? '<span class="tag teal">Starter</span>' : ''}
+                            ${!a.enabled ? '<span class="tag warn">Disabled</span>' : ''}
+                            ${hBadge}
+                        </div>
+                        <div class="addon-desc">${esc(a.description || '')}</div>
+                        <div class="addon-url">${esc(a.manifest_url)}</div>
+                    </div>
+                    <div class="addon-actions">
+                        <button type="button" class="btn sm" data-ad-move="${esc(a.id)}" data-delta="-1" ${idx === 0 ? 'disabled' : ''} title="Move Up">▲</button>
+                        <button type="button" class="btn sm" data-ad-move="${esc(a.id)}" data-delta="1" ${idx === addons.length - 1 ? 'disabled' : ''} title="Move Down">▼</button>
+                        ${a.configure_url ? `<button type="button" class="btn sm secondary" data-ad-cfg="${esc(a.configure_url)}">⚙ Configure</button>` : ''}
+                        <button type="button" class="btn sm" data-ad-reload="${esc(a.manifest_url)}">↻</button>
+                        <button type="button" class="btn sm" data-ad-toggle="${esc(a.id)}" data-en="${a.enabled ? '0' : '1'}">${a.enabled ? 'Disable' : 'Enable'}</button>
+                        <button type="button" class="btn sm danger" data-ad-rm="${esc(a.id)}">✕</button>
+                    </div>
+                </div>`;
+            }).join('') : '<div class="empty-state">No addons installed. Open Community Store or Quick Packs!</div>'}</div>`;
+
+        $('ad-ping-all').addEventListener('click', async () => {
+            showToast('Checking addon health…');
+            await Promise.all((state.addons || []).map(async (a) => {
+                const t0 = performance.now();
+                try {
+                    await fetchJsonSmart(a.manifest_url);
+                    addonHealth[a.manifest_url] = { ok: true, ms: Math.round(performance.now() - t0) };
+                } catch (_) {
+                    addonHealth[a.manifest_url] = { ok: false, ms: 0 };
+                }
+            }));
+            if (activeView === 'addons' && addonsSubTab === 'installed') renderInstalledAddons(pane);
+            showToast('Health check complete', 'ok');
+        });
+        $('ad-reset').addEventListener('click', () => {
+            if (confirm('Reset installed addons to the starter pack?')) sendIpc({ type: 'couch_reset_addons' });
+        });
+        $('ad-export').addEventListener('click', () => {
+            const blob = new Blob([JSON.stringify(state.addons || [], null, 2)], { type: 'application/json' });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url; a.download = 'grid-couch-addons.json'; a.click();
+            setTimeout(() => URL.revokeObjectURL(url), 1000);
+        });
+        $('ad-import').addEventListener('click', () => {
+            const inp = document.createElement('input');
+            inp.type = 'file'; inp.accept = 'application/json,.json';
+            inp.onchange = async () => {
+                if (!inp.files || !inp.files[0]) return;
+                try {
+                    const list = JSON.parse(await inp.files[0].text());
+                    if (Array.isArray(list)) sendIpc({ type: 'couch_import_addons', addons: list });
+                } catch (e) { showToast('Invalid JSON: ' + e.message, 'err'); }
+            };
+            inp.click();
+        });
+        pane.querySelectorAll('[data-ad-move]').forEach((b) => b.addEventListener('click', () => {
+            sendIpc({ type: 'couch_move_addon', id_or_url: b.dataset.adMove, delta: Number(b.dataset.delta) });
+        }));
+        pane.querySelectorAll('[data-ad-cfg]').forEach((b) => b.addEventListener('click', () => {
+            sendIpc({ type: 'new_tab', url: b.dataset.adCfg });
+            showToast('Opened addon configurator — clicking Install there auto-adds it to Grid!', 'ok');
+        }));
+        pane.querySelectorAll('[data-ad-reload]').forEach((b) => b.addEventListener('click', () => {
+            delete manifestCache[b.dataset.adReload];
+            sendIpc({ type: 'couch_install_addon_url', url: b.dataset.adReload });
+        }));
+        pane.querySelectorAll('[data-ad-toggle]').forEach((b) => b.addEventListener('click', () => {
+            sendIpc({ type: 'couch_toggle_addon', id_or_url: b.dataset.adToggle, enabled: b.dataset.en === '1' });
+        }));
+        pane.querySelectorAll('[data-ad-rm]').forEach((b) => b.addEventListener('click', () => {
+            sendIpc({ type: 'couch_remove_addon', id_or_url: b.dataset.adRm });
+        }));
+    }
+
+    async function loadStoreData() {
+        storeLoading = true;
+        const apiBase = String((state.settings || {}).community_catalog_url || 'https://stremio-addons.net/api/v0').replace(/\/+$/, '');
+        if (!storeCategories.length) {
+            try {
+                const cats = await fetchJsonSmart(`${apiBase}/categories`);
+                storeCategories = (cats.categories || []).filter((c) => (state.settings || {}).include_nsfw_addons || c.slug !== 'nsfw');
+            } catch (_) {}
+        }
+        const params = new URLSearchParams();
+        params.set('sort_by', storeSort);
+        params.set('order', 'desc');
+        params.set('limit', '36');
+        params.set('nsfw', (state.settings || {}).include_nsfw_addons ? 'include' : 'exclude');
+        if (storeQuery) params.set('search', storeQuery);
+        if (storeCategory) params.set('category', storeCategory);
+        try {
+            const res = await fetchJsonSmart(`${apiBase}/addons?${params.toString()}`);
+            let list = Array.isArray(res.addons) ? res.addons : [];
+            if (storeReadyOnly) list = list.filter((a) => !((a.manifest || {}).behaviorHints || {}).configurationRequired);
+            storeAddons = list;
+        } catch (e) {
+            showToast('Community store unavailable: ' + e.message, 'err');
+            storeAddons = [];
+        }
+        storeLoading = false;
+        if (activeView === 'addons' && addonsSubTab === 'store') {
+            const pane = $('addons-pane');
+            if (pane) drawCommunityStore(pane);
+        }
+    }
+
+    function renderCommunityStore(pane) {
+        drawCommunityStore(pane);
+        if (!storeAddons.length && !storeLoading) loadStoreData();
+    }
+
+    function drawCommunityStore(pane) {
+        const installedIds = new Set((state.addons || []).map((a) => (a.id || '').toLowerCase()));
+        const installedUrls = new Set((state.addons || []).map((a) => (a.manifest_url || '').toLowerCase()));
+        pane.innerHTML = `<form class="toolbar" id="st-form">
+                <input type="text" class="text-in" style="flex:1;min-width:220px" id="st-q" placeholder="Search community addons…" value="${esc(storeQuery)}" />
+                <select class="sel-in" id="st-sort">
+                    <option value="stars" ${storeSort === 'stars' ? 'selected' : ''}>Most Starred</option>
+                    <option value="createdAt" ${storeSort === 'createdAt' ? 'selected' : ''}>Newest</option>
+                </select>
+                <label class="chip ${storeReadyOnly ? 'active' : ''}" style="display:inline-flex;align-items:center;gap:6px">
+                    <input type="checkbox" id="st-ready" ${storeReadyOnly ? 'checked' : ''} /> Ready-to-Play Only
+                </label>
+                <button type="submit" class="btn primary sm">Filter</button>
+            </form>
+            <div class="chip-row">
+                <button type="button" class="chip ${!storeCategory ? 'active' : ''}" data-st-cat="">All</button>
+                ${storeCategories.slice(0, 14).map((c) => `<button type="button" class="chip ${storeCategory === c.slug ? 'active' : ''}" data-st-cat="${esc(c.slug)}">${esc(c.name)}</button>`).join('')}
+            </div>
+            ${storeLoading ? '<div class="empty-state">Fetching top community addons from stremio-addons.net…</div>' : `<div class="store-grid">${storeAddons.length ? storeAddons.map((a, idx) => {
+                const m = a.manifest || {};
+                const reqCfg = !!(m.behaviorHints && m.behaviorHints.configurationRequired);
+                const types = Array.isArray(m.types) ? m.types.slice(0, 4) : [];
+                const resNames = (Array.isArray(m.resources) ? m.resources : []).map((r) => typeof r === 'string' ? r : r.name).slice(0, 3);
+                const mirrors = [{ label: 'Primary', url: a.manifestUrl, cfg: a.configureUrl || '' }];
+                if (Array.isArray(a.instances)) {
+                    a.instances.slice(0, 5).forEach((inst, j) => {
+                        if (inst.manifestUrl) mirrors.push({ label: inst.slug || `Mirror ${j + 1}`, url: inst.manifestUrl, cfg: inst.configureUrl || '' });
+                    });
+                }
+                const isInst = installedIds.has((m.id || '').toLowerCase()) || installedUrls.has((a.manifestUrl || '').toLowerCase());
+                return `<div class="addon-card">
+                    <div style="display:flex;gap:12px;width:100%">
+                        <div class="addon-logo">${m.logo ? `<img src="${esc(m.logo)}" alt="" onerror="this.style.display='none'">` : esc((m.name || '?')[0].toUpperCase())}</div>
+                        <div class="addon-body">
+                            <div class="addon-top">
+                                <span class="addon-name">${esc(m.name || a.slug)}</span>
+                                <span class="tag accent">★ ${a.stars || 0}</span>
+                                ${reqCfg ? '<span class="tag warn">Setup Needed</span>' : '<span class="tag ok">Ready</span>'}
+                            </div>
+                            <div class="stream-pills" style="margin-top:6px">
+                                ${types.map((t) => `<span class="tag teal">${esc(t)}</span>`).join('')}
+                                ${resNames.map((rn) => `<span class="tag">${esc(rn)}</span>`).join('')}
+                            </div>
+                        </div>
+                    </div>
+                    <div class="addon-desc">${esc((m.description || '').slice(0, 180))}</div>
+                    ${mirrors.length > 1 ? `<select class="sel-in" data-mirror-idx="${idx}" style="width:100%;padding:6px 10px;font-size:12px">${mirrors.map((mr) => `<option value="${esc(mr.url)}" data-cfg="${esc(mr.cfg)}">${esc(mr.label)} — ${esc(mr.url)}</option>`).join('')}</select>` : ''}
+                    <div class="addon-actions">
+                        <button type="button" class="btn sm ${isInst ? 'secondary' : 'primary'}" data-st-install="${idx}">${isInst ? '✓ Update / Re-add' : '＋ Install'}</button>
+                        ${a.configureUrl ? `<button type="button" class="btn sm" data-st-cfg="${esc(a.configureUrl)}">⚙ Configure</button>` : ''}
+                    </div>
+                </div>`;
+            }).join('') : '<div class="empty-state" style="grid-column:1/-1">No community addons matched your filter.</div>'}</div>`}`;
+
+        const form = $('st-form');
+        if (form) form.addEventListener('submit', (e) => {
+            e.preventDefault();
+            storeQuery = $('st-q').value.trim();
+            storeSort = $('st-sort').value;
+            storeReadyOnly = $('st-ready').checked;
+            loadStoreData();
+        });
+        pane.querySelectorAll('[data-st-cat]').forEach((b) => b.addEventListener('click', () => {
+            storeCategory = b.dataset.stCat; loadStoreData();
+        }));
+        pane.querySelectorAll('[data-st-cfg]').forEach((b) => b.addEventListener('click', () => {
+            sendIpc({ type: 'new_tab', url: b.dataset.stCfg });
+            showToast('Opened configurator — click Install inside it to add to Grid!', 'ok');
+        }));
+        pane.querySelectorAll('[data-st-install]').forEach((b) => b.addEventListener('click', () => {
+            const idx = Number(b.dataset.stInstall);
+            const item = storeAddons[idx];
+            if (!item) return;
+            const mirrorSel = pane.querySelector(`[data-mirror-idx="${idx}"]`);
+            const chosenUrl = mirrorSel ? mirrorSel.value : item.manifestUrl;
+            const chosenCfg = mirrorSel ? (mirrorSel.selectedOptions[0]?.dataset?.cfg || item.configureUrl || '') : (item.configureUrl || '');
+            const m = item.manifest || {};
+            if (chosenUrl === item.manifestUrl && m.id) {
+                sendIpc({
+                    type: 'couch_install_addon',
+                    addon: {
+                        id: m.id, name: m.name || item.slug, manifest_url: chosenUrl,
+                        version: m.version || '1.0.0', description: m.description || '',
+                        logo: m.logo || '', configure_url: chosenCfg, enabled: true,
+                        manifest_json: m, builtin: false,
+                    }
+                });
+            } else {
+                sendIpc({ type: 'couch_install_addon_url', url: chosenUrl });
+            }
+        }));
+    }
+
+    function renderPacksAndUrl(pane) {
+        pane.innerHTML = `<div class="panel">
+                <div class="panel-title">Install Any Stremio Addon URL</div>
+                <form class="toolbar" id="url-install-form" style="margin-bottom:0">
+                    <input type="text" class="text-in" style="flex:1;min-width:260px" id="url-install-in" placeholder="https://.../manifest.json  or  stremio://...  or  .../configure" />
+                    <button type="submit" class="btn primary">＋ Install Addon</button>
+                </form>
+            </div>
+            <div class="grid-2">
+                <div class="pack-card">
+                    <h3>🎬 Essential Free Pack</h3>
+                    <p>Cinemeta metadata, OpenSubtitles v3, Streaming Catalogs (Netflix/HBO/Disney+/Prime/Apple TV+), and Streailer trailers.</p>
+                    <button type="button" class="btn primary sm" data-pack="essential">Install Essential Pack</button>
+                </div>
+                <div class="pack-card">
+                    <h3>⚡ Top HTTP Direct Streams</h3>
+                    <p>Live-pulls the top 3 ready-to-play <b>http streams</b> community addons from stremio-addons.net — no local torrent server needed.</p>
+                    <button type="button" class="btn secondary sm" data-pack="http">Pull Top HTTP Addons</button>
+                </div>
+                <div class="pack-card">
+                    <h3>🚀 Debrid Power Stack</h3>
+                    <p>Live-pulls top Debrid-capable addons (AIOStreams, Comet, MediaFusion, Torrentio) and opens their setup tabs when needed.</p>
+                    <button type="button" class="btn secondary sm" data-pack="debrid">Pull Debrid Stack</button>
+                </div>
+                <div class="pack-card">
+                    <h3>📺 Anime &amp; Live TV Pack</h3>
+                    <p>Live-pulls the highest-starred ready-to-play anime and live TV addons from the community catalog.</p>
+                    <button type="button" class="btn secondary sm" data-pack="anime_tv">Pull Anime &amp; TV</button>
+                </div>
+            </div>`;
+        $('url-install-form').addEventListener('submit', (e) => {
+            e.preventDefault();
+            const url = $('url-install-in').value.trim();
+            if (!url) return;
+            showToast('Fetching addon manifest…');
+            sendIpc({ type: 'couch_install_addon_url', url });
+            $('url-install-in').value = '';
+        });
+        pane.querySelectorAll('[data-pack]').forEach((b) => b.addEventListener('click', () => installSmartPack(b.dataset.pack)));
+    }
+
+    async function installSmartPack(pack) {
+        if (pack === 'essential') {
+            sendIpc({ type: 'couch_reset_addons' });
+            showToast('Restored Essential Free Pack', 'ok');
+            return;
+        }
+        const apiBase = String((state.settings || {}).community_catalog_url || 'https://stremio-addons.net/api/v0').replace(/\/+$/, '');
+        showToast('Pulling live community pack…');
+        try {
+            const cats = pack === 'http' ? ['http+streams']
+                : pack === 'debrid' ? ['debrid+support']
+                : ['anime', 'live+tv'];
+            const added = [];
+            for (const cat of cats) {
+                const res = await fetchJsonSmart(`${apiBase}/addons?category=${cat}&sort_by=stars&order=desc&limit=8&nsfw=exclude`);
+                const candidates = (res.addons || []).filter((a) => pack === 'debrid' || !((a.manifest || {}).behaviorHints || {}).configurationRequired).slice(0, pack === 'anime_tv' ? 2 : 3);
+                for (const a of candidates) {
+                    const m = a.manifest || {};
+                    if (!m.id || !a.manifestUrl) continue;
+                    added.push({
+                        id: m.id, name: m.name || a.slug, manifest_url: a.manifestUrl,
+                        version: m.version || '1.0.0', description: m.description || '',
+                        logo: m.logo || '', configure_url: a.configureUrl || '',
+                        enabled: true, manifest_json: m, builtin: false,
+                    });
+                }
+            }
+            if (added.length) {
+                sendIpc({ type: 'couch_import_addons', addons: added });
+                showToast(`Installed ${added.length} top community addon(s)!`, 'ok');
+            } else {
+                showToast('No matching addons found right now.', 'err');
+            }
+        } catch (e) {
+            showToast('Failed to pull pack: ' + e.message, 'err');
+        }
+    }
+
+    // ---- DISPLAY & FILTERS SETTINGS ----
+    function renderSettings() {
+        const s = state.settings || {};
+        const capLbl = display.effective_max_p > 0 ? display.effective_max_p + 'p' : 'Unlimited';
+        const main = $('couch-main');
+        main.innerHTML = `<h1 class="view-title">Display &amp; Stream Filters</h1>
+            <p class="view-sub">Grid detects the physical monitor your window is on and automatically caps or prioritizes stream quality — drag Grid to a 4K TV and 4K unlocks instantly.</p>
+            <div class="panel">
+                <div class="panel-title">Active Monitor Diagnostics</div>
+                <div class="stat-grid" style="margin-bottom:14px">
+                    <div class="stat-box"><div class="stat-label">Monitor</div><div class="stat-val">${esc(display.monitor_name)}</div></div>
+                    <div class="stat-box"><div class="stat-label">Physical Resolution</div><div class="stat-val">${display.physical_width} × ${display.physical_height}</div></div>
+                    <div class="stat-box"><div class="stat-label">Logical / Scale</div><div class="stat-val">${display.logical_width}×${display.logical_height} @ ${Number(display.scale_factor).toFixed(2)}×</div></div>
+                    <div class="stat-box"><div class="stat-label">Refresh Rate</div><div class="stat-val">${display.refresh_hz ? display.refresh_hz + ' Hz' : '—'}</div></div>
+                    <div class="stat-box"><div class="stat-label">Detected Tier</div><div class="stat-val" style="color:var(--accent-2)">${esc(display.tier_label)}</div></div>
+                    <div class="stat-box"><div class="stat-label">Active Stream Cap</div><div class="stat-val" style="color:var(--accent)">${capLbl}</div></div>
+                </div>
+                <button type="button" class="btn sm secondary" id="cs-refresh-disp">↻ Refresh Monitor Info</button>
+            </div>
+            <div class="grid-2">
+                <div class="panel">
+                    <div class="panel-title">Quality &amp; Monitor Matching</div>
+                    <div class="setting-row"><div><div class="setting-name">Resolution Mode</div><div class="setting-desc">Auto matches the monitor Grid is currently on.</div></div>
+                        <select class="sel-in" id="cs-res-mode">
+                            ${[['auto','Auto (Match Monitor)'],['2160p','Force 4K / 2160p'],['1440p','Force 1440p'],['1080p','Force 1080p'],['720p','Force 720p'],['480p','Force 480p'],['any','Any (No Cap)']].map(([v,l]) => `<option value="${v}" ${(s.resolution_mode || 'auto') === v ? 'selected' : ''}>${l}</option>`).join('')}
+                        </select></div>
+                    <div class="setting-row"><div><div class="setting-name">Resolution Policy</div><div class="setting-desc">Strict Cap hides higher resolutions; Prefer just ranks them lower.</div></div>
+                        <select class="sel-in" id="cs-res-pol">
+                            <option value="cap" ${(s.resolution_policy || 'cap') === 'cap' ? 'selected' : ''}>Strict Cap</option>
+                            <option value="prefer" ${s.resolution_policy === 'prefer' ? 'selected' : ''}>Prefer Match</option>
+                        </select></div>
+                    <div class="setting-row"><div><div class="setting-name">Allow 4K on 1440p Monitors</div><div class="setting-desc">Downscales sharper 4K streams on QHD displays.</div></div>
+                        <input type="checkbox" class="toggle" id="cs-4k-1440" ${s.allow_4k_on_1440p ? 'checked' : ''} /></div>
+                    <div class="setting-row"><div><div class="setting-name">Sort Order</div></div>
+                        <select class="sel-in" id="cs-sort">
+                            ${[['smart','Smart Match'],['resolution','Highest Resolution'],['size_asc','Smallest File'],['size_desc','Largest File'],['seeders','Most Seeders']].map(([v,l]) => `<option value="${v}" ${(s.sort_mode || 'smart') === v ? 'selected' : ''}>${l}</option>`).join('')}
+                        </select></div>
+                    <div class="setting-row"><div><div class="setting-name">Max File Size (GB)</div><div class="setting-desc">0 = unlimited.</div></div>
+                        <input type="number" min="0" step="0.5" class="text-in" style="width:110px;min-width:90px" id="cs-max-gb" value="${Number(s.max_size_gb) || 0}" /></div>
+                </div>
+                <div class="panel">
+                    <div class="panel-title">Release &amp; Playback Filters</div>
+                    <div class="setting-row"><div><div class="setting-name">Exclude CAM / TS / Screener</div></div><input type="checkbox" class="toggle" id="cs-cam" ${s.exclude_cam !== false ? 'checked' : ''} /></div>
+                    <div class="setting-row"><div><div class="setting-name">Exclude 3D Releases</div></div><input type="checkbox" class="toggle" id="cs-3d" ${s.exclude_3d !== false ? 'checked' : ''} /></div>
+                    <div class="setting-row"><div><div class="setting-name">Exclude Dolby Vision</div><div class="setting-desc">Avoids purple/green tint on non-DV PC monitors.</div></div><input type="checkbox" class="toggle" id="cs-dv" ${s.exclude_dolby_vision !== false ? 'checked' : ''} /></div>
+                    <div class="setting-row"><div><div class="setting-name">Exclude All HDR</div></div><input type="checkbox" class="toggle" id="cs-hdr" ${s.exclude_hdr ? 'checked' : ''} /></div>
+                    <div class="setting-row"><div><div class="setting-name">Prefer Direct Play / Cached</div></div><input type="checkbox" class="toggle" id="cs-direct" ${s.prefer_direct_play !== false ? 'checked' : ''} /></div>
+                    <div class="setting-row"><div><div class="setting-name">Hide Torrents Without Server</div></div><input type="checkbox" class="toggle" id="cs-hide-tor" ${s.hide_unplayable_torrents ? 'checked' : ''} /></div>
+                </div>
+            </div>
+            <div class="panel">
+                <div class="panel-title">Player, Subtitles &amp; External Players</div>
+                <div class="grid-2">
+                    <div>
+                        <div class="setting-row"><div><div class="setting-name">Auto-Play Best Stream</div></div><input type="checkbox" class="toggle" id="cs-autoplay" ${s.auto_play_best ? 'checked' : ''} /></div>
+                        <div class="setting-row"><div><div class="setting-name">Auto-Fullscreen Couch Mode</div></div><input type="checkbox" class="toggle" id="cs-autofs" ${s.auto_fullscreen ? 'checked' : ''} /></div>
+                        <div class="setting-row"><div><div class="setting-name">Include NSFW Addons in Store</div></div><input type="checkbox" class="toggle" id="cs-nsfw" ${s.include_nsfw_addons ? 'checked' : ''} /></div>
+                    </div>
+                    <div>
+                        <div class="setting-row"><div><div class="setting-name">Subtitle Language</div></div><input type="text" class="text-in" style="width:110px;min-width:90px" id="cs-sub-lang" value="${esc(s.subtitle_language || 'eng')}" /></div>
+                        <div class="setting-row"><div><div class="setting-name">Subtitle Size (px)</div></div><input type="number" min="16" max="56" class="text-in" style="width:110px;min-width:90px" id="cs-sub-px" value="${Number(s.subtitle_size_px) || 28}" /></div>
+                        <div class="setting-row"><div><div class="setting-name">External Player</div></div>
+                            <select class="sel-in" id="cs-ext-pl">
+                                <option value="builtin" ${(s.external_player || 'builtin') === 'builtin' ? 'selected' : ''}>Built-in Grid Player</option>
+                                <option value="mpv" ${s.external_player === 'mpv' ? 'selected' : ''}>MPV ${EXTERNAL_PLAYERS.includes('mpv') ? '(Detected)' : '(Not found)'}</option>
+                                <option value="vlc" ${s.external_player === 'vlc' ? 'selected' : ''}>VLC ${EXTERNAL_PLAYERS.includes('vlc') ? '(Detected)' : '(Not found)'}</option>
+                                <option value="system" ${s.external_player === 'system' ? 'selected' : ''}>System Default</option>
+                            </select></div>
+                    </div>
+                </div>
+                <div class="setting-row" style="border-bottom:none;padding-top:14px">
+                    <div><div class="setting-name">Local Stremio Streaming Server URL</div><div class="setting-desc">Optional: if Stremio Desktop / stremio-server runs locally, Grid streams torrent infoHashes natively.</div></div>
+                    <div style="display:flex;gap:8px;align-items:center">
+                        <input type="text" class="text-in" style="width:240px" id="cs-srv-url" value="${esc(s.streaming_server_url || 'http://127.0.0.1:11470')}" />
+                        <button type="button" class="btn sm secondary" id="cs-test-srv">Test</button>
+                    </div>
+                </div>
+            </div>`;
+
+        const save = () => {
+            const next = Object.assign({}, state.settings, {
+                resolution_mode: $('cs-res-mode').value,
+                resolution_policy: $('cs-res-pol').value,
+                allow_4k_on_1440p: $('cs-4k-1440').checked,
+                sort_mode: $('cs-sort').value,
+                max_size_gb: Math.max(0, Number($('cs-max-gb').value) || 0),
+                exclude_cam: $('cs-cam').checked,
+                exclude_3d: $('cs-3d').checked,
+                exclude_dolby_vision: $('cs-dv').checked,
+                exclude_hdr: $('cs-hdr').checked,
+                prefer_direct_play: $('cs-direct').checked,
+                hide_unplayable_torrents: $('cs-hide-tor').checked,
+                auto_play_best: $('cs-autoplay').checked,
+                auto_fullscreen: $('cs-autofs').checked,
+                include_nsfw_addons: $('cs-nsfw').checked,
+                subtitle_language: $('cs-sub-lang').value.trim() || 'eng',
+                subtitle_size_px: Math.max(16, Math.min(56, Number($('cs-sub-px').value) || 28)),
+                external_player: $('cs-ext-pl').value,
+                streaming_server_url: $('cs-srv-url').value.trim() || 'http://127.0.0.1:11470',
+            });
+            state.settings = next;
+            applySubSize();
+            sendIpc({ type: 'couch_save_settings', settings: next });
+            showToast('Display & filter settings saved', 'ok');
+        };
+        ['cs-res-mode','cs-res-pol','cs-4k-1440','cs-sort','cs-max-gb','cs-cam','cs-3d','cs-dv','cs-hdr','cs-direct','cs-hide-tor','cs-autoplay','cs-autofs','cs-nsfw','cs-sub-lang','cs-sub-px','cs-ext-pl','cs-srv-url']
+            .forEach((id) => $(id).addEventListener('change', save));
+        $('cs-refresh-disp').addEventListener('click', () => sendIpc({ type: 'couch_refresh_display' }));
+        $('cs-test-srv').addEventListener('click', async () => {
+            save();
+            const ok = await checkStreamingServer();
+            showToast(ok ? 'Connected to local Stremio Streaming Server!' : 'Server not reachable at that URL', ok ? 'ok' : 'err');
+        });
+    }
+
+    // ---- TITLE DETAIL & STREAMS ----
+    async function openDetail(stub) {
+        currentDetail = {
+            meta: Object.assign({ id: stub.id, type: stub.type || 'movie', name: stub.name || stub.id, poster: stub.poster || '', background: stub.background || '', year: stub.year || '' }, stub),
+            selectedSeason: null,
+            selectedVideoId: stub.id,
+            rawStreams: null,
+            rankedStreams: [],
+            showFiltered: false,
+            loadingStreams: true,
+        };
+        $('detail-modal').classList.add('visible');
+        renderDetail();
+
+        // Fetch full metadata
+        const enabled = (state.addons || []).filter((a) => a.enabled);
+        for (const a of enabled) {
+            const m = await ensureManifest(a);
+            if (!manifestSupportsResource(m, 'meta', stub.type, stub.id)) continue;
+            try {
+                const res = await fetchJsonSmart(`${addonBaseUrl(a.manifest_url)}/meta/${encodeURIComponent(stub.type)}/${encodeURIComponent(stub.id)}.json`);
+                if (res && res.meta) {
+                    currentDetail.meta = Object.assign({}, currentDetail.meta, res.meta);
+                    break;
+                }
+            } catch (_) {}
+        }
+
+        const videos = Array.isArray(currentDetail.meta.videos) ? currentDetail.meta.videos : [];
+        if (videos.length && stub.type !== 'movie') {
+            const seasons = Array.from(new Set(videos.map((v) => v.season || 1))).sort((a, b) => a - b);
+            const prog = findWatchProgress(stub.id, stub.type);
+            currentDetail.selectedSeason = (prog && prog.season && seasons.includes(prog.season)) ? prog.season : seasons[0];
+            const firstEp = videos.find((v) => prog && prog.video_id === v.id) || videos.find((v) => (v.season || 1) === currentDetail.selectedSeason) || videos[0];
+            currentDetail.selectedVideoId = firstEp.id;
+        } else {
+            currentDetail.selectedVideoId = currentDetail.meta.id;
+        }
+        renderDetail();
+        await fetchStreamsForCurrentDetail();
+    }
+
+    async function fetchStreamsForCurrentDetail() {
+        if (!currentDetail) return;
+        const vid = currentDetail.selectedVideoId;
+        const type = currentDetail.meta.type || 'movie';
+        currentDetail.loadingStreams = true;
+        renderStreamsSection();
+
+        const enabled = (state.addons || []).filter((a) => a.enabled);
+        const collected = [];
+        await Promise.all(enabled.map(async (a) => {
+            const m = await ensureManifest(a);
+            if (!manifestSupportsResource(m, 'stream', type, vid)) return;
+            try {
+                const res = await fetchJsonSmart(`${addonBaseUrl(a.manifest_url)}/stream/${encodeURIComponent(type)}/${encodeURIComponent(vid)}.json`);
+                for (const s of (res.streams || [])) {
+                    collected.push(Object.assign({}, s, { _addonName: a.name, _addonId: a.id }));
+                }
+            } catch (_) {}
+        }));
+
+        if (!currentDetail || currentDetail.selectedVideoId !== vid) return;
+        currentDetail.rawStreams = collected;
+        currentDetail.loadingStreams = false;
+        await rerankCurrentDetailStreams();
+    }
+
+    async function rerankCurrentDetailStreams() {
+        if (!currentDetail || !currentDetail.rawStreams) return;
+        const ranked = await rankStreamsNative(currentDetail.rawStreams);
+        if (!currentDetail) return;
+        currentDetail.rankedStreams = ranked;
+        renderStreamsSection();
+        if ((state.settings || {}).auto_play_best && ranked.length) {
+            const best = ranked.find((r) => !r.filtered_out && (r.meta.play_kind === 'direct' || r.meta.play_kind === 'hls' || r.meta.play_kind === 'torrent_server'));
+            if (best) startPlayback(best);
+        }
+    }
+
+    function renderDetail() {
+        if (!currentDetail) return;
+        const meta = currentDetail.meta;
+        const bg = meta.background || meta.poster || '';
+        const inLib = isInLibrary(meta.id, meta.type || 'movie');
+        const videos = Array.isArray(meta.videos) ? meta.videos : [];
+        const seasons = videos.length && meta.type !== 'movie'
+            ? Array.from(new Set(videos.map((v) => v.season || 1))).sort((a, b) => a - b) : [];
+        const seasonEps = seasons.length ? videos.filter((v) => (v.season || 1) === currentDetail.selectedSeason) : [];
+        const genres = Array.isArray(meta.genres) ? meta.genres.join(' • ') : '';
+        const cast = Array.isArray(meta.cast) ? meta.cast.slice(0, 5).join(', ') : '';
+
+        $('detail-sheet').innerHTML = `<div class="detail-hero" style="background-image:url('${esc(bg)}')">
+                <div class="hero-vignette"></div>
+                <button type="button" class="detail-close" id="dt-close" aria-label="Close">✕</button>
+                <div class="detail-poster">${meta.poster ? `<img src="${esc(meta.poster)}" alt="">` : ''}</div>
+                <div class="detail-info">
+                    <h2>${esc(meta.name || meta.id)}</h2>
+                    <div class="hero-meta">
+                        ${meta.imdbRating ? `<span>★ ${esc(meta.imdbRating)}</span>` : ''}
+                        ${formatYear(meta) ? `<span>${esc(formatYear(meta))}</span>` : ''}
+                        ${meta.runtime ? `<span>${esc(meta.runtime)}</span>` : ''}
+                        ${genres ? `<span>${esc(genres)}</span>` : ''}
+                    </div>
+                    <p class="hero-desc" style="-webkit-line-clamp:4">${esc(meta.description || '')}</p>
+                    ${cast ? `<div style="font-size:12px;color:#bfb7a6;margin-bottom:12px"><b>Cast:</b> ${esc(cast)}</div>` : ''}
+                    <div class="hero-actions">
+                        <button type="button" class="btn primary" id="dt-play-best">▶ Play Best</button>
+                        <button type="button" class="btn" id="dt-toggle-lib">${inLib ? '✓ In Watchlist' : '＋ Watchlist'}</button>
+                        ${(meta.trailers && meta.trailers[0] && meta.trailers[0].source) ? `<button type="button" class="btn secondary" id="dt-trailer">🎬 Trailer</button>` : ''}
+                    </div>
+                </div>
+            </div>
+            <div class="detail-body">
+                ${seasons.length ? `<div style="margin-bottom:18px">
+                    <div class="chip-row">${seasons.map((sn) => `<button type="button" class="chip ${sn === currentDetail.selectedSeason ? 'active' : ''}" data-sn="${sn}">Season ${sn}</button>`).join('')}</div>
+                    <div class="ep-grid">${seasonEps.map((ep) => `<button type="button" class="ep-card ${ep.id === currentDetail.selectedVideoId ? 'active' : ''}" data-ep="${esc(ep.id)}">
+                        <span class="ep-num">S${ep.season || 1}E${ep.episode || ep.number || 1}</span>
+                        <span class="ep-title">${esc(ep.title || ep.name || 'Episode ' + (ep.episode || ''))}</span>
+                        <span class="ep-ov">${esc(ep.overview || ep.description || '')}</span>
+                    </button>`).join('')}</div>
+                </div>` : ''}
+                <h3 class="shelf-title" style="margin-bottom:10px">Available Streams</h3>
+                <div id="dt-streams-box"></div>
+            </div>`;
+
+        $('dt-close').addEventListener('click', closeDetail);
+        $('dt-toggle-lib').addEventListener('click', () => {
+            sendIpc({ type: 'couch_toggle_library', item: { id: meta.id, item_type: meta.type || 'movie', name: meta.name || meta.id, poster: meta.poster || '', background: meta.background || '', year: formatYear(meta) } });
+            const btn = $('dt-toggle-lib');
+            btn.textContent = btn.textContent.includes('In Watchlist') ? '＋ Watchlist' : '✓ In Watchlist';
+        });
+        $('dt-play-best').addEventListener('click', () => {
+            const r = currentDetail.rankedStreams || [];
+            const pick = r.find((x) => !x.filtered_out) || r[0];
+            if (pick) startPlayback(pick);
+            else showToast('No streams available yet — install stream addons in Addons Hub.', 'err');
+        });
+        const tr = $('dt-trailer');
+        if (tr) tr.addEventListener('click', () => {
+            startPlayback({ raw: { name: 'Trailer', ytId: meta.trailers[0].source }, meta: { play_kind: 'youtube', resolution_label: 'Trailer' } });
+        });
+        $('detail-sheet').querySelectorAll('[data-sn]').forEach((b) => b.addEventListener('click', () => {
+            currentDetail.selectedSeason = Number(b.dataset.sn);
+            const first = videos.find((v) => (v.season || 1) === currentDetail.selectedSeason);
+            if (first) currentDetail.selectedVideoId = first.id;
+            renderDetail();
+            fetchStreamsForCurrentDetail();
+        }));
+        $('detail-sheet').querySelectorAll('[data-ep]').forEach((b) => b.addEventListener('click', () => {
+            currentDetail.selectedVideoId = b.dataset.ep;
+            renderDetail();
+            fetchStreamsForCurrentDetail();
+        }));
+        renderStreamsSection();
+    }
+
+    function renderStreamsSection() {
+        const box = $('dt-streams-box');
+        if (!box || !currentDetail) return;
+        if (currentDetail.loadingStreams) {
+            box.innerHTML = `<div class="empty-state">Querying stream addons &amp; applying ${esc(display.tier_label)} filters…</div>`;
+            return;
+        }
+        const all = currentDetail.rankedStreams || [];
+        const visible = all.filter((r) => !r.filtered_out);
+        const hidden = all.filter((r) => r.filtered_out);
+        const list = currentDetail.showFiltered ? all : visible;
+        const capText = display.effective_max_p > 0 ? display.effective_max_p + 'p' : 'Unlimited';
+
+        let html = `<div class="stream-banner">
+            <span>Showing <b>${visible.length}</b> of <b>${all.length}</b> streams • Monitor Cap: <b>${capText}</b> (${esc(display.tier_label)})</span>
+            ${hidden.length ? `<button type="button" class="btn sm" id="dt-toggle-filtered">${currentDetail.showFiltered ? 'Hide Filtered' : `Show Filtered (${hidden.length})`}</button>` : ''}
+        </div>`;
+
+        if (!list.length) {
+            html += `<div class="empty-state">${all.length ? 'All streams were filtered out by your current display/quality rules. Click <b>Show Filtered</b> or adjust Display &amp; Filters.' : 'No stream addons returned links for this title. Visit <b>Addons Hub → Community Store / Quick Packs</b> to install HTTP or Debrid stream addons.'}</div>`;
+        } else {
+            html += `<div class="stream-list">${list.map((r, idx) => {
+                const raw = r.raw || {};
+                const m = r.meta || {};
+                const title = [raw.name, raw.title || raw.description].filter(Boolean).join(' — ').replace(/\s+/g, ' ').slice(0, 180) || 'Stream';
+                const kindTag = m.play_kind === 'direct' ? '<span class="tag ok">Direct Play</span>'
+                    : m.play_kind === 'hls' ? '<span class="tag teal">HLS</span>'
+                    : m.play_kind === 'torrent_server' ? '<span class="tag teal">Local Server</span>'
+                    : m.play_kind === 'youtube' ? '<span class="tag accent">YouTube</span>'
+                    : '<span class="tag warn">External / P2P</span>';
+                return `<button type="button" class="stream-row ${r.filtered_out ? 'filtered' : ''}" data-play-idx="${idx}">
+                    <div class="stream-main">
+                        <div class="stream-title">${esc(title)}</div>
+                        <div class="stream-pills">
+                            ${kindTag}
+                            ${m.resolution_label ? `<span class="tag accent">${esc(m.resolution_label)}</span>` : ''}
+                            ${m.source ? `<span class="tag">${esc(m.source)}</span>` : ''}
+                            ${m.codec ? `<span class="tag">${esc(m.codec)}</span>` : ''}
+                            ${(m.hdr || []).map((h) => `<span class="tag teal">${esc(h)}</span>`).join('')}
+                            ${m.size_gb ? `<span class="tag">${m.size_gb.toFixed(2)} GB</span>` : ''}
+                            ${m.seeders != null ? `<span class="tag">👤 ${m.seeders}</span>` : ''}
+                            ${m.is_cached ? `<span class="tag ok">⚡ Cached</span>` : ''}
+                            ${raw._addonName ? `<span class="tag">${esc(raw._addonName)}</span>` : ''}
+                            ${(r.filter_reasons || []).map((rs) => `<span class="tag warn">${esc(rs)}</span>`).join('')}
+                        </div>
+                    </div>
+                    <span class="btn primary sm">▶</span>
+                </button>`;
+            }).join('')}</div>`;
+        }
+        box.innerHTML = html;
+        const tf = $('dt-toggle-filtered');
+        if (tf) tf.addEventListener('click', () => { currentDetail.showFiltered = !currentDetail.showFiltered; renderStreamsSection(); });
+        box.querySelectorAll('[data-play-idx]').forEach((b) => b.addEventListener('click', () => {
+            const pick = list[Number(b.dataset.playIdx)];
+            if (pick) startPlayback(pick);
+        }));
+    }
+
+    function closeDetail() {
+        $('detail-modal').classList.remove('visible');
+        currentDetail = null;
+    }
+
+    // ---- BUILT-IN VIDEO PLAYER ----
+    function resolvePlayableUrl(streamObj) {
+        const raw = streamObj.raw || {};
+        if (raw.url) return { kind: raw.url.toLowerCase().includes('.m3u8') ? 'hls' : 'direct', url: raw.url };
+        if (raw.infoHash) {
+            if (serverConnected) {
+                const srv = String((state.settings || {}).streaming_server_url || 'http://127.0.0.1:11470').replace(/\/+$/, '');
+                const idx = raw.fileIdx != null ? raw.fileIdx : 0;
+                return { kind: 'torrent_server', url: `${srv}/${raw.infoHash}/${idx}` };
+            }
+            return { kind: 'torrent_external', url: `magnet:?xt=urn:btih:${raw.infoHash}` };
+        }
+        if (raw.ytId) return { kind: 'youtube', url: `https://www.youtube-nocookie.com/embed/${encodeURIComponent(raw.ytId)}?autoplay=1&rel=0` };
+        if (raw.externalUrl) return { kind: 'external', url: raw.externalUrl };
+        return { kind: 'unknown', url: '' };
+    }
+
+    function showPlayerNotice(html) {
+        const n = $('player-notice');
+        if (!html) { n.classList.remove('visible'); n.innerHTML = ''; return; }
+        n.innerHTML = html;
+        n.classList.add('visible');
+    }
+
+    function bumpOsd() {
+        const osd = $('player-osd');
+        osd.classList.remove('hidden');
+        if (!playerState) return;
+        clearTimeout(playerState.osdTimer);
+        playerState.osdTimer = setTimeout(() => {
+            if (playerState && !playerState.drawer && !$('player-video').paused) {
+                osd.classList.add('hidden');
+            }
+        }, 3800);
+    }
+
+    function startPlayback(rankedStream) {
+        const target = resolvePlayableUrl(rankedStream);
+        const prefExt = (state.settings || {}).external_player || 'builtin';
+        if (target.kind === 'external' || target.kind === 'torrent_external') {
+            if (target.url) {
+                sendIpc({ type: 'couch_open_external', url: target.url, player: prefExt === 'builtin' ? 'system' : prefExt });
+            } else {
+                showToast('No playable link on this stream.', 'err');
+            }
+            return;
+        }
+        if (prefExt !== 'builtin' && (target.kind === 'direct' || target.kind === 'hls' || target.kind === 'torrent_server')) {
+            sendIpc({ type: 'couch_open_external', url: target.url, player: prefExt });
+            return;
+        }
+
+        const meta = currentDetail ? currentDetail.meta : { id: 'video', type: 'movie', name: 'Video' };
+        const videos = Array.isArray(meta.videos) ? meta.videos : [];
+        const activeVideo = currentDetail ? videos.find((v) => v.id === currentDetail.selectedVideoId) : null;
+        const vidId = activeVideo ? activeVideo.id : meta.id;
+
+        if (playerState && playerState.progressTimer) clearInterval(playerState.progressTimer);
+        if (playerState && playerState.vttUrl) URL.revokeObjectURL(playerState.vttUrl);
+
+        playerState = {
+            meta,
+            videoObj: activeVideo,
+            videoId: vidId,
+            stream: rankedStream,
+            streams: currentDetail ? (currentDetail.rankedStreams || []) : [rankedStream],
+            playUrl: target.url,
+            kind: target.kind,
+            subtitles: [],
+            vttUrl: null,
+            drawer: '',
+            progressTimer: 0,
+            osdTimer: 0,
+        };
+
+        const videoEl = $('player-video');
+        const iframeEl = $('player-iframe');
+        videoEl.querySelectorAll('track').forEach((t) => t.remove());
+        showPlayerNotice('');
+        $('player-drawer').classList.remove('visible');
+        $('couch-player').classList.add('visible');
+        $('player-title').textContent = meta.name || meta.id;
+        $('player-sub').textContent = activeVideo
+            ? `S${activeVideo.season || 1}E${activeVideo.episode || 1} — ${activeVideo.title || activeVideo.name || ''} • ${rankedStream.meta?.resolution_label || ''}`
+            : (rankedStream.meta?.resolution_label || '');
+
+        const hasNextEp = !!(activeVideo && videos.length && videos.findIndex((v) => v.id === activeVideo.id) < videos.length - 1);
+        $('pl-btn-next-ep').style.display = hasNextEp ? 'inline-flex' : 'none';
+
+        if (target.kind === 'youtube') {
+            videoEl.pause();
+            videoEl.style.display = 'none';
+            iframeEl.style.display = 'block';
+            iframeEl.src = target.url;
+        } else {
+            iframeEl.src = '';
+            iframeEl.style.display = 'none';
+            videoEl.style.display = 'block';
+            if (target.kind === 'hls' && !videoEl.canPlayType('application/vnd.apple.mpegurl')) {
+                showPlayerNotice(`<div>HLS stream (.m3u8) detected — this WebView may need an external player.</div><button type="button" class="btn primary sm" id="pn-launch-ext">↗ Open in External Player</button>`);
+                const bn = $('pn-launch-ext');
+                if (bn) bn.addEventListener('click', () => sendIpc({ type: 'couch_open_external', url: target.url, player: EXTERNAL_PLAYERS[0] || 'system' }));
+            }
+            videoEl.src = target.url;
+            const prog = findWatchProgress(meta.id, meta.type || 'movie');
+            if (prog && prog.position_sec > 15 && (!prog.video_id || prog.video_id === vidId)) {
+                videoEl.addEventListener('loadedmetadata', function resumeOnce() {
+                    videoEl.removeEventListener('loadedmetadata', resumeOnce);
+                    if (prog.position_sec < (videoEl.duration || Infinity) - 20) videoEl.currentTime = prog.position_sec;
+                });
+            }
+            videoEl.play().catch(() => {});
+            playerState.progressTimer = setInterval(saveWatchProgress, 10000);
+            loadSubtitlesForPlayer();
+        }
+        bumpOsd();
+    }
+
+    function saveWatchProgress() {
+        if (!playerState || playerState.kind === 'youtube') return;
+        const v = $('player-video');
+        if (!v || !v.duration || !isFinite(v.duration) || v.currentTime < 2) return;
+        const m = playerState.meta;
+        const ep = playerState.videoObj;
+        sendIpc({
+            type: 'couch_update_progress',
+            item: {
+                id: m.id, item_type: m.type || 'movie', name: m.name || m.id,
+                poster: m.poster || '', background: m.background || '', year: formatYear(m),
+                video_id: playerState.videoId,
+                season: ep ? (ep.season || 1) : null,
+                episode: ep ? (ep.episode || ep.number || 1) : null,
+                episode_title: ep ? (ep.title || ep.name || null) : null,
+                position_sec: v.currentTime, duration_sec: v.duration,
+            }
+        });
+    }
+
+    async function loadSubtitlesForPlayer() {
+        if (!playerState) return;
+        const m = playerState.meta;
+        const vid = playerState.videoId;
+        const enabled = (state.addons || []).filter((a) => a.enabled);
+        const subs = [];
+        await Promise.all(enabled.map(async (a) => {
+            const man = await ensureManifest(a);
+            if (!manifestSupportsResource(man, 'subtitles', m.type || 'movie', vid)) return;
+            try {
+                const res = await fetchJsonSmart(`${addonBaseUrl(a.manifest_url)}/subtitles/${encodeURIComponent(m.type || 'movie')}/${encodeURIComponent(vid)}.json`);
+                for (const sub of (res.subtitles || [])) subs.push(Object.assign({}, sub, { _addon: a.name }));
+            } catch (_) {}
+        }));
+        if (playerState && playerState.videoId === vid) playerState.subtitles = subs;
+    }
+
+    async function applySubtitle(sub) {
+        const videoEl = $('player-video');
+        videoEl.querySelectorAll('track').forEach((t) => t.remove());
+        if (playerState && playerState.vttUrl) { URL.revokeObjectURL(playerState.vttUrl); playerState.vttUrl = null; }
+        if (!sub) { showToast('Subtitles turned off'); return; }
+        try {
+            const raw = await fetchTextSmart(sub.url);
+            const vtt = await srtToVttNative(raw);
+            const blobUrl = URL.createObjectURL(new Blob([vtt], { type: 'text/vtt' }));
+            playerState.vttUrl = blobUrl;
+            const tr = document.createElement('track');
+            tr.kind = 'subtitles';
+            tr.label = sub.lang || 'Sub';
+            tr.srclang = (sub.lang || 'en').slice(0, 2);
+            tr.src = blobUrl;
+            tr.default = true;
+            videoEl.appendChild(tr);
+            setTimeout(() => { if (tr.track) tr.track.mode = 'showing'; }, 60);
+            showToast(`Loaded subtitle: ${sub.lang || 'Track'}`, 'ok');
+        } catch (e) {
+            showToast('Subtitle load failed: ' + e.message, 'err');
+        }
+    }
+
+    function toggleDrawer(kind) {
+        if (!playerState) return;
+        const dr = $('player-drawer');
+        if (playerState.drawer === kind) {
+            playerState.drawer = ''; dr.classList.remove('visible'); return;
+        }
+        playerState.drawer = kind;
+        if (kind === 'subs') {
+            const subs = playerState.subtitles || [];
+            dr.innerHTML = `<div class="panel-title">Subtitles (${subs.length})</div>
+                <button type="button" class="btn sm" data-sub-idx="-1">Off</button>
+                ${subs.slice(0, 50).map((s, i) => `<button type="button" class="btn sm" style="justify-content:flex-start" data-sub-idx="${i}">${esc(s.lang || 'Track')} • ${esc(s._addon || '')}</button>`).join('')}
+                ${subs.length ? '' : '<div style="color:var(--ink-3);font-size:13px">No subtitles found for this video.</div>'}`;
+            dr.querySelectorAll('[data-sub-idx]').forEach((b) => b.addEventListener('click', () => {
+                const i = Number(b.dataset.subIdx);
+                applySubtitle(i < 0 ? null : subs[i]);
+                toggleDrawer('subs');
+            }));
+        } else {
+            const list = playerState.streams || [];
+            dr.innerHTML = `<div class="panel-title">Switch Source (${list.length})</div>
+                ${list.slice(0, 30).map((r, i) => `<button type="button" class="btn sm" style="justify-content:flex-start;text-align:left" data-sw-idx="${i}">${esc((r.meta?.resolution_label || '') + ' ' + (r.raw?.name || r.raw?.title || 'Stream')).slice(0, 60)}</button>`).join('')}`;
+            dr.querySelectorAll('[data-sw-idx]').forEach((b) => b.addEventListener('click', () => {
+                const pick = list[Number(b.dataset.swIdx)];
+                toggleDrawer('sources');
+                if (pick) startPlayback(pick);
+            }));
+        }
+        dr.classList.add('visible');
+        bumpOsd();
+    }
+
+    function closePlayer() {
+        saveWatchProgress();
+        if (playerState) {
+            clearInterval(playerState.progressTimer);
+            clearTimeout(playerState.osdTimer);
+            if (playerState.vttUrl) URL.revokeObjectURL(playerState.vttUrl);
+        }
+        playerState = null;
+        const v = $('player-video');
+        v.pause(); v.removeAttribute('src'); v.load();
+        $('player-iframe').src = '';
+        $('player-drawer').classList.remove('visible');
+        $('couch-player').classList.remove('visible');
+    }
+
+    const vEl = $('player-video');
+    vEl.addEventListener('timeupdate', () => {
+        if (!vEl.duration || !isFinite(vEl.duration)) return;
+        $('pl-seek').value = String((vEl.currentTime / vEl.duration) * 100);
+        $('pl-time').textContent = `${formatTime(vEl.currentTime)} / ${formatTime(vEl.duration)}`;
+    });
+    vEl.addEventListener('play', () => { $('pl-btn-play').textContent = '⏸ Pause'; bumpOsd(); });
+    vEl.addEventListener('pause', () => { $('pl-btn-play').textContent = '▶ Play'; saveWatchProgress(); bumpOsd(); });
+    vEl.addEventListener('error', () => {
+        if (!playerState || playerState.kind === 'youtube') return;
+        showPlayerNotice(`<div>Codec or network error in built-in player. Try another source or open externally.</div>
+            <div style="display:flex;gap:8px"><button type="button" class="btn sm" id="pn-sw">⚡ Switch Source</button>
+            <button type="button" class="btn primary sm" id="pn-ext">↗ Open Externally</button></div>`);
+        $('pn-sw')?.addEventListener('click', () => { showPlayerNotice(''); toggleDrawer('sources'); });
+        $('pn-ext')?.addEventListener('click', () => sendIpc({ type: 'couch_open_external', url: playerState.playUrl, player: EXTERNAL_PLAYERS[0] || 'system' }));
+    });
+    $('player-stage').addEventListener('mousemove', bumpOsd);
+    $('pl-btn-play').addEventListener('click', () => { if (vEl.paused) vEl.play().catch(() => {}); else vEl.pause(); });
+    $('pl-btn-back15').addEventListener('click', () => { vEl.currentTime = Math.max(0, vEl.currentTime - 15); bumpOsd(); });
+    $('pl-btn-fwd15').addEventListener('click', () => { vEl.currentTime = Math.min(vEl.duration || 0, vEl.currentTime + 15); bumpOsd(); });
+    $('pl-btn-mute').addEventListener('click', () => { vEl.muted = !vEl.muted; $('pl-btn-mute').textContent = vEl.muted ? '🔇' : '🔊'; bumpOsd(); });
+    $('pl-speed').addEventListener('change', (e) => { vEl.playbackRate = Number(e.target.value) || 1; bumpOsd(); });
+    $('pl-seek').addEventListener('input', (e) => {
+        if (vEl.duration && isFinite(vEl.duration)) vEl.currentTime = (Number(e.target.value) / 100) * vEl.duration;
+        bumpOsd();
+    });
+    $('pl-btn-fs').addEventListener('click', () => sendIpc({ type: 'toggle_fullscreen' }));
+    $('pl-btn-subs').addEventListener('click', () => toggleDrawer('subs'));
+    $('pl-btn-sources').addEventListener('click', () => toggleDrawer('sources'));
+    $('pl-btn-ext').addEventListener('click', () => {
+        if (playerState && playerState.playUrl) sendIpc({ type: 'couch_open_external', url: playerState.playUrl, player: EXTERNAL_PLAYERS[0] || 'system' });
+    });
+    $('pl-btn-close').addEventListener('click', closePlayer);
+    $('pl-btn-next-ep').addEventListener('click', async () => {
+        if (!playerState || !playerState.videoObj) return;
+        const videos = Array.isArray(playerState.meta.videos) ? playerState.meta.videos : [];
+        const i = videos.findIndex((v) => v.id === playerState.videoObj.id);
+        if (i >= 0 && i + 1 < videos.length) {
+            const next = videos[i + 1];
+            closePlayer();
+            if (currentDetail) {
+                currentDetail.selectedSeason = next.season || 1;
+                currentDetail.selectedVideoId = next.id;
+                renderDetail();
+                await fetchStreamsForCurrentDetail();
+            }
+        }
+    });
+
+    // Keyboard shortcuts
+    window.addEventListener('keydown', (e) => {
+        if (playerState) {
+            if (e.key === 'Escape') { closePlayer(); return; }
+            if (e.key === ' ' || e.key.toLowerCase() === 'k') { e.preventDefault(); $('pl-btn-play').click(); return; }
+            if (e.key === 'ArrowLeft') { e.preventDefault(); $('pl-btn-back15').click(); return; }
+            if (e.key === 'ArrowRight') { e.preventDefault(); $('pl-btn-fwd15').click(); return; }
+            if (e.key.toLowerCase() === 'm') { $('pl-btn-mute').click(); return; }
+            if (e.key.toLowerCase() === 'c') { toggleDrawer('subs'); return; }
+            return;
+        }
+        if (e.key === 'Escape' && currentDetail) { closeDetail(); return; }
+    });
+
+    // ---- 10-Foot Spatial Focus & Controller API ----
+    let focusedEl = null;
+    function getScopeRoot() {
+        if (playerState) return $('couch-player');
+        if (currentDetail) return $('detail-modal');
+        return document.body;
+    }
+    function focusablesInScope() {
+        const root = getScopeRoot();
+        return Array.from(root.querySelectorAll('button:not([disabled]), input:not([type="hidden"]), select'))
+            .filter((el) => {
+                const r = el.getBoundingClientRect();
+                return r.width > 6 && r.height > 6 && window.getComputedStyle(el).visibility !== 'hidden';
+            });
+    }
+    function setFocused(el) {
+        if (focusedEl) focusedEl.classList.remove('couch-focus');
+        focusedEl = el;
+        if (focusedEl) {
+            focusedEl.classList.add('couch-focus');
+            try { focusedEl.scrollIntoView({ behavior: 'smooth', block: 'nearest', inline: 'nearest' }); } catch (_) {}
+        }
+    }
+    function spatialMove(dir) {
+        const list = focusablesInScope();
+        if (!list.length) return;
+        if (!focusedEl || !list.includes(focusedEl)) { setFocused(list[0]); return; }
+        const cur = focusedEl.getBoundingClientRect();
+        const cx = cur.left + cur.width / 2;
+        const cy = cur.top + cur.height / 2;
+        let best = null, bestScore = Infinity;
+        for (const el of list) {
+            if (el === focusedEl) continue;
+            const r = el.getBoundingClientRect();
+            const ex = r.left + r.width / 2;
+            const ey = r.top + r.height / 2;
+            const dx = ex - cx, dy = ey - cy;
+            const primary = dir === 'right' ? dx : dir === 'left' ? -dx : dir === 'down' ? dy : -dy;
+            if (primary <= 4) continue;
+            const ortho = (dir === 'left' || dir === 'right') ? Math.abs(dy) : Math.abs(dx);
+            const score = primary + ortho * 2.4;
+            if (score < bestScore) { bestScore = score; best = el; }
+        }
+        if (best) setFocused(best);
+    }
+
+    window.__pacCouchCtrl = {
+        handleButton(button, pressed) {
+            if (!pressed) return true;
+            if (playerState) {
+                bumpOsd();
+                if (button === 'a') { $('pl-btn-play').click(); return true; }
+                if (button === 'b') { if (playerState.drawer) toggleDrawer(playerState.drawer); else closePlayer(); return true; }
+                if (button === 'dpad_left') { $('pl-btn-back15').click(); return true; }
+                if (button === 'dpad_right') { $('pl-btn-fwd15').click(); return true; }
+                if (button === 'y') { toggleDrawer('subs'); return true; }
+                if (button === 'x') { toggleDrawer('sources'); return true; }
+                if (button === 'select') { sendIpc({ type: 'toggle_fullscreen' }); return true; }
+                return false;
+            }
+            if (button === 'dpad_up' || button === 'dpad_down' || button === 'dpad_left' || button === 'dpad_right') {
+                spatialMove(button.replace('dpad_', ''));
+                return true;
+            }
+            if (button === 'a') {
+                if (focusedEl && document.contains(focusedEl)) {
+                    if (focusedEl.tagName === 'INPUT' && focusedEl.type === 'text') {
+                        sendIpc({ type: 'controller_open_osk', source: 'page', value: focusedEl.value, placeholder: focusedEl.placeholder || '' });
+                    } else {
+                        focusedEl.click();
+                    }
+                } else {
+                    const list = focusablesInScope();
+                    if (list[0]) setFocused(list[0]);
+                }
+                return true;
+            }
+            if (button === 'b') {
+                if (currentDetail) { closeDetail(); return true; }
+                return true;
+            }
+            if (button === 'lb' || button === 'rb') {
+                if (currentDetail) return true;
+                const i = VIEWS.indexOf(activeView);
+                const next = (i + (button === 'rb' ? 1 : -1) + VIEWS.length) % VIEWS.length;
+                switchView(VIEWS[next]);
+                return true;
+            }
+            if (button === 'x') {
+                switchView('search');
+                setTimeout(() => $('search-input')?.focus(), 80);
+                return true;
+            }
+            if (button === 'select') {
+                sendIpc({ type: 'toggle_fullscreen' });
+                return true;
+            }
+            // Let Start open Grid's global Controller Command Deck.
+            return false;
+        }
+    };
+
+    // Boot
+    updateHud();
+    checkStreamingServer();
+    loadHome();
+})();
+</script>
+</body>
+</html>

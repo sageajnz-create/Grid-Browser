@@ -2,6 +2,7 @@
 
 mod adblock;
 mod browser_import;
+mod couch;
 mod credential_store;
 mod default_browser;
 mod diagnostics;
@@ -34,6 +35,7 @@ use wry::http::{Response, StatusCode};
 use wry::{Rect, WebContext, WebView, WebViewBuilder};
 
 const CHROME_HTML: &str = include_str!("../assets/chrome.html");
+const COUCH_HTML: &str = include_str!("../assets/couch.html");
 
 /// The split-view divider strip (Windows and other non-Linux
 /// platforms; Linux draws a native GTK divider instead). A thin
@@ -210,7 +212,8 @@ const SHORTCUT_INIT_SCRIPT: &str = r#"
             const isChrome = p === 'grid-chrome:' || h === 'grid-chrome.index.html' || p === 'pacbrowse-chrome:' || h === 'pacbrowse-chrome.index.html';
             const isNewTab = (p === 'grid:' && h === 'newtab') || h.startsWith('grid.newtab') || (p === 'pacbrowse:' && h === 'newtab') || h.startsWith('pacbrowse.newtab');
             const isArcade = (p === 'grid:' && h === 'arcade') || h.startsWith('grid.arcade') || (p === 'pacbrowse:' && h === 'arcade') || h.startsWith('pacbrowse.arcade');
-            if (!isChrome && !isNewTab && !isArcade) {
+            const isCouch = (p === 'grid:' && h === 'couch') || h.startsWith('grid.couch');
+            if (!isChrome && !isNewTab && !isArcade && !isCouch) {
                 window.ipc.postMessage(JSON.stringify({ type: 'shortcut', action: 'escape_focus' }));
             }
             return;
@@ -231,6 +234,7 @@ const SHORTCUT_INIT_SCRIPT: &str = r#"
         else if (e.ctrlKey && e.shiftKey && k === 'e') action = 'open_extensions_panel';
         else if (e.altKey && e.shiftKey && k === 's') action = 'toggle_adblock';
         else if (e.altKey && !e.ctrlKey && !e.shiftKey && k === 'w') action = 'toggle_work_mode';
+        else if (e.altKey && !e.ctrlKey && !e.shiftKey && k === 'c') action = 'open_couch';
         else if (e.ctrlKey && e.key === 'ArrowLeft') action = 'prev_tab';
         else if (e.ctrlKey && e.key === 'ArrowRight') action = 'next_tab';
         else if (e.ctrlKey && (k === '=' || k === '+')) action = 'zoom_in';
@@ -554,6 +558,56 @@ enum IpcMsg {
     PrevTab,
     NextTab,
     LoadSfx { name: String },
+    OpenCouchMode,
+    CouchSaveSettings { settings: state::CouchSettings },
+    CouchInstallAddonUrl { url: String },
+    CouchInstallAddon { addon: state::CouchAddon },
+    CouchRemoveAddon { id_or_url: String },
+    CouchToggleAddon { id_or_url: String, enabled: bool },
+    CouchMoveAddon { id_or_url: String, delta: i32 },
+    CouchResetAddons,
+    CouchImportAddons { addons: Vec<state::CouchAddon> },
+    CouchToggleLibrary { item: state::CouchLibraryItem },
+    CouchUpdateProgress { item: state::CouchWatchItem },
+    CouchRemoveProgress { id: String },
+    CouchProxyFetch { req_id: String, url: String },
+    CouchRankStreams {
+        req_id: String,
+        streams: Vec<serde_json::Value>,
+        server_connected: bool,
+    },
+    CouchSrtToVtt { req_id: String, srt: String },
+    CouchOpenExternal { url: String, player: String },
+    CouchRefreshDisplay,
+}
+
+fn json_for_script<T: serde::Serialize>(val: &T) -> String {
+    serde_json::to_string(val)
+        .unwrap_or_else(|_| "{}".to_string())
+        .replace("</", "<\\/")
+}
+
+fn sync_couch_tabs(tabs: &[Tab], data: &BrowserData, display: &couch::DisplayProfile) {
+    let state_json = json_for_script(&data.couch);
+    let disp_json = json_for_script(display);
+    let js = format!(
+        "window.__onCouchStateUpdated && window.__onCouchStateUpdated({state_json}); window.__onCouchDisplayChanged && window.__onCouchDisplayChanged({disp_json});"
+    );
+    for t in tabs {
+        if t.url.starts_with("grid://couch") {
+            let _ = t.webview.evaluate_script(&js);
+        }
+    }
+}
+
+fn push_couch_display(tabs: &[Tab], display: &couch::DisplayProfile) {
+    let disp_json = json_for_script(display);
+    let js = format!("window.__onCouchDisplayChanged && window.__onCouchDisplayChanged({disp_json});");
+    for t in tabs {
+        if t.url.starts_with("grid://couch") {
+            let _ = t.webview.evaluate_script(&js);
+        }
+    }
 }
 
 fn collect_session_urls(tabs: &[Tab]) -> Vec<String> {
@@ -904,6 +958,7 @@ fn render_custom_page(
     data: &BrowserData,
     retry_url: &str,
     extensions: &[platform::BrowserExtensionInfo],
+    display: &couch::DisplayProfile,
 ) -> Response<Cow<'static, [u8]>> {
     let _s = perf::span_with("render_custom_page", page);
     if page == "favicon.ico" {
@@ -933,6 +988,22 @@ fn render_custom_page(
             prebaked_offline_base()
                 .replace("/*HIGH_SCORE*/0", &data.pacman.high_score.to_string())
                 .replace("/*RETRY_URL_JSON*/\"https://www.google.com\"", &retry_json)
+        }
+        "couch" => {
+            let couch_json = json_for_script(&data.couch);
+            let display_json = json_for_script(display);
+            let theme_json = json_for_script(&serde_json::json!({
+                "theme_accent": data.settings.theme_accent,
+                "theme_mode": data.settings.theme_mode,
+                "crt_enabled": data.settings.crt_enabled,
+                "work_mode": data.settings.work_mode,
+            }));
+            let players_json = json_for_script(&couch::detect_external_players());
+            COUCH_HTML
+                .replace("/*COUCH_STATE_JSON*/{}", &couch_json)
+                .replace("/*DISPLAY_PROFILE_JSON*/{}", &display_json)
+                .replace("/*THEME_JSON*/{}", &theme_json)
+                .replace("/*EXTERNAL_PLAYERS_JSON*/[]", &players_json)
         }
         "settings" | "bookmarks" | "history" | "downloads" => {
             let page_json = serde_json::to_string(page).unwrap_or_else(|_| "\"settings\"".to_string());
@@ -1046,11 +1117,13 @@ fn build_tab_webview(
     register_grid_protocol: bool,
     active_tab_atomic: &Arc<std::sync::atomic::AtomicU64>,
     extensions: &Arc<RwLock<Vec<platform::BrowserExtensionInfo>>>,
+    display_profile: &Arc<RwLock<couch::DisplayProfile>>,
 ) -> Option<WebView> {
     let data_proto = data.clone();
     let retry_proto = retry_urls.clone();
     let active_proto = active_tab_atomic.clone();
     let ext_proto = extensions.clone();
+    let disp_proto = display_profile.clone();
     let proxy_title = proxy.clone();
     let proxy_url = proxy.clone();
     let proxy_ipc = proxy.clone();
@@ -1077,6 +1150,14 @@ fn build_tab_webview(
         let proxy_pop = proxy.clone();
         let last_cross_site_popup_ms = std::sync::atomic::AtomicI64::new(0);
         builder = builder.with_new_window_req_handler(move |uri, features| {
+            // Intercept stremio:// addon install links into Grid Couch Mode.
+            if couch::is_stremio_install_url(&uri) {
+                let _ = proxy_pop.send_event(UserEvent::CouchInstallAddonUrl {
+                    url: uri,
+                    open_couch: true,
+                });
+                return wry::NewWindowResponse::Deny;
+            }
             // OAuth / SSO popups must stay real popups so the provider can
             // hand the token back to the opener script.
             if platform::is_auth_popup_url(&uri) {
@@ -1157,7 +1238,8 @@ fn build_tab_webview(
                 .unwrap_or_else(|| "https://www.google.com".to_string());
             let mut exts = ext_proto.read().map(|g| g.clone()).unwrap_or_default();
             merge_extension_pins(&mut exts, &guard);
-            let resp = render_custom_page(page, &guard, &retry, &exts);
+            let disp = disp_proto.read().map(|g| g.clone()).unwrap_or_default();
+            let resp = render_custom_page(page, &guard, &retry, &exts, &disp);
             drop(guard);
             // Keep `pending_restore_session` in memory until the user clicks
             // Restore or Dismiss: clearing it here made the Restore button a
@@ -1171,6 +1253,13 @@ fn build_tab_webview(
             let _ = proxy_title.send_event(UserEvent::PageTitleChanged { tab_id, title });
         })
         .with_navigation_handler(move |url| {
+            if couch::is_stremio_install_url(&url) {
+                let _ = proxy_nav.send_event(UserEvent::CouchInstallAddonUrl {
+                    url,
+                    open_couch: true,
+                });
+                return false;
+            }
             let clean = normalize_display_url(&url);
             {
                 let _bw = perf::blocker_write_span();
@@ -2652,6 +2741,10 @@ fn main() {
         .join("extensions");
     let cached_extensions: Arc<RwLock<Vec<platform::BrowserExtensionInfo>>> =
         Arc::new(RwLock::new(Vec::new()));
+    let display_profile: Arc<RwLock<couch::DisplayProfile>> = Arc::new(RwLock::new({
+        let g = data.read().unwrap();
+        couch::detect_display_profile(&window, &g.couch.settings)
+    }));
     {
         let _s = perf::span("startup.sync_extensions_call");
         platform::sync_extensions_folder(&chrome_webview, &extensions_dir, proxy.clone());
@@ -2701,13 +2794,20 @@ fn main() {
             true,
             &active_tab_atomic,
             &cached_extensions,
+            &display_profile,
         )
     }
     .expect("Failed to build initial tab WebView");
 
     let mut tabs = vec![Tab {
         id: first_tab_id,
-        title: if initial_url == "grid://newtab" { "New Tab".to_string() } else { initial_url.clone() },
+        title: if initial_url == "grid://newtab" {
+            "New Tab".to_string()
+        } else if initial_url == "grid://couch" {
+            "Couch Streamer".to_string()
+        } else {
+            initial_url.clone()
+        },
         url: initial_url,
         blocked_count: 0,
         zoom: 1.0,
@@ -2801,6 +2901,26 @@ fn main() {
                     chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open)
                 };
                 layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
+                let new_disp = {
+                    let g = data.read().unwrap();
+                    couch::detect_display_profile(&window, &g.couch.settings)
+                };
+                let changed_disp = {
+                    let mut dp = display_profile.write().unwrap();
+                    if dp.monitor_name != new_disp.monitor_name
+                        || dp.physical_width != new_disp.physical_width
+                        || dp.physical_height != new_disp.physical_height
+                        || dp.effective_max_p != new_disp.effective_max_p
+                    {
+                        *dp = new_disp.clone();
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if changed_disp {
+                    push_couch_display(&tabs, &new_disp);
+                }
             }
             Event::WindowEvent {
                 event: WindowEvent::Moved(_),
@@ -2824,6 +2944,26 @@ fn main() {
                         chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open)
                     };
                     layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
+                }
+                let new_disp = {
+                    let g = data.read().unwrap();
+                    couch::detect_display_profile(&window, &g.couch.settings)
+                };
+                let changed_disp = {
+                    let mut dp = display_profile.write().unwrap();
+                    if dp.monitor_name != new_disp.monitor_name
+                        || dp.physical_width != new_disp.physical_width
+                        || dp.physical_height != new_disp.physical_height
+                        || dp.effective_max_p != new_disp.effective_max_p
+                    {
+                        *dp = new_disp.clone();
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if changed_disp {
+                    push_couch_display(&tabs, &new_disp);
                 }
             }
             Event::UserEvent(ue) => match ue {
@@ -2966,6 +3106,8 @@ fn main() {
                             t.blocked_count = 0;
                             t.title = if url == "grid://newtab" {
                                 "New Tab".to_string()
+                            } else if url.starts_with("grid://couch") {
+                                "Couch Streamer".to_string()
                             } else if let Ok(parsed) = url::Url::parse(&url) {
                                 parsed
                                     .host_str()
@@ -3077,6 +3219,7 @@ fn main() {
                             cfg!(target_os = "windows"),
                             &active_tab_atomic,
                             &cached_extensions,
+                            &display_profile,
                         )
                     } {
                         Some(wv) => wv,
@@ -3087,9 +3230,14 @@ fn main() {
                         }
                     };
                     let is_newtab = url == "grid://newtab";
+                    let initial_title = if url.starts_with("grid://couch") {
+                        "Couch Streamer".to_string()
+                    } else {
+                        "New Tab".to_string()
+                    };
                     tabs.push(Tab {
                         id,
-                        title: "New Tab".to_string(),
+                        title: initial_title,
                         url,
                         blocked_count: 0,
                         zoom: 1.0,
@@ -3395,6 +3543,95 @@ fn main() {
                         proxy.clone(),
                     );
                 }
+                UserEvent::CouchFetchResult {
+                    tab_id,
+                    req_id,
+                    ok,
+                    body,
+                    error,
+                } => {
+                    let req_json = json_for_script(&req_id);
+                    let body_json = json_for_script(&body);
+                    let err_json = json_for_script(&error);
+                    let js = format!(
+                        "window.__onCouchFetchResult && window.__onCouchFetchResult({req_json}, {ok}, {body_json}, {err_json});"
+                    );
+                    if let Some(t) = tabs.iter().find(|t| t.id == tab_id) {
+                        let _ = t.webview.evaluate_script(&js);
+                    }
+                }
+                UserEvent::CouchInstallAddonUrl { url, open_couch } => {
+                    let proxy_inst = proxy.clone();
+                    std::thread::spawn(move || {
+                        let res = couch::fetch_addon_from_url(&url);
+                        match res {
+                            Ok(addon) => {
+                                let name = addon.name.clone();
+                                let _ = proxy_inst.send_event(UserEvent::CouchAddonInstalled {
+                                    ok: true,
+                                    message: format!("Installed {name}"),
+                                    addon: Some(addon),
+                                    open_couch,
+                                });
+                            }
+                            Err(err) => {
+                                let _ = proxy_inst.send_event(UserEvent::CouchAddonInstalled {
+                                    ok: false,
+                                    message: err,
+                                    addon: None,
+                                    open_couch,
+                                });
+                            }
+                        }
+                    });
+                }
+                UserEvent::CouchAddonInstalled {
+                    ok,
+                    message,
+                    addon,
+                    open_couch,
+                } => {
+                    if let Some(a) = addon {
+                        let mut g = data.write().unwrap();
+                        g.upsert_couch_addon(a);
+                        let dp = display_profile.read().unwrap().clone();
+                        sync_couch_tabs(&tabs, &g, &dp);
+                    }
+                    let msg_json = json_for_script(&message);
+                    let js = format!(
+                        "window.__onCouchAddonStatus && window.__onCouchAddonStatus({ok}, {msg_json});"
+                    );
+                    for t in &tabs {
+                        if t.url.starts_with("grid://couch") {
+                            let _ = t.webview.evaluate_script(&js);
+                        }
+                    }
+                    if open_couch {
+                        if let Some(t) = tabs.iter().find(|t| t.url.starts_with("grid://couch")) {
+                            active_tab_id = t.id;
+                            active_tab_atomic.store(active_tab_id, std::sync::atomic::Ordering::Relaxed);
+                            let g = data.read().unwrap();
+                            let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
+                            invalidate_divider_z();
+                            layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
+                            sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
+                            let _ = t.webview.evaluate_script(&js);
+                        } else {
+                            let _ = proxy.send_event(UserEvent::OpenNewTab {
+                                url: "grid://couch".to_string(),
+                            });
+                        }
+                    }
+                }
+                UserEvent::CouchExternalPlayerResult { tab_id, ok, message } => {
+                    let msg_json = json_for_script(&message);
+                    let js = format!(
+                        "window.__onCouchExternalResult && window.__onCouchExternalResult({ok}, {msg_json});"
+                    );
+                    if let Some(t) = tabs.iter().find(|t| t.id == tab_id) {
+                        let _ = t.webview.evaluate_script(&js);
+                    }
+                }
                 UserEvent::ResizeSplit { ratio } => {
                     let clamped = split_view::clamp_ratio(ratio);
                     if let Some(sg) = split_groups
@@ -3483,13 +3720,20 @@ fn main() {
                                 let g = data.read().unwrap();
                                 resolve_omnibox_input(&url, &g.settings.search_engine)
                             };
-                            if let Some(t) = tabs.iter_mut().find(|t| t.id == active_tab_id) {
-                                t.url = resolved.clone();
-                                t.blocked_count = 0;
-                                let _ = t.webview.load_url(&to_webview_url(&resolved));
+                            if couch::is_stremio_install_url(&resolved) {
+                                let _ = proxy.send_event(UserEvent::CouchInstallAddonUrl {
+                                    url: resolved,
+                                    open_couch: true,
+                                });
+                            } else {
+                                if let Some(t) = tabs.iter_mut().find(|t| t.id == active_tab_id) {
+                                    t.url = resolved.clone();
+                                    t.blocked_count = 0;
+                                    let _ = t.webview.load_url(&to_webview_url(&resolved));
+                                }
+                                let g = data.read().unwrap();
+                                sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                             }
-                            let g = data.read().unwrap();
-                            sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                         }
                         IpcMsg::NavBack => {
                             if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
@@ -5206,6 +5450,253 @@ fn main() {
                                 }
                             }
                         }
+                        IpcMsg::OpenCouchMode => {
+                            let auto_fs = {
+                                let g = data.read().unwrap();
+                                g.couch.settings.auto_fullscreen
+                            };
+                            let new_disp = {
+                                let g = data.read().unwrap();
+                                couch::detect_display_profile(&window, &g.couch.settings)
+                            };
+                            *display_profile.write().unwrap() = new_disp.clone();
+                            if let Some(t) = tabs.iter().find(|t| t.url.starts_with("grid://couch")) {
+                                active_tab_id = t.id;
+                                active_tab_atomic.store(active_tab_id, std::sync::atomic::Ordering::Relaxed);
+                                dropdown_extra = 0;
+                                CHROME_DROPDOWN_RECT.with(|c| c.set(None));
+                                let g = data.read().unwrap();
+                                let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
+                                invalidate_divider_z();
+                                layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
+                                sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
+                                push_couch_display(&tabs, &new_disp);
+                                let _ = t.webview.focus();
+                            } else {
+                                let _ = proxy.send_event(UserEvent::OpenNewTab {
+                                    url: "grid://couch".to_string(),
+                                });
+                            }
+                            if auto_fs && !FULLSCREEN_ACTIVE.load(std::sync::atomic::Ordering::Relaxed) {
+                                let _ = proxy.send_event(UserEvent::FullscreenChanged {
+                                    fullscreen: true,
+                                });
+                            }
+                        }
+                        IpcMsg::CouchSaveSettings { settings } => {
+                            let (new_disp, g_snap) = {
+                                let mut g = data.write().unwrap();
+                                g.couch.settings = settings;
+                                g.save();
+                                let disp = couch::detect_display_profile(&window, &g.couch.settings);
+                                (disp, g.clone())
+                            };
+                            *display_profile.write().unwrap() = new_disp.clone();
+                            sync_couch_tabs(&tabs, &g_snap, &new_disp);
+                        }
+                        IpcMsg::CouchInstallAddonUrl { url } => {
+                            let _ = proxy.send_event(UserEvent::CouchInstallAddonUrl {
+                                url,
+                                open_couch: false,
+                            });
+                        }
+                        IpcMsg::CouchInstallAddon { addon } => {
+                            let name = addon.name.clone();
+                            let g_snap = {
+                                let mut g = data.write().unwrap();
+                                g.upsert_couch_addon(addon);
+                                g.clone()
+                            };
+                            let dp = display_profile.read().unwrap().clone();
+                            sync_couch_tabs(&tabs, &g_snap, &dp);
+                            let msg_json = json_for_script(&format!("Installed {name}"));
+                            let js = format!(
+                                "window.__onCouchAddonStatus && window.__onCouchAddonStatus(true, {msg_json});"
+                            );
+                            for t in &tabs {
+                                if t.url.starts_with("grid://couch") {
+                                    let _ = t.webview.evaluate_script(&js);
+                                }
+                            }
+                        }
+                        IpcMsg::CouchRemoveAddon { id_or_url } => {
+                            let g_snap = {
+                                let mut g = data.write().unwrap();
+                                g.remove_couch_addon(&id_or_url);
+                                g.clone()
+                            };
+                            let dp = display_profile.read().unwrap().clone();
+                            sync_couch_tabs(&tabs, &g_snap, &dp);
+                        }
+                        IpcMsg::CouchToggleAddon { id_or_url, enabled } => {
+                            let g_snap = {
+                                let mut g = data.write().unwrap();
+                                g.set_couch_addon_enabled(&id_or_url, enabled);
+                                g.clone()
+                            };
+                            let dp = display_profile.read().unwrap().clone();
+                            sync_couch_tabs(&tabs, &g_snap, &dp);
+                        }
+                        IpcMsg::CouchMoveAddon { id_or_url, delta } => {
+                            let g_snap = {
+                                let mut g = data.write().unwrap();
+                                g.move_couch_addon(&id_or_url, delta);
+                                g.clone()
+                            };
+                            let dp = display_profile.read().unwrap().clone();
+                            sync_couch_tabs(&tabs, &g_snap, &dp);
+                        }
+                        IpcMsg::CouchResetAddons => {
+                            let g_snap = {
+                                let mut g = data.write().unwrap();
+                                g.reset_couch_addons_to_defaults();
+                                g.clone()
+                            };
+                            let dp = display_profile.read().unwrap().clone();
+                            sync_couch_tabs(&tabs, &g_snap, &dp);
+                        }
+                        IpcMsg::CouchImportAddons { addons } => {
+                            let count = addons.len();
+                            let g_snap = {
+                                let mut g = data.write().unwrap();
+                                for a in addons {
+                                    if !a.manifest_url.trim().is_empty() && !a.id.trim().is_empty() {
+                                        g.upsert_couch_addon(a);
+                                    }
+                                }
+                                g.clone()
+                            };
+                            let dp = display_profile.read().unwrap().clone();
+                            sync_couch_tabs(&tabs, &g_snap, &dp);
+                            let msg_json = json_for_script(&format!("Imported {count} addon(s)"));
+                            let js = format!(
+                                "window.__onCouchAddonStatus && window.__onCouchAddonStatus(true, {msg_json});"
+                            );
+                            for t in &tabs {
+                                if t.url.starts_with("grid://couch") {
+                                    let _ = t.webview.evaluate_script(&js);
+                                }
+                            }
+                        }
+                        IpcMsg::CouchToggleLibrary { item } => {
+                            let g_snap = {
+                                let mut g = data.write().unwrap();
+                                g.toggle_couch_library_item(item);
+                                g.clone()
+                            };
+                            let dp = display_profile.read().unwrap().clone();
+                            sync_couch_tabs(&tabs, &g_snap, &dp);
+                        }
+                        IpcMsg::CouchUpdateProgress { item } => {
+                            let g_snap = {
+                                let mut g = data.write().unwrap();
+                                g.upsert_couch_watch_progress(item);
+                                g.clone()
+                            };
+                            let dp = display_profile.read().unwrap().clone();
+                            sync_couch_tabs(&tabs, &g_snap, &dp);
+                        }
+                        IpcMsg::CouchRemoveProgress { id } => {
+                            let g_snap = {
+                                let mut g = data.write().unwrap();
+                                g.remove_couch_watch_progress(&id);
+                                g.clone()
+                            };
+                            let dp = display_profile.read().unwrap().clone();
+                            sync_couch_tabs(&tabs, &g_snap, &dp);
+                        }
+                        IpcMsg::CouchProxyFetch { req_id, url } => {
+                            let tid = page_tab_id.unwrap_or(active_tab_id);
+                            let allowed_local = {
+                                let g = data.read().unwrap();
+                                let s = g.couch.settings.streaming_server_url.trim().to_string();
+                                if s.is_empty() { None } else { Some(s) }
+                            };
+                            let proxy_fetch = proxy.clone();
+                            std::thread::spawn(move || {
+                                match couch::proxy_fetch_text(&url, allowed_local.as_deref()) {
+                                    Ok(body) => {
+                                        let _ = proxy_fetch.send_event(UserEvent::CouchFetchResult {
+                                            tab_id: tid,
+                                            req_id,
+                                            ok: true,
+                                            body,
+                                            error: String::new(),
+                                        });
+                                    }
+                                    Err(err) => {
+                                        let _ = proxy_fetch.send_event(UserEvent::CouchFetchResult {
+                                            tab_id: tid,
+                                            req_id,
+                                            ok: false,
+                                            body: String::new(),
+                                            error: err,
+                                        });
+                                    }
+                                }
+                            });
+                        }
+                        IpcMsg::CouchRankStreams {
+                            req_id,
+                            streams,
+                            server_connected,
+                        } => {
+                            let tid = page_tab_id.unwrap_or(active_tab_id);
+                            let settings = {
+                                let g = data.read().unwrap();
+                                g.couch.settings.clone()
+                            };
+                            let dp = display_profile.read().unwrap().clone();
+                            let ranked = couch::filter_and_rank_streams(
+                                &streams,
+                                &settings,
+                                &dp,
+                                server_connected,
+                            );
+                            let req_json = json_for_script(&req_id);
+                            let ranked_json = json_for_script(&ranked);
+                            let js = format!(
+                                "window.__onCouchStreamsRanked && window.__onCouchStreamsRanked({req_json}, {ranked_json});"
+                            );
+                            if let Some(t) = tabs.iter().find(|t| t.id == tid) {
+                                let _ = t.webview.evaluate_script(&js);
+                            }
+                        }
+                        IpcMsg::CouchSrtToVtt { req_id, srt } => {
+                            let tid = page_tab_id.unwrap_or(active_tab_id);
+                            let vtt = couch::srt_to_vtt(&srt);
+                            let req_json = json_for_script(&req_id);
+                            let vtt_json = json_for_script(&vtt);
+                            let js = format!(
+                                "window.__onCouchVttReady && window.__onCouchVttReady({req_json}, {vtt_json});"
+                            );
+                            if let Some(t) = tabs.iter().find(|t| t.id == tid) {
+                                let _ = t.webview.evaluate_script(&js);
+                            }
+                        }
+                        IpcMsg::CouchOpenExternal { url, player } => {
+                            let tid = page_tab_id.unwrap_or(active_tab_id);
+                            let proxy_ext = proxy.clone();
+                            std::thread::spawn(move || {
+                                let (ok, message) = match couch::launch_external_player(&url, &player) {
+                                    Ok(m) => (true, m),
+                                    Err(e) => (false, e),
+                                };
+                                let _ = proxy_ext.send_event(UserEvent::CouchExternalPlayerResult {
+                                    tab_id: tid,
+                                    ok,
+                                    message,
+                                });
+                            });
+                        }
+                        IpcMsg::CouchRefreshDisplay => {
+                            let new_disp = {
+                                let g = data.read().unwrap();
+                                couch::detect_display_profile(&window, &g.couch.settings)
+                            };
+                            *display_profile.write().unwrap() = new_disp.clone();
+                            push_couch_display(&tabs, &new_disp);
+                        }
                         IpcMsg::Shortcut { action } => match action.as_str() {
                             "new_tab" => {
                                 let _ = proxy.send_event(UserEvent::OpenNewTab {
@@ -5313,6 +5804,11 @@ fn main() {
                             "toggle_work_mode" => {
                                 let _ = proxy.send_event(UserEvent::ChromeIpc(
                                     serde_json::json!({ "type": "toggle_work_mode" }).to_string(),
+                                ));
+                            }
+                            "open_couch" => {
+                                let _ = proxy.send_event(UserEvent::ChromeIpc(
+                                    serde_json::json!({ "type": "open_couch_mode" }).to_string(),
                                 ));
                             }
                             "toggle_bookmark" => {
@@ -5772,6 +6268,7 @@ mod tests {
             "pm-debug-targets",
             "btn-adblock",
             "btn-update",
+            "btn-couch",
         ] {
             let attr = format!("id=\"{id}\"");
             assert!(CHROME_HTML.contains(&attr), "CHROME_HTML missing {attr}");
@@ -5845,6 +6342,7 @@ mod tests {
             "open_extensions_panel",
             "toggle_adblock",
             "toggle_work_mode",
+            "open_couch",
             "focus_omnibox",
         ] {
             assert!(
@@ -5908,5 +6406,77 @@ mod tests {
             serde_json::from_str(r#"{"type":"controller_native_state","active":false}"#)
                 .expect("deserialize active=false");
         assert!(matches!(off, IpcMsg::ControllerNativeState { active: false }));
+    }
+
+    #[test]
+    fn test_couch_html_and_render_contracts() {
+        for required in [
+            "__pacCouchCtrl",
+            "__onCouchDisplayChanged",
+            "__onCouchStateUpdated",
+            "__onCouchFetchResult",
+            "__onCouchStreamsRanked",
+            "__onCouchVttReady",
+            "__applyTheme",
+            "stremio-addons.net",
+            "id=\"couch-player\"",
+            "id=\"detail-modal\"",
+            "id=\"hud-monitor\"",
+            "COUCH_STATE_JSON",
+            "DISPLAY_PROFILE_JSON",
+            "THEME_JSON",
+            "EXTERNAL_PLAYERS_JSON",
+        ] {
+            assert!(
+                COUCH_HTML.contains(required),
+                "COUCH_HTML missing required marker `{required}`"
+            );
+        }
+        assert!(
+            !COUCH_HTML.contains("Segoe UI"),
+            "COUCH_HTML must not reference legacy `Segoe UI`"
+        );
+        assert!(
+            !COUCH_HTML.to_ascii_lowercase().contains("#fefce8"),
+            "COUCH_HTML must not reference legacy `#fefce8`"
+        );
+
+        let data = BrowserData::default();
+        let disp = couch::DisplayProfile {
+            physical_width: 3840,
+            physical_height: 2160,
+            tier_label: "4K UHD".to_string(),
+            recommended_max_p: 2160,
+            effective_max_p: 2160,
+            ..Default::default()
+        };
+        let resp = render_custom_page("couch", &data, "https://example.com", &[], &disp);
+        assert_eq!(resp.status(), StatusCode::OK);
+        let html = String::from_utf8(resp.body().to_vec()).expect("utf8 html");
+        assert!(html.contains("3840"));
+        assert!(html.contains("4K UHD"));
+        assert!(html.contains("com.linvo.cinemeta"));
+        assert!(!html.contains("/*COUCH_STATE_JSON*/{}"));
+        assert!(!html.contains("/*DISPLAY_PROFILE_JSON*/{}"));
+    }
+
+    #[test]
+    fn test_couch_ipc_deserialization() {
+        let open: IpcMsg = serde_json::from_str(r#"{"type":"open_couch_mode"}"#).unwrap();
+        assert!(matches!(open, IpcMsg::OpenCouchMode));
+        let inst: IpcMsg = serde_json::from_str(
+            r#"{"type":"couch_install_addon_url","url":"stremio://example.com/manifest.json"}"#,
+        )
+        .unwrap();
+        assert!(matches!(inst, IpcMsg::CouchInstallAddonUrl { .. }));
+        let rank: IpcMsg = serde_json::from_str(
+            r#"{"type":"couch_rank_streams","req_id":"r1","streams":[],"server_connected":false}"#,
+        )
+        .unwrap();
+        assert!(matches!(rank, IpcMsg::CouchRankStreams { .. }));
+        let vtt: IpcMsg =
+            serde_json::from_str(r#"{"type":"couch_srt_to_vtt","req_id":"v1","srt":"hi"}"#)
+                .unwrap();
+        assert!(matches!(vtt, IpcMsg::CouchSrtToVtt { .. }));
     }
 }
