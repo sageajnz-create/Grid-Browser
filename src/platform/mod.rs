@@ -83,33 +83,125 @@ pub fn is_auth_popup_url(url: &str) -> bool {
     let Ok(u) = url::Url::parse(url) else {
         return false;
     };
+    if !matches!(u.scheme(), "http" | "https") {
+        return false;
+    }
     let host = u.host_str().unwrap_or("").to_ascii_lowercase();
+    if host.is_empty() || crate::adblock::AdBlocker::is_blocked_domain(&host) {
+        return false;
+    }
     let path = u.path().to_ascii_lowercase();
-    let known_host = matches!(
+    let query = u.query().unwrap_or("").to_ascii_lowercase();
+    let exact_host = matches!(
         host.as_str(),
         "accounts.google.com"
             | "accounts.youtube.com"
+            | "payments.google.com"
+            | "pay.google.com"
+            | "wallet.google.com"
+            | "gds.google.com"
+            | "myaccount.google.com"
+            | "ogs.google.com"
+            | "one.google.com"
+            | "play.google.com"
             | "login.microsoftonline.com"
             | "login.live.com"
+            | "account.live.com"
+            | "account.microsoft.com"
             | "appleid.apple.com"
+            | "idmsa.apple.com"
             | "id.twitch.tv"
+            | "api.twitter.com"
+            | "id.atlassian.com"
+            | "steamcommunity.com"
+            | "account.battle.net"
+            | "oauth.battle.net"
+            | "auth.riotgames.com"
+            | "login.yahoo.com"
+            | "api.login.yahoo.com"
+            | "access.line.me"
+            | "challenges.cloudflare.com"
             | "auth0.com"
             | "okta.com"
+            | "duosecurity.com"
+            | "duo.com"
+            | "onelogin.com"
+            | "pingone.com"
+            | "pingidentity.com"
+            | "clerk.com"
+            | "clerk.accounts.dev"
+            | "firebaseapp.com"
+            | "amazoncognito.com"
+            | "b2clogin.com"
             | "paypal.com"
-            | "checkout.stripe.com"
-    ) || host.ends_with(".auth0.com")
-        || host.ends_with(".okta.com")
-        || host.ends_with(".paypal.com")
-        || (host == "github.com" && path.starts_with("/login/oauth"))
-        || (host.ends_with("facebook.com") && path.contains("/oauth"))
-        || (host == "discord.com" && path.starts_with("/oauth"))
-        || (host == "twitter.com" && path.contains("/oauth"))
-        || host == "api.twitter.com"
-        || (host == "twitch.tv" && path.contains("/oauth"));
-    known_host
+            | "stripe.com"
+            | "pay.shopify.com"
+            | "shop.app"
+    );
+    let suffix_host = [
+        ".auth0.com",
+        ".okta.com",
+        ".duosecurity.com",
+        ".duo.com",
+        ".onelogin.com",
+        ".pingone.com",
+        ".pingidentity.com",
+        ".clerk.accounts.dev",
+        ".clerk.com",
+        ".firebaseapp.com",
+        ".amazoncognito.com",
+        ".b2clogin.com",
+        ".microsoftonline.com",
+        ".paypal.com",
+        ".stripe.com",
+        ".braintreegateway.com",
+        ".adyen.com",
+        ".klarna.com",
+        ".afterpay.com",
+        ".paddle.com",
+        ".lemonsqueezy.com",
+    ]
+    .iter()
+    .any(|suf| host.ends_with(suf));
+    let provider_path = (host == "github.com"
+        && (path.starts_with("/login") || path.starts_with("/sessions/two-factor")))
+        || (host.ends_with("facebook.com")
+            && (path.contains("/oauth")
+                || path.contains("/dialog/oauth")
+                || path.contains("/checkpoint")))
+        || (host == "discord.com" && (path.starts_with("/oauth") || path.starts_with("/login")))
+        || ((host == "twitter.com" || host == "x.com" || host == "twitch.tv")
+            && (path.contains("/oauth") || path.contains("/i/flow/login")));
+    let oauth_query = query.contains("client_id=")
+        && (query.contains("redirect_uri=") || query.contains("response_type="));
+    let auth_path = matches!(path.as_str(), "/login" | "/sso" | "/auth")
         || path.contains("/oauth")
         || path.contains("/gsi/")
         || path.contains("/sso/")
+        || path.contains("/saml")
+        || path.contains("/openid")
+        || path.contains("/__/auth/")
+        || path.contains("/signin")
+        || path.contains("/sign-in")
+        || path.contains("/login/")
+        || path.contains("/log-in")
+        || path.contains("/reauth")
+        || path.contains("/authorize")
+        || path.contains("/authenticate")
+        || path.contains("/auth/")
+        || path.contains("/verify")
+        || path.contains("/verification")
+        || path.contains("/challenge")
+        || path.contains("/checkpoint")
+        || path.contains("/2fa")
+        || path.contains("/mfa")
+        || path.contains("/passkey")
+        || path.contains("/webauthn")
+        || path.contains("/3ds")
+        || path.contains("/3d_secure")
+        || path.contains("/buyflow")
+        || path.contains("/checkout");
+    exact_host || suffix_host || provider_path || oauth_query || auth_path
 }
 
 pub fn configure_webview_defaults(webview: &WebView) {

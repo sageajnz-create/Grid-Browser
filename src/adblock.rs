@@ -375,6 +375,26 @@ fn domain_matches_owned(host: &str, set: &HashSet<String>) -> bool {
 pub struct AdBlocker;
 
 impl AdBlocker {
+    /// Returns true if `host` (or any parent domain) is in the built-in ad/tracker blocklist.
+    pub fn is_blocked_domain(host: &str) -> bool {
+        let clean = host.trim().trim_end_matches('.');
+        if clean.is_empty() {
+            return false;
+        }
+        if clean.bytes().any(|b| b.is_ascii_uppercase()) {
+            let lower = clean.to_ascii_lowercase();
+            domain_matches_set(&lower, blocked_domain_set())
+        } else {
+            domain_matches_set(clean, blocked_domain_set())
+        }
+    }
+
+    /// Returns true if `url` contains a high-confidence popunder/click-redirector pattern.
+    pub fn has_blocked_popup_pattern(url: &str) -> bool {
+        let lower = url.to_ascii_lowercase();
+        BLOCKED_POPUP_PATTERNS.iter().any(|p| lower.contains(p))
+    }
+
     /// Returns true if `request_url` should be blocked when `page_url` is the top-level document.
     pub fn should_block(
         enabled: bool,
@@ -589,6 +609,16 @@ impl AdBlocker {
             var host = (location.hostname || '').toLowerCase();
             if (!host) return;
             if (host === 'youtube.com' || host.endsWith('.youtube.com') || host === 'youtube-nocookie.com' || host.endsWith('.youtube-nocookie.com')) return;
+            var TRUSTED = [
+                'google.com', 'microsoft.com', 'microsoftonline.com', 'live.com',
+                'apple.com', 'icloud.com', 'github.com', 'stripe.com', 'paypal.com',
+                'auth0.com', 'okta.com', 'duosecurity.com', 'firebaseapp.com',
+                'clerk.com', 'clerk.accounts.dev'
+            ];
+            for (var ti = 0; ti < TRUSTED.length; ti++) {
+                var td = TRUSTED[ti];
+                if (host === td || host.endsWith('.' + td)) return;
+            }
             var WL = __WL__;
             for (var i = 0; i < WL.length; i++) {
                 var w = WL[i];
@@ -628,29 +658,72 @@ impl AdBlocker {
                     return false;
                 }
             };
+            var isAdPopupUrl = function(rawUrl) {
+                var l = String(rawUrl || '').toLowerCase();
+                var pats = [
+                    '/afu.php', '/popunder', '/pop.php', '/pu.php', '/in/multi?',
+                    '/click.php?', '/clck.php', '/redirect.php?', '/out.php?', '/go.php?',
+                    'zoneid=', 'zone_id=', 'subid=', 'clickid=', 'adzone=',
+                    'pop_id=', 'banner_id=', 'format=popunder', 'utm_source=pop'
+                ];
+                for (var pi = 0; pi < pats.length; pi++) {
+                    if (l.indexOf(pats[pi]) !== -1) return true;
+                }
+                return false;
+            };
             var isAuthOrPay = function(rawUrl) {
                 try {
                     var u = new URL(rawUrl, location.href);
+                    if (u.protocol !== 'http:' && u.protocol !== 'https:') return false;
                     var h = (u.hostname || '').toLowerCase();
                     var p = (u.pathname || '').toLowerCase();
-                    if (
-                        h === 'accounts.google.com' ||
-                        h === 'accounts.youtube.com' ||
-                        h === 'login.microsoftonline.com' ||
-                        h === 'login.live.com' ||
-                        h === 'appleid.apple.com' ||
-                        h === 'id.twitch.tv' ||
-                        h === 'auth0.com' || h.endsWith('.auth0.com') ||
-                        h === 'okta.com' || h.endsWith('.okta.com') ||
-                        h === 'paypal.com' || h.endsWith('.paypal.com') ||
-                        h === 'checkout.stripe.com' ||
-                        h === 'api.twitter.com'
-                    ) return true;
-                    if (h === 'github.com' && p.indexOf('/login/oauth') === 0) return true;
-                    if (h.endsWith('facebook.com') && p.indexOf('/oauth') !== -1) return true;
-                    if (h === 'discord.com' && p.indexOf('/oauth') === 0) return true;
-                    if ((h === 'twitter.com' || h === 'twitch.tv') && p.indexOf('/oauth') !== -1) return true;
-                    return p.indexOf('/oauth') !== -1 || p.indexOf('/gsi/') !== -1 || p.indexOf('/sso/') !== -1;
+                    var q = (u.search || '').toLowerCase();
+                    var exact = [
+                        'accounts.google.com', 'accounts.youtube.com', 'payments.google.com',
+                        'pay.google.com', 'wallet.google.com', 'gds.google.com',
+                        'myaccount.google.com', 'ogs.google.com', 'one.google.com',
+                        'play.google.com', 'login.microsoftonline.com', 'login.live.com',
+                        'account.live.com', 'account.microsoft.com', 'appleid.apple.com',
+                        'idmsa.apple.com', 'id.twitch.tv', 'api.twitter.com',
+                        'id.atlassian.com', 'steamcommunity.com', 'account.battle.net',
+                        'oauth.battle.net', 'auth.riotgames.com', 'login.yahoo.com',
+                        'api.login.yahoo.com', 'access.line.me', 'challenges.cloudflare.com',
+                        'auth0.com', 'okta.com', 'duosecurity.com', 'duo.com',
+                        'onelogin.com', 'pingone.com', 'pingidentity.com', 'clerk.com',
+                        'clerk.accounts.dev', 'firebaseapp.com', 'amazoncognito.com',
+                        'b2clogin.com', 'paypal.com', 'stripe.com', 'pay.shopify.com',
+                        'shop.app'
+                    ];
+                    if (exact.indexOf(h) !== -1) return true;
+                    var suffixes = [
+                        '.auth0.com', '.okta.com', '.duosecurity.com', '.duo.com',
+                        '.onelogin.com', '.pingone.com', '.pingidentity.com',
+                        '.clerk.accounts.dev', '.clerk.com', '.firebaseapp.com',
+                        '.amazoncognito.com', '.b2clogin.com', '.microsoftonline.com',
+                        '.paypal.com', '.stripe.com', '.braintreegateway.com',
+                        '.adyen.com', '.klarna.com', '.afterpay.com', '.paddle.com',
+                        '.lemonsqueezy.com'
+                    ];
+                    for (var si = 0; si < suffixes.length; si++) {
+                        if (h.endsWith(suffixes[si])) return true;
+                    }
+                    if (h === 'github.com' && (p.indexOf('/login') === 0 || p.indexOf('/sessions/two-factor') === 0)) return true;
+                    if (h.endsWith('facebook.com') && (p.indexOf('/oauth') !== -1 || p.indexOf('/dialog/oauth') !== -1 || p.indexOf('/checkpoint') !== -1)) return true;
+                    if (h === 'discord.com' && (p.indexOf('/oauth') === 0 || p.indexOf('/login') === 0)) return true;
+                    if ((h === 'twitter.com' || h === 'x.com' || h === 'twitch.tv') && (p.indexOf('/oauth') !== -1 || p.indexOf('/i/flow/login') !== -1)) return true;
+                    if (q.indexOf('client_id=') !== -1 && (q.indexOf('redirect_uri=') !== -1 || q.indexOf('response_type=') !== -1)) return true;
+                    if (p === '/login' || p === '/sso' || p === '/auth') return true;
+                    var authPaths = [
+                        '/oauth', '/gsi/', '/sso/', '/saml', '/openid', '/__/auth/',
+                        '/signin', '/sign-in', '/login/', '/log-in', '/reauth',
+                        '/authorize', '/authenticate', '/auth/', '/verify', '/verification',
+                        '/challenge', '/checkpoint', '/2fa', '/mfa', '/passkey',
+                        '/webauthn', '/3ds', '/3d_secure', '/buyflow', '/checkout'
+                    ];
+                    for (var ai = 0; ai < authPaths.length; ai++) {
+                        if (p.indexOf(authPaths[ai]) !== -1) return true;
+                    }
+                    return false;
                 } catch (_) {
                     return false;
                 }
@@ -659,7 +732,25 @@ impl AdBlocker {
                 try { return new URL(rawUrl, location.href).origin; } catch (_) { return ''; }
             };
             var isInteractiveSafe = function(el) {
-                return !!(el && el.querySelector && el.querySelector('input,textarea,select,button,video,audio,canvas,form,dialog'));
+                if (!el) return false;
+                if (el.shadowRoot) return true;
+                if (el.tagName && el.tagName.indexOf('-') !== -1) return true;
+                if (el.getAttribute) {
+                    var role = (el.getAttribute('role') || '').toLowerCase();
+                    if (role === 'dialog' || role === 'alertdialog' || el.getAttribute('aria-modal') === 'true') return true;
+                }
+                if (el.querySelector) {
+                    if (el.querySelector('input,textarea,select,button,video,audio,canvas,form,dialog,[role="dialog"],[aria-modal="true"],[role="button"]')) return true;
+                    var frames = el.querySelectorAll ? el.querySelectorAll('iframe') : [];
+                    for (var fi = 0; fi < frames.length; fi++) {
+                        try {
+                            var fcs = window.getComputedStyle(frames[fi]);
+                            var fop = parseFloat(fcs.opacity);
+                            if (!Number.isFinite(fop) || fop >= 0.05) return true;
+                        } catch (_) { return true; }
+                    }
+                }
+                return false;
             };
             var isTransparentBg = function(bg) {
                 if (!bg || bg === 'transparent') return true;
@@ -679,6 +770,13 @@ impl AdBlocker {
                     var tag = cur.tagName;
                     if (tag === 'DIV' || tag === 'A' || tag === 'SPAN' || tag === 'INS' || tag === 'IFRAME' || tag === 'ASIDE') {
                         if (!isInteractiveSafe(cur)) {
+                            if (tag === 'IFRAME') {
+                                var fsrc = cur.getAttribute('src') || '';
+                                if (fsrc && (isSameSite(fsrc) || isAuthOrPay(fsrc))) {
+                                    cur = cur.parentElement;
+                                    continue;
+                                }
+                            }
                             var cs = window.getComputedStyle(cur);
                             if (cs && (cs.position === 'fixed' || cs.position === 'absolute') && cs.pointerEvents !== 'none' && cs.visibility !== 'hidden' && cs.display !== 'none') {
                                 var rect = cur.getBoundingClientRect();
@@ -686,7 +784,9 @@ impl AdBlocker {
                                 var minRatio = isBlankAnchor ? 0.30 : 0.45;
                                 if (rect.width >= vw * minRatio && rect.height >= vh * minRatio) {
                                     var op = parseFloat(cs.opacity);
-                                    var invisible = (Number.isFinite(op) && op < 0.05) || (isTransparentBg(cs.backgroundColor) && (!cs.backgroundImage || cs.backgroundImage === 'none'));
+                                    var invisible = tag === 'IFRAME'
+                                        ? (Number.isFinite(op) && op < 0.05)
+                                        : ((Number.isFinite(op) && op < 0.05) || (isTransparentBg(cs.backgroundColor) && (!cs.backgroundImage || cs.backgroundImage === 'none')));
                                     var hasText = !!(cur.innerText && cur.innerText.trim().length > 0);
                                     var hasMedia = !!(cur.querySelector && cur.querySelector('img,svg,video,audio,canvas,picture'));
                                     var z = parseInt(cs.zIndex, 10);
@@ -711,27 +811,90 @@ impl AdBlocker {
                 } catch (_) {}
             };
 
-            var lastGesture = { ts: 0, anchor: null, href: '', blockedPopupInTick: false };
+            var lastGesture = { ts: 0, anchor: null, href: '', fromControl: false, hijackRemoved: false, blockedPopupInTick: false };
             var forwardingClick = false;
+
+            var eventTarget = function(e) {
+                try {
+                    if (e && typeof e.composedPath === 'function') {
+                        var path = e.composedPath();
+                        if (path && path.length) return path[0];
+                    }
+                } catch (_) {}
+                return e ? e.target : null;
+            };
+            var isControlTarget = function(t) {
+                if (!t || !t.closest) return false;
+                try {
+                    if (t.closest('button,input,select,summary,[role="button"],[role="menuitem"],[role="option"],form,dialog,[role="dialog"],[aria-modal="true"]')) {
+                        return true;
+                    }
+                    var a = t.closest('a[href]');
+                    if (a) {
+                        var raw = (a.getAttribute('href') || '').trim();
+                        if (!raw || raw.charAt(0) === '#' || /^javascript:/i.test(raw)) return true;
+                        if (/^https?:/i.test(a.href || '') && isSameSite(a.href)) return true;
+                    }
+                } catch (_) {}
+                return false;
+            };
+            var hasActivation = function() {
+                if (lastGesture.hijackRemoved && (Date.now() - lastGesture.ts) < 1000) return false;
+                try {
+                    if (navigator.userActivation && navigator.userActivation.isActive) return true;
+                } catch (_) {}
+                return (Date.now() - lastGesture.ts) <= 5000;
+            };
+            var recordGesture = function(t, anchor, href, hijackRemoved) {
+                lastGesture = {
+                    ts: Date.now(),
+                    anchor: anchor || null,
+                    href: href || '',
+                    fromControl: isControlTarget(t),
+                    hijackRemoved: !!hijackRemoved,
+                    blockedPopupInTick: false
+                };
+                return lastGesture;
+            };
 
             var handlePointerDown = function(e) {
                 if (!e || !e.isTrusted) return;
-                var ov = isClickHijackOverlay(e.target);
+                var t = eventTarget(e);
+                var ov = isClickHijackOverlay(t);
                 if (ov) {
                     removeOverlay(ov);
+                    recordGesture(t, null, '', true);
                     notifyBlocked();
+                    return;
                 }
+                var anchor = (t && t.closest) ? t.closest('a[href]') : null;
+                var href = '';
+                if (anchor) { try { href = anchor.href || ''; } catch (_) { href = ''; } }
+                recordGesture(t, anchor, href, false);
             };
             window.addEventListener('pointerdown', handlePointerDown, true);
             window.addEventListener('mousedown', handlePointerDown, true);
+            window.addEventListener('touchend', handlePointerDown, true);
+            window.addEventListener('keydown', function(e) {
+                if (!e || !e.isTrusted) return;
+                if (e.key === 'Enter' || e.key === ' ') {
+                    var t = eventTarget(e);
+                    var anchor = (t && t.closest) ? t.closest('a[href]') : null;
+                    var href = '';
+                    if (anchor) { try { href = anchor.href || ''; } catch (_) { href = ''; } }
+                    recordGesture(t, anchor, href, false);
+                }
+            }, true);
 
             var handleClickCapture = function(e) {
                 if (!e || !e.isTrusted || forwardingClick) return;
-                var ov = isClickHijackOverlay(e.target);
+                var t = eventTarget(e);
+                var ov = isClickHijackOverlay(t);
                 if (ov) {
                     e.preventDefault();
                     e.stopImmediatePropagation();
                     removeOverlay(ov);
+                    recordGesture(t, null, '', true);
                     notifyBlocked();
                     var beneath = null;
                     try { beneath = document.elementFromPoint(e.clientX, e.clientY); } catch (_) {}
@@ -745,13 +908,12 @@ impl AdBlocker {
                     }
                     return;
                 }
-                var anchor = (e.target && e.target.closest) ? e.target.closest('a[href]') : null;
+                var anchor = (t && t.closest) ? t.closest('a[href]') : null;
                 var href = '';
                 if (anchor) {
                     try { href = anchor.href || ''; } catch (_) { href = ''; }
                 }
-                var gesture = { ts: Date.now(), anchor: anchor, href: href, blockedPopupInTick: false };
-                lastGesture = gesture;
+                var gesture = recordGesture(t, anchor, href, false);
                 if (anchor && href) {
                     var rawAttr = (anchor.getAttribute('href') || '').trim();
                     var targetAttr = (anchor.getAttribute('target') || '').trim().toLowerCase();
@@ -774,20 +936,9 @@ impl AdBlocker {
             window.addEventListener('click', handleClickCapture, true);
             window.addEventListener('auxclick', handleClickCapture, true);
 
-            var makeDummyWindow = function() {
-                var noop = function() {};
-                var dummyLoc = { href: 'about:blank', assign: noop, replace: noop, reload: noop };
-                var dummyDoc = { open: noop, write: noop, writeln: noop, close: noop, body: {}, head: {} };
-                return {
-                    closed: false,
-                    opener: null,
-                    location: dummyLoc,
-                    document: dummyDoc,
-                    focus: noop,
-                    blur: noop,
-                    close: noop,
-                    postMessage: noop
-                };
+            var isNewWinTarget = function(t) {
+                var clean = String(t || '').trim().toLowerCase();
+                return clean !== '' && clean !== '_self' && clean !== '_parent' && clean !== '_top';
             };
 
             var origOpen = window.open;
@@ -796,20 +947,19 @@ impl AdBlocker {
                     var rawUrl = (url === undefined || url === null) ? '' : String(url).trim();
                     var lowerUrl = rawUrl.toLowerCase();
                     var featStr = (features === undefined || features === null) ? '' : String(features).toLowerCase();
-                    var recent = (Date.now() - lastGesture.ts) <= 1500;
-                    var hasDialogSize = false;
-                    var wm = featStr.match(/(?:^|,|\s)width\s*=\s*(\d+)/);
-                    var hm = featStr.match(/(?:^|,|\s)height\s*=\s*(\d+)/);
-                    if (wm && hm) {
-                        var fw = parseInt(wm[1], 10);
-                        var fh = parseInt(hm[1], 10);
-                        hasDialogSize = fw > 0 && fw <= 1050 && fh > 0 && fh <= 1050;
+                    var active = hasActivation();
+                    var hasPopupFeatures = /(?:^|,|\s)(?:width|height|left|top|popup|dialog)\b|menubar\s*=\s*(?:no|0)|toolbar\s*=\s*(?:no|0)/i.test(featStr);
+                    var hasNamedTarget = isNewWinTarget(target) && String(target).trim().toLowerCase() !== '_blank';
+                    if (rawUrl && isAdPopupUrl(rawUrl)) {
+                        lastGesture.blockedPopupInTick = true;
+                        notifyBlocked();
+                        return null;
                     }
                     if (rawUrl && isAuthOrPay(rawUrl)) {
                         return origOpen.apply(this, arguments);
                     }
                     if (!rawUrl || lowerUrl === 'about:blank') {
-                        if (recent && hasDialogSize) {
+                        if (active && (hasPopupFeatures || hasNamedTarget || lastGesture.fromControl)) {
                             return origOpen.apply(this, arguments);
                         }
                     } else if (
@@ -818,22 +968,22 @@ impl AdBlocker {
                         lowerUrl.indexOf('magnet:') === 0 ||
                         lowerUrl.indexOf('mailto:') === 0
                     ) {
-                        if (recent) return origOpen.apply(this, arguments);
-                    } else if (recent && isSameSite(rawUrl)) {
-                        return origOpen.apply(this, arguments);
-                    } else if (recent && lastGesture.href && getOrigin(rawUrl) && getOrigin(rawUrl) === getOrigin(lastGesture.href)) {
-                        return origOpen.apply(this, arguments);
+                        if (active) return origOpen.apply(this, arguments);
+                    } else if (active) {
+                        if (
+                            isSameSite(rawUrl) ||
+                            (lastGesture.href && getOrigin(rawUrl) && getOrigin(rawUrl) === getOrigin(lastGesture.href)) ||
+                            lastGesture.fromControl ||
+                            (hasPopupFeatures && !lastGesture.anchor)
+                        ) {
+                            return origOpen.apply(this, arguments);
+                        }
                     }
                     lastGesture.blockedPopupInTick = true;
                     notifyBlocked();
-                    return makeDummyWindow();
+                    return null;
                 };
             }
-
-            var isNewWinTarget = function(t) {
-                var clean = String(t || '').trim().toLowerCase();
-                return clean !== '' && clean !== '_self' && clean !== '_parent' && clean !== '_top';
-            };
 
             var origAnchorClick = HTMLAnchorElement.prototype.click;
             if (typeof origAnchorClick === 'function') {
@@ -1643,5 +1793,9 @@ mod tests {
         assert!(s.contains("HTMLAnchorElement.prototype.click"));
         assert!(s.contains("HTMLFormElement.prototype.submit"));
         assert!(s.contains("popup_blocked"));
+        assert!(!s.contains("makeDummyWindow"));
+        assert!(!s.contains("closed: false"));
+        assert!(s.contains("payments.google.com"));
+        assert!(s.contains("navigator.userActivation"));
     }
 }

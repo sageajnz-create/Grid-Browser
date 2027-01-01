@@ -1207,14 +1207,11 @@ fn build_tab_webview(
                 });
                 return wry::NewWindowResponse::Deny;
             }
-            // OAuth / SSO popups must stay real popups so the provider can
-            // hand the token back to the opener script.
-            if platform::is_auth_popup_url(&uri) {
+            // OAuth / SSO / payment / verification popups must stay real popups
+            // so the provider can hand the token back to the opener script.
+            if platform::is_auth_popup_url(&uri) || uri.is_empty() || uri == "about:blank" {
                 return wry::NewWindowResponse::Allow;
             }
-            let has_dialog_size = features
-                .size
-                .is_some_and(|s| s.width > 0.0 && s.height > 0.0 && s.width <= 1050.0 && s.height <= 950.0);
             let has_window_features = features.size.is_some() || features.position.is_some();
             let (block_popups, adblock_on, wl, rules, page_url) = shared_pop
                 .read()
@@ -1228,15 +1225,35 @@ fn build_tab_webview(
                     )
                 })
                 .unwrap_or((true, true, Default::default(), Vec::new(), None));
-            // `about:blank` is used both by Google Identity Services (sized
-            // dialog) and by popunders (no dialog size). Only allow when popup
-            // blocking is off or the window requested dialog dimensions.
-            if uri == "about:blank" {
-                if !block_popups || has_dialog_size {
-                    return wry::NewWindowResponse::Allow;
+            let page_whitelisted = !wl.is_empty()
+                && page_url.as_deref().is_some_and(|p| {
+                    url::Url::parse(p)
+                        .ok()
+                        .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()))
+                        .is_some_and(|h| {
+                            wl.iter().any(|w| {
+                                let wc = w.trim().to_ascii_lowercase();
+                                !wc.is_empty() && (h == wc || h.ends_with(&format!(".{wc}")))
+                            })
+                        })
+                });
+            // Explicit dialog popups (`window.open(url, name, 'width=...,height=...')`)
+            // keep `window.opener` intact unless the target is an ad/tracker/popunder URL.
+            if has_window_features {
+                if block_popups
+                    && !page_whitelisted
+                    && (adblock::AdBlocker::should_block(
+                        true,
+                        &uri,
+                        page_url.as_deref(),
+                        &wl,
+                        &rules,
+                    ) || adblock::AdBlocker::has_blocked_popup_pattern(&uri))
+                {
+                    let _ = proxy_pop.send_event(UserEvent::AdBlocked { tab_id });
+                    return wry::NewWindowResponse::Deny;
                 }
-                let _ = proxy_pop.send_event(UserEvent::AdBlocked { tab_id });
-                return wry::NewWindowResponse::Deny;
+                return wry::NewWindowResponse::Allow;
             }
             if adblock::AdBlocker::should_block_popup(
                 block_popups,
@@ -1440,7 +1457,15 @@ fn build_ext_popup_overlay(
         builder = builder.with_browser_extensions_enabled(true);
         // Links a popup opens in a new window become tabs instead of
         // dying in the overlay.
-        builder = builder.with_new_window_req_handler(move |uri, _features| {
+        builder = builder.with_new_window_req_handler(move |uri, features| {
+            if platform::is_auth_popup_url(&uri)
+                || uri.is_empty()
+                || uri == "about:blank"
+                || features.size.is_some()
+                || features.position.is_some()
+            {
+                return wry::NewWindowResponse::Allow;
+            }
             if uri.starts_with("http://") || uri.starts_with("https://") {
                 let _ = proxy_newwin.send_event(UserEvent::OpenNewTab { url: uri });
             }
@@ -1866,7 +1891,15 @@ fn build_side_panel_webview(
     {
         use wry::WebViewBuilderExtWindows;
         builder = builder.with_browser_extensions_enabled(true);
-        builder = builder.with_new_window_req_handler(move |uri, _features| {
+        builder = builder.with_new_window_req_handler(move |uri, features| {
+            if platform::is_auth_popup_url(&uri)
+                || uri.is_empty()
+                || uri == "about:blank"
+                || features.size.is_some()
+                || features.position.is_some()
+            {
+                return wry::NewWindowResponse::Allow;
+            }
             if uri.starts_with("http://") || uri.starts_with("https://") {
                 let _ = proxy_newwin.send_event(UserEvent::OpenNewTab { url: uri });
             }
@@ -6127,6 +6160,23 @@ mod tests {
         ));
         assert!(platform::is_auth_popup_url("https://github.com/login/oauth/authorize"));
         assert!(platform::is_auth_popup_url("https://example.com/oauth/callback"));
+        assert!(platform::is_auth_popup_url(
+            "https://payments.google.com/payments/u/3/ui/buyflow"
+        ));
+        assert!(platform::is_auth_popup_url("https://pay.google.com/gp/p/ui/pay"));
+        assert!(platform::is_auth_popup_url("https://gds.google.com/gms/choice"));
+        assert!(platform::is_auth_popup_url(
+            "https://hooks.stripe.com/3d_secure_2/hosted"
+        ));
+        assert!(platform::is_auth_popup_url(
+            "https://myapp.firebaseapp.com/__/auth/handler"
+        ));
+        assert!(platform::is_auth_popup_url(
+            "https://id.custom-corp.co.nz/popup?client_id=abc&response_type=code"
+        ));
+        assert!(platform::is_auth_popup_url("https://bank.example.co.nz/3ds/verify"));
+        // Ad domains with auth-looking paths must still be rejected.
+        assert!(!platform::is_auth_popup_url("https://ad.doubleclick.net/verify"));
         // Ordinary popups still become tabs.
         assert!(!platform::is_auth_popup_url("https://example.com/article"));
         assert!(!platform::is_auth_popup_url("https://github.com/sageajnz-create/PacBrowse"));
