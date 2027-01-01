@@ -247,7 +247,8 @@ data class Settings(
     var crtEnabled: Boolean = true,
     var workMode: Boolean = true,
     var desktopSite: Boolean = false,
-    var defaultBrowserPromptDismissed: Boolean = false
+    var defaultBrowserPromptDismissed: Boolean = false,
+    var bottomAddressBar: Boolean = false
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("adblock_enabled", adblockEnabled)
@@ -262,6 +263,7 @@ data class Settings(
         .put("work_mode", workMode)
         .put("desktop_site", desktopSite)
         .put("default_browser_prompt_dismissed", defaultBrowserPromptDismissed)
+        .put("bottom_address_bar", bottomAddressBar)
 
     companion object {
         const val DEFAULT_LEADERBOARD_ENDPOINT = "https://pacbrowse-leaderboard.pacbrowselb.workers.dev"
@@ -292,7 +294,8 @@ data class Settings(
                 crtEnabled = obj.optBoolean("crt_enabled", true),
                 workMode = obj.optBoolean("work_mode", true),
                 desktopSite = obj.optBoolean("desktop_site", false),
-                defaultBrowserPromptDismissed = obj.optBoolean("default_browser_prompt_dismissed", false)
+                defaultBrowserPromptDismissed = obj.optBoolean("default_browser_prompt_dismissed", false),
+                bottomAddressBar = obj.optBoolean("bottom_address_bar", false)
             )
         }
     }

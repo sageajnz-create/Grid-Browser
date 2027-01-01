@@ -12,10 +12,9 @@ import android.content.pm.ActivityInfo
 import android.content.pm.PackageManager
 import android.content.res.ColorStateList
 import android.content.res.Configuration
+import android.graphics.Bitmap
+import android.graphics.Canvas
 import android.graphics.Color
-import android.graphics.drawable.ColorDrawable
-import android.graphics.drawable.GradientDrawable
-import android.graphics.drawable.StateListDrawable
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -24,10 +23,11 @@ import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
 import android.provider.Settings
-import android.view.Gravity
+import android.text.Editable
+import android.text.TextWatcher
+import android.view.HapticFeedbackConstants
 import android.view.InputDevice
 import android.view.KeyEvent
-import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.ViewGroup
@@ -49,10 +49,9 @@ import android.webkit.WebViewClient
 import android.widget.Button
 import android.widget.EditText
 import android.widget.FrameLayout
+import android.widget.ImageView
 import android.widget.LinearLayout
-import android.widget.PopupWindow
 import android.widget.ProgressBar
-import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
@@ -60,6 +59,7 @@ import androidx.activity.result.contract.ActivityResultContracts
 import androidx.appcompat.app.AlertDialog
 import androidx.appcompat.app.AppCompatActivity
 import androidx.core.content.FileProvider
+import androidx.core.graphics.ColorUtils
 import androidx.core.graphics.Insets
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowCompat
@@ -67,6 +67,7 @@ import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import androidx.webkit.WebViewCompat
 import com.google.android.material.bottomsheet.BottomSheetDialog
+import kotlin.math.abs
 import org.json.JSONObject
 import java.io.ByteArrayInputStream
 import java.io.File
@@ -84,7 +85,9 @@ class MainActivity : AppCompatActivity() {
         val webView: WebView,
         var url: String = "grid://newtab",
         var title: String = "New Tab",
-        var sessionBlocked: Int = 0
+        var sessionBlocked: Int = 0,
+        var isLoading: Boolean = false,
+        var thumbnail: Bitmap? = null
     )
 
     private data class ClosedTabInfo(
@@ -96,30 +99,60 @@ class MainActivity : AppCompatActivity() {
     private lateinit var data: BrowserData
 
     private lateinit var rootLayout: View
+    private lateinit var topChromeContainer: LinearLayout
+    private lateinit var bottomChromeContainer: LinearLayout
     private lateinit var chromeBar: View
+    private lateinit var topChromeDivider: View
+    private lateinit var bottomDivider: View
+    private lateinit var bottomNavBar: LinearLayout
     private lateinit var webViewContainer: FrameLayout
-    private lateinit var btnArcadeBrowseToggle: TextView
+    private lateinit var suggestionsOverlay: FrameLayout
+    private lateinit var btnArcadeBrowseToggle: View
+    private lateinit var btnArcadeBrowseIcon: ImageView
+    private lateinit var btnArcadeBrowseLabel: TextView
+
     private lateinit var omniboxPill: View
     private lateinit var omniboxInput: EditText
-    private lateinit var omniboxLock: TextView
-    private lateinit var btnBookmark: TextView
     private lateinit var btnShieldWrap: View
-    private lateinit var btnShieldIcon: TextView
+    private lateinit var btnShieldIcon: ImageView
     private lateinit var shieldBadge: TextView
-    private lateinit var btnDownloadsWrap: View
-    private lateinit var downloadsBadge: TextView
-    private lateinit var btnThemeCycle: TextView
-    private lateinit var btnModeToggle: TextView
-    private lateinit var btnTabs: TextView
-    private lateinit var btnMenu: TextView
+    private lateinit var btnOmniboxClear: ImageView
+    private lateinit var btnOmniboxAction: ImageView
+
+    private lateinit var tvChromeActions: View
+    private lateinit var btnTvArcade: ImageView
+    private lateinit var btnTvTabs: View
+    private lateinit var tvTabsBadge: TextView
+    private lateinit var btnTvMenu: ImageView
+
+    private lateinit var btnNavBack: View
+    private lateinit var iconNavBack: ImageView
+    private lateinit var btnNavForward: View
+    private lateinit var iconNavForward: ImageView
+    private lateinit var btnNavArcade: View
+    private lateinit var navArcadePill: View
+    private lateinit var iconNavArcade: ImageView
+    private lateinit var btnNavTabs: View
+    private lateinit var tabsCountBadge: TextView
+    private lateinit var btnNavMenu: View
+    private lateinit var iconNavMenu: ImageView
+    private lateinit var menuDownloadDot: View
+
     private lateinit var pageProgress: ProgressBar
 
     private lateinit var findBar: View
+    private lateinit var findPill: View
+    private lateinit var findIcon: ImageView
     private lateinit var findInput: EditText
     private lateinit var findCount: TextView
-    private lateinit var findPrev: View
-    private lateinit var findNext: View
-    private lateinit var findClose: View
+    private lateinit var findPrev: ImageView
+    private lateinit var findNext: ImageView
+    private lateinit var findClose: ImageView
+
+    private lateinit var suggestionsController: OmniboxSuggestionsController
+    private var suppressOmniboxTextWatcher = false
+    private var downloadsHandle: DownloadsSheetHandle? = null
+    private var activeMenuDialog: BottomSheetDialog? = null
 
     private val tabs = mutableListOf<TabEntry>()
     private val tabUrls = ConcurrentHashMap<String, String>()
@@ -133,10 +166,7 @@ class MainActivity : AppCompatActivity() {
     private var arcadeWebView: WebView? = null
     private var lastCutoutInsets: Insets = Insets.NONE
     private var downloadsSheetDialog: BottomSheetDialog? = null
-    private var downloadsListLayout: LinearLayout? = null
-    private var downloadsEmptyView: View? = null
     private var pendingUpdateApk: File? = null
-    private var currentMutedColor: Int = Color.parseColor("#94A3B8")
 
     private val mainHandler = Handler(Looper.getMainLooper())
     private val bgExecutor = Executors.newSingleThreadExecutor()
@@ -299,6 +329,7 @@ class MainActivity : AppCompatActivity() {
         }
 
         bindViews()
+        setupSuggestionsController()
         setupControllerOverlays()
         setupWindowInsets()
         setupListeners()
@@ -316,7 +347,9 @@ class MainActivity : AppCompatActivity() {
         updateShieldUi()
         updateDownloadsBadge()
         updateThemeUi()
+        applyAddressBarPosition()
         applyOrientationAndModeUi()
+        updateNavButtonsState()
         if (isTvDevice()) {
             currentTab()?.webView?.requestFocus()
         }
@@ -475,7 +508,10 @@ class MainActivity : AppCompatActivity() {
 
     override fun onDestroy() {
         mainHandler.removeCallbacksAndMessages(null)
-        tabs.forEach { it.webView.destroy() }
+        tabs.forEach {
+            it.thumbnail?.recycle()
+            it.webView.destroy()
+        }
         arcadeWebView?.destroy()
         arcadeWebView = null
         bgExecutor.shutdownNow()
@@ -484,30 +520,129 @@ class MainActivity : AppCompatActivity() {
 
     private fun bindViews() {
         rootLayout = findViewById(R.id.root_layout)
+        topChromeContainer = findViewById(R.id.top_chrome_container)
+        bottomChromeContainer = findViewById(R.id.bottom_chrome_container)
         chromeBar = findViewById(R.id.chrome_bar)
+        topChromeDivider = findViewById(R.id.top_chrome_divider)
+        bottomDivider = findViewById(R.id.bottom_divider)
+        bottomNavBar = findViewById(R.id.bottom_nav_bar)
         webViewContainer = findViewById(R.id.webview_container)
+        suggestionsOverlay = findViewById(R.id.suggestions_overlay)
         btnArcadeBrowseToggle = findViewById(R.id.btn_arcade_browse_toggle)
+        btnArcadeBrowseIcon = findViewById(R.id.btn_arcade_browse_icon)
+        btnArcadeBrowseLabel = findViewById(R.id.btn_arcade_browse_label)
+
         omniboxPill = findViewById(R.id.omnibox_pill)
         omniboxInput = findViewById(R.id.omnibox_input)
-        omniboxLock = findViewById(R.id.omnibox_lock)
-        btnBookmark = findViewById(R.id.btn_bookmark)
         btnShieldWrap = findViewById(R.id.btn_shield_wrap)
         btnShieldIcon = findViewById(R.id.btn_shield_icon)
         shieldBadge = findViewById(R.id.shield_badge)
-        btnDownloadsWrap = findViewById(R.id.btn_downloads_wrap)
-        downloadsBadge = findViewById(R.id.downloads_badge)
-        btnThemeCycle = findViewById(R.id.btn_theme_cycle)
-        btnModeToggle = findViewById(R.id.btn_mode_toggle)
-        btnTabs = findViewById(R.id.btn_tabs)
-        btnMenu = findViewById(R.id.btn_menu)
+        btnOmniboxClear = findViewById(R.id.btn_omnibox_clear)
+        btnOmniboxAction = findViewById(R.id.btn_omnibox_action)
+
+        tvChromeActions = findViewById(R.id.tv_chrome_actions)
+        btnTvArcade = findViewById(R.id.btn_tv_arcade)
+        btnTvTabs = findViewById(R.id.btn_tv_tabs)
+        tvTabsBadge = findViewById(R.id.tv_tabs_badge)
+        btnTvMenu = findViewById(R.id.btn_tv_menu)
+
+        btnNavBack = findViewById(R.id.btn_nav_back)
+        iconNavBack = findViewById(R.id.icon_nav_back)
+        btnNavForward = findViewById(R.id.btn_nav_forward)
+        iconNavForward = findViewById(R.id.icon_nav_forward)
+        btnNavArcade = findViewById(R.id.btn_nav_arcade)
+        navArcadePill = findViewById(R.id.nav_arcade_pill)
+        iconNavArcade = findViewById(R.id.icon_nav_arcade)
+        btnNavTabs = findViewById(R.id.btn_nav_tabs)
+        tabsCountBadge = findViewById(R.id.tabs_count_badge)
+        btnNavMenu = findViewById(R.id.btn_nav_menu)
+        iconNavMenu = findViewById(R.id.icon_nav_menu)
+        menuDownloadDot = findViewById(R.id.menu_download_dot)
+
         pageProgress = findViewById(R.id.page_progress)
 
         findBar = findViewById(R.id.find_bar)
+        findPill = findViewById(R.id.find_pill)
+        findIcon = findViewById(R.id.find_icon)
         findInput = findViewById(R.id.find_input)
         findCount = findViewById(R.id.find_count)
         findPrev = findViewById(R.id.find_prev)
         findNext = findViewById(R.id.find_next)
         findClose = findViewById(R.id.find_close)
+    }
+
+    private fun setupSuggestionsController() {
+        suggestionsController = OmniboxSuggestionsController(
+            context = this,
+            overlay = suggestionsOverlay,
+            onNavigate = { targetUrl ->
+                val resolved = BrowserData.resolveOmniboxInput(targetUrl, data.settings.searchEngine)
+                hideKeyboard(omniboxInput)
+                omniboxInput.clearFocus()
+                suggestionsController.hide()
+                navigateCurrentTab(resolved)
+            },
+            onInsertText = { text ->
+                suppressOmniboxTextWatcher = true
+                omniboxInput.setText(text)
+                omniboxInput.setSelection(text.length)
+                suppressOmniboxTextWatcher = false
+                refreshOmniboxSuggestions(text)
+            },
+            onCopyUrl = { url ->
+                copyTextToClipboard(url, "Link copied")
+                hideKeyboard(omniboxInput)
+                omniboxInput.clearFocus()
+                suggestionsController.hide()
+            },
+            onShareUrl = { title, url ->
+                hideKeyboard(omniboxInput)
+                omniboxInput.clearFocus()
+                suggestionsController.hide()
+                shareUrl(title, url)
+            },
+            onEditCurrentUrl = { url ->
+                suppressOmniboxTextWatcher = true
+                omniboxInput.setText(url)
+                omniboxInput.setSelection(url.length)
+                suppressOmniboxTextWatcher = false
+                btnOmniboxClear.visibility = if (url.isNotEmpty()) View.VISIBLE else View.GONE
+            },
+            onDismiss = {
+                hideKeyboard(omniboxInput)
+                omniboxInput.clearFocus()
+                suggestionsController.hide()
+            }
+        )
+    }
+
+    private fun dismissOmniboxEditing() {
+        if (omniboxInput.hasFocus()) {
+            hideKeyboard(omniboxInput)
+            omniboxInput.clearFocus()
+        }
+        suggestionsController.hide()
+    }
+
+    private fun applyAddressBarPosition() {
+        val useBottom = data.settings.bottomAddressBar && !isTvDevice()
+        (chromeBar.parent as? ViewGroup)?.removeView(chromeBar)
+        (topChromeDivider.parent as? ViewGroup)?.removeView(topChromeDivider)
+        if (useBottom) {
+            bottomChromeContainer.addView(chromeBar, 0)
+            bottomChromeContainer.addView(topChromeDivider, 0)
+            topChromeDivider.visibility = View.VISIBLE
+            bottomDivider.visibility = View.VISIBLE
+        } else {
+            topChromeContainer.addView(chromeBar, 0)
+            topChromeContainer.addView(topChromeDivider, 1)
+            topChromeDivider.visibility = View.VISIBLE
+            bottomDivider.visibility = View.VISIBLE
+        }
+        val tv = isTvDevice()
+        bottomNavBar.visibility = if (tv || !data.settings.workMode) View.GONE else View.VISIBLE
+        if (tv) bottomDivider.visibility = View.GONE
+        tvChromeActions.visibility = if (tv) View.VISIBLE else View.GONE
     }
 
     private fun setupWindowInsets() {
@@ -557,13 +692,43 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    @SuppressLint("ClickableViewAccessibility")
     private fun setupListeners() {
         omniboxInput.setOnFocusChangeListener { _, hasFocus ->
             val pal = resolveThemePalette()
             val stroke = if (hasFocus) pal.accent else pal.border
-            val strokeDp = if (hasFocus) 2.5f else 1f
-            omniboxPill.background = makeRoundedBox(pal.pillBg, stroke, 19f, strokeDp)
+            val strokeDp = if (hasFocus) 1.5f else 1f
+            omniboxPill.background = ThemePalette.makeRoundedBox(this, pal.pillBg, stroke, 20f, strokeDp)
+            val tab = currentTab()
+            if (hasFocus) {
+                btnOmniboxAction.visibility = View.GONE
+                suppressOmniboxTextWatcher = true
+                val rawUrl = tab?.url ?: ""
+                val editText = if (rawUrl == "grid://newtab" || rawUrl == "pacbrowse://newtab") "" else rawUrl
+                omniboxInput.setText(editText)
+                omniboxInput.selectAll()
+                suppressOmniboxTextWatcher = false
+                btnOmniboxClear.visibility = if (editText.isNotEmpty()) View.VISIBLE else View.GONE
+                refreshOmniboxSuggestions(editText)
+            } else {
+                btnOmniboxClear.visibility = View.GONE
+                btnOmniboxAction.visibility = View.VISIBLE
+                suggestionsController.hide()
+                updateOmnibox(tab?.url ?: "grid://newtab")
+            }
         }
+
+        omniboxInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                if (suppressOmniboxTextWatcher || !omniboxInput.hasFocus()) return
+                val text = s?.toString().orEmpty()
+                btnOmniboxClear.visibility = if (text.isNotEmpty()) View.VISIBLE else View.GONE
+                refreshOmniboxSuggestions(text)
+            }
+        })
+
         omniboxInput.setOnEditorActionListener { _, actionId, event ->
             if (actionId == EditorInfo.IME_ACTION_GO ||
                 (event?.keyCode == KeyEvent.KEYCODE_ENTER && event.action == KeyEvent.ACTION_DOWN)
@@ -572,46 +737,142 @@ class MainActivity : AppCompatActivity() {
                     omniboxInput.text.toString(),
                     data.settings.searchEngine
                 )
-                navigateCurrentTab(resolved)
                 hideKeyboard(omniboxInput)
                 omniboxInput.clearFocus()
+                suggestionsController.hide()
+                navigateCurrentTab(resolved)
                 true
             } else {
                 false
             }
         }
 
-        btnBookmark.setOnClickListener {
+        // Swipe horizontally on the omnibox pill (when unfocused) to switch tabs smoothly
+        var swipeStartX = 0f
+        var swipeStartY = 0f
+        var swipeTriggered = false
+        omniboxPill.setOnTouchListener { v, event ->
+            if (omniboxInput.hasFocus() || tabs.size < 2) return@setOnTouchListener false
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    swipeStartX = event.rawX
+                    swipeStartY = event.rawY
+                    swipeTriggered = false
+                }
+                MotionEvent.ACTION_MOVE -> {
+                    if (!swipeTriggered) {
+                        val dx = event.rawX - swipeStartX
+                        val dy = event.rawY - swipeStartY
+                        val threshold = ThemePalette.dpF(this, 64f)
+                        if (abs(dx) > threshold && abs(dx) > abs(dy) * 1.5f) {
+                            swipeTriggered = true
+                            v.performHapticFeedback(HapticFeedbackConstants.CLOCK_TICK)
+                            val nextIdx = if (dx < 0) {
+                                (activeTabIndex + 1) % tabs.size
+                            } else {
+                                (activeTabIndex + tabs.size - 1) % tabs.size
+                            }
+                            switchToTab(nextIdx)
+                            return@setOnTouchListener true
+                        }
+                    }
+                }
+            }
+            false
+        }
+
+        btnOmniboxClear.setOnClickListener {
+            omniboxInput.setText("")
+            omniboxInput.requestFocus()
+        }
+
+        btnOmniboxAction.setOnClickListener {
             val tab = currentTab() ?: return@setOnClickListener
-            val added = data.toggleBookmark(tab.title, tab.url)
-            saveData()
-            updateBookmarkStar(tab.url)
-            toast(if (added) "Bookmarked!" else "Removed bookmark")
+            if (tab.isLoading) {
+                tab.webView.stopLoading()
+                tab.isLoading = false
+                updateNavButtonsState()
+            } else {
+                tab.webView.reload()
+            }
         }
 
-        btnShieldWrap.setOnClickListener {
-            data.settings.adblockEnabled = !data.settings.adblockEnabled
-            saveData()
-            updateShieldUi()
-            pushAdblockToPages()
-            currentTab()?.webView?.reload()
-            toast(if (data.settings.adblockEnabled) "Ghost-Shield ON" else "Ghost-Shield OFF")
-        }
-
-        btnDownloadsWrap.setOnClickListener { openDownloadsSheet() }
-        btnThemeCycle.setOnClickListener { cycleTheme() }
-        btnModeToggle.setOnClickListener { toggleWorkArcadeMode() }
+        btnShieldWrap.setOnClickListener { openSiteShieldSheet() }
         btnArcadeBrowseToggle.setOnClickListener { setWorkMode(true, showToast = false) }
-        btnTabs.setOnClickListener { openTabsSheet() }
-        btnMenu.setOnClickListener { showOverflowMenu(it) }
 
+        // Bottom Navigation Bar
+        btnNavBack.setOnClickListener {
+            currentTab()?.webView?.takeIf { it.canGoBack() }?.goBack()
+        }
+        btnNavForward.setOnClickListener {
+            currentTab()?.webView?.takeIf { it.canGoForward() }?.goForward()
+        }
+        btnNavArcade.setOnClickListener { toggleWorkArcadeMode() }
+        btnNavTabs.setOnClickListener { openTabsSheet() }
+        btnNavTabs.setOnLongClickListener {
+            it.performHapticFeedback(HapticFeedbackConstants.LONG_PRESS)
+            createTab("grid://newtab", select = true)
+            toast("New tab opened")
+            true
+        }
+        btnNavMenu.setOnClickListener { openMainMenuSheet() }
+
+        // TV-only Chrome Actions
+        btnTvArcade.setOnClickListener { toggleWorkArcadeMode() }
+        btnTvTabs.setOnClickListener { openTabsSheet() }
+        btnTvMenu.setOnClickListener { openMainMenuSheet() }
+
+        // Live Find in Page
+        findInput.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) {}
+            override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) {}
+            override fun afterTextChanged(s: Editable?) {
+                val query = s?.toString().orEmpty()
+                if (query.isEmpty()) {
+                    currentTab()?.webView?.clearMatches()
+                    findCount.text = "0/0"
+                } else {
+                    currentTab()?.webView?.findAllAsync(query)
+                }
+            }
+        })
         findInput.setOnEditorActionListener { _, _, _ ->
-            currentTab()?.webView?.findAllAsync(findInput.text.toString())
+            currentTab()?.webView?.findNext(true)
             true
         }
         findPrev.setOnClickListener { currentTab()?.webView?.findNext(false) }
         findNext.setOnClickListener { currentTab()?.webView?.findNext(true) }
         findClose.setOnClickListener { toggleFindBar(false) }
+    }
+
+    private fun refreshOmniboxSuggestions(query: String) {
+        if (!omniboxInput.hasFocus() || isTvDevice()) return
+        val tab = currentTab()
+        suggestionsController.show(
+            query = query,
+            currentUrl = tab?.url.orEmpty(),
+            currentTitle = tab?.title.orEmpty(),
+            bookmarks = data.bookmarks.toList(),
+            history = data.history.take(40).toList(),
+            searchEngine = data.settings.searchEngine,
+            pal = resolveThemePalette(),
+            anchorBottom = data.settings.bottomAddressBar && !isTvDevice()
+        )
+    }
+
+    private fun copyTextToClipboard(text: String, toastMsg: String) {
+        val cm = getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+        cm.setPrimaryClip(ClipData.newPlainText("Grid URL", text))
+        toast(toastMsg)
+    }
+
+    private fun shareUrl(title: String, url: String) {
+        val shareIntent = Intent(Intent.ACTION_SEND).apply {
+            type = "text/plain"
+            putExtra(Intent.EXTRA_SUBJECT, title)
+            putExtra(Intent.EXTRA_TEXT, url)
+        }
+        startActivity(Intent.createChooser(shareIntent, "Share link"))
     }
 
     private fun setupBackNavigation() {
@@ -623,6 +884,12 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (controllerCmd?.isShowing == true) {
                     controllerCmd?.dismiss()
+                    return
+                }
+                if (suggestionsController.isVisible() || omniboxInput.hasFocus()) {
+                    hideKeyboard(omniboxInput)
+                    omniboxInput.clearFocus()
+                    suggestionsController.hide()
                     return
                 }
                 if (!data.settings.workMode) {
@@ -720,8 +987,8 @@ class MainActivity : AppCompatActivity() {
             if (!data.settings.workMode) setWorkMode(true, showToast = false)
             navigateCurrentTab("grid://settings")
         },
-        ControllerCommandOverlay.CmdItem("🎨", "Theme") { btnThemeCycle.performClick() },
-        ControllerCommandOverlay.CmdItem("⋮", "Menu") { btnMenu.performClick() }
+        ControllerCommandOverlay.CmdItem("🎨", "Theme") { cycleTheme() },
+        ControllerCommandOverlay.CmdItem("⋮", "Menu") { openMainMenuSheet() }
     )
 
     private fun openControllerOsk(source: String, initialValue: String, placeholder: String, inputType: String) {
@@ -1187,9 +1454,11 @@ class MainActivity : AppCompatActivity() {
                 tab.url = displayUrl
                 tabUrls[tabId] = displayUrl
                 tab.sessionBlocked = 0
+                tab.isLoading = true
                 if (currentTab()?.id == tabId) {
                     updateOmnibox(displayUrl)
                     updateShieldUi()
+                    updateNavButtonsState()
                 }
             }
 
@@ -1199,6 +1468,7 @@ class MainActivity : AppCompatActivity() {
                 tab.url = displayUrl
                 tabUrls[tabId] = displayUrl
                 tab.title = view?.title?.takeIf { it.isNotBlank() } ?: displayUrl
+                tab.isLoading = false
                 if (!PageRenderer.isInternalUrl(displayUrl)) {
                     data.recordHistory(tab.title, displayUrl)
                     saveData()
@@ -1215,13 +1485,20 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (currentTab()?.id == tabId) {
                     updateOmnibox(displayUrl)
-                    updateBookmarkStar(displayUrl)
+                    updateNavButtonsState()
                     if (isTvDevice() && data.settings.workMode && !chromeBar.hasFocus()) {
                         view?.evaluateJavascript(
                             "window.__pacCtrl && window.__pacCtrl.focusFromChrome && window.__pacCtrl.focusFromChrome();",
                             null
                         )
                     }
+                }
+            }
+
+            override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
+                super.doUpdateVisitedHistory(view, url, isReload)
+                if (currentTab()?.id == tabId) {
+                    updateNavButtonsState()
                 }
             }
 
@@ -1379,8 +1656,30 @@ class MainActivity : AppCompatActivity() {
         webViewContainer.addView(panel)
     }
 
+    private fun captureTabThumbnail(tab: TabEntry) {
+        val wv = tab.webView
+        if (wv.width <= 0 || wv.height <= 0 || wv.visibility != View.VISIBLE) return
+        try {
+            val targetW = (wv.width * 0.25f).toInt().coerceIn(120, 320)
+            val targetH = (wv.height * 0.25f).toInt().coerceIn(120, 420)
+            val bmp = Bitmap.createBitmap(targetW, targetH, Bitmap.Config.RGB_565)
+            val canvas = Canvas(bmp)
+            val sx = targetW.toFloat() / wv.width.toFloat()
+            val sy = targetH.toFloat() / wv.height.toFloat()
+            canvas.scale(sx, sy)
+            wv.draw(canvas)
+            tab.thumbnail?.recycle()
+            tab.thumbnail = bmp
+        } catch (_: Throwable) {
+            // Skip thumbnail safely on low-memory devices
+        }
+    }
+
     private fun switchToTab(index: Int) {
         if (index !in tabs.indices) return
+        currentTab()?.let { prev ->
+            if (prev.id != tabs[index].id) captureTabThumbnail(prev)
+        }
         activeTabIndex = index
         tabs.forEachIndexed { idx, tab ->
             tab.webView.visibility =
@@ -1388,9 +1687,9 @@ class MainActivity : AppCompatActivity() {
         }
         val active = tabs[index]
         updateOmnibox(active.url)
-        updateBookmarkStar(active.url)
         updateShieldUi()
         updateTabsCountBadge()
+        updateNavButtonsState()
     }
 
     private fun closeTab(index: Int) {
@@ -1400,6 +1699,7 @@ class MainActivity : AppCompatActivity() {
         closedTabs.add(0, ClosedTabInfo(removed.url, removed.title))
         if (closedTabs.size > 15) closedTabs.removeAt(closedTabs.lastIndex)
         webViewContainer.removeView(removed.webView)
+        removed.thumbnail?.recycle()
         removed.webView.destroy()
 
         if (tabs.isEmpty()) {
@@ -1410,311 +1710,215 @@ class MainActivity : AppCompatActivity() {
         }
     }
 
+    private fun closeAllTabs() {
+        tabs.forEach { t ->
+            tabUrls.remove(t.id)
+            closedTabs.add(0, ClosedTabInfo(t.url, t.title))
+            webViewContainer.removeView(t.webView)
+            t.thumbnail?.recycle()
+            t.webView.destroy()
+        }
+        while (closedTabs.size > 15) closedTabs.removeAt(closedTabs.lastIndex)
+        tabs.clear()
+        activeTabIndex = -1
+        createTab("grid://newtab", select = true)
+    }
+
     private fun navigateCurrentTab(url: String) {
         val tab = currentTab() ?: return
         tab.url = url
         tabUrls[tab.id] = url
         tab.webView.loadUrl(PageRenderer.toWebViewUrl(url))
         updateOmnibox(url)
+        updateNavButtonsState()
     }
 
     private fun updateOmnibox(url: String) {
         if (omniboxInput.hasFocus()) return
-        omniboxInput.setText(url)
-        omniboxLock.text = when {
-            url.startsWith("grid://") -> "💠"
-            url.startsWith("https://") -> "🔒"
-            else -> "🌐"
-        }
+        suppressOmniboxTextWatcher = true
+        omniboxInput.setText(OmniboxFormatter.formatDisplayUrl(url))
+        suppressOmniboxTextWatcher = false
+        updateShieldUi()
     }
 
     private fun updateBookmarkStar(url: String) {
-        val marked = data.isBookmarked(url)
-        btnBookmark.text = if (marked) "★" else "☆"
-        btnBookmark.setTextColor(
-            if (marked) Color.parseColor("#FFD700") else currentMutedColor
-        )
+        // Bookmark state is now surfaced cleanly inside the Main Menu Sheet header.
+    }
+
+    private fun updateNavButtonsState() {
+        val tab = currentTab()
+        val canBack = tab?.webView?.canGoBack() == true
+        val canFwd = tab?.webView?.canGoForward() == true
+        btnNavBack.isEnabled = canBack
+        btnNavForward.isEnabled = canFwd
+        iconNavBack.alpha = if (canBack) 1.0f else 0.30f
+        iconNavForward.alpha = if (canFwd) 1.0f else 0.30f
+
+        val loading = tab?.isLoading == true
+        btnOmniboxAction.setImageResource(if (loading) R.drawable.ic_close else R.drawable.ic_refresh)
+        btnOmniboxAction.contentDescription = if (loading) "Stop loading" else "Reload page"
     }
 
     private fun updateShieldUi() {
+        val pal = resolveThemePalette()
         val enabled = data.settings.adblockEnabled
-        val tabBlocked = currentTab()?.sessionBlocked ?: 0
-        btnShieldIcon.alpha = if (enabled) 1.0f else 0.45f
-        shieldBadge.text = if (tabBlocked > 99) "99+" else tabBlocked.toString()
-        shieldBadge.backgroundTintList = ColorStateList.valueOf(
-            Color.parseColor(if (enabled) "#22C55E" else "#64748B")
-        )
+        val tab = currentTab()
+        val host = OmniboxFormatter.extractCleanHost(tab?.url.orEmpty())
+        val isWhitelisted = host.isNotBlank() && synchronized(stateLock) { data.whitelist.contains(host) }
+        val active = enabled && !isWhitelisted
+        val isInternal = PageRenderer.isInternalUrl(tab?.url.orEmpty())
+        val tabBlocked = tab?.sessionBlocked ?: 0
+
+        btnShieldIcon.setImageResource(if (active) R.drawable.ic_shield else R.drawable.ic_shield_off)
+        val iconTint = when {
+            isInternal && active -> pal.accent
+            active -> pal.shieldGreen
+            else -> pal.muted
+        }
+        ThemePalette.applyTint(btnShieldIcon, iconTint)
+        btnShieldIcon.alpha = if (active) 1.0f else 0.55f
+
+        if (tabBlocked > 0 && active) {
+            shieldBadge.visibility = View.VISIBLE
+            shieldBadge.text = if (tabBlocked > 99) "99+" else tabBlocked.toString()
+            shieldBadge.background = ThemePalette.makeRoundedBox(this, pal.shieldGreen, Color.TRANSPARENT, 999f, 0f)
+        } else {
+            shieldBadge.visibility = View.GONE
+        }
     }
 
     private fun updateTabsCountBadge() {
-        btnTabs.text = tabs.size.toString()
+        val label = if (tabs.size > 99) "99" else tabs.size.toString()
+        tabsCountBadge.text = label
+        tvTabsBadge.text = label
     }
 
-    private data class AndroidThemePalette(
-        val isLight: Boolean,
-        val pageBg: Int,
-        val barBg: Int,
-        val surfaceBg: Int,
-        val pillBg: Int,
-        val btnBg: Int,
-        val border: Int,
-        val text: Int,
-        val muted: Int,
-        val accent: Int,
-        val arcadePillBg: Int
-    )
-
-    private fun canonicalThemeName(raw: String): String = when (raw) {
-        "matrix" -> "emerald"
-        "amber" -> "crimson"
-        "frost" -> "midnight"
-        "cyber", "emerald", "crimson", "midnight", "arcade" -> raw
-        else -> "arcade"
-    }
-
-    private fun isLightModeActive(): Boolean = when (data.settings.themeMode) {
-        "light" -> true
-        "system" -> (resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) == Configuration.UI_MODE_NIGHT_NO
-        else -> false
-    }
-
-    private fun resolveThemePalette(): AndroidThemePalette {
-        val light = isLightModeActive()
-        val theme = canonicalThemeName(data.settings.themeAccent)
-        return if (!light) {
-            when (theme) {
-                "cyber" -> AndroidThemePalette(
-                    isLight = false,
-                    pageBg = Color.parseColor("#080414"),
-                    barBg = Color.parseColor("#100926"),
-                    surfaceBg = Color.parseColor("#160D33"),
-                    pillBg = Color.parseColor("#0B061C"),
-                    btnBg = Color.parseColor("#1B1040"),
-                    border = Color.parseColor("#55F472B6"),
-                    text = Color.parseColor("#F1F5F9"),
-                    muted = Color.parseColor("#A5B4FC"),
-                    accent = Color.parseColor("#F472B6"),
-                    arcadePillBg = Color.parseColor("#BA100926")
-                )
-                "emerald" -> AndroidThemePalette(
-                    isLight = false,
-                    pageBg = Color.parseColor("#030B07"),
-                    barBg = Color.parseColor("#071710"),
-                    surfaceBg = Color.parseColor("#0B2117"),
-                    pillBg = Color.parseColor("#05120C"),
-                    btnBg = Color.parseColor("#0E291D"),
-                    border = Color.parseColor("#5534D399"),
-                    text = Color.parseColor("#ECFDF5"),
-                    muted = Color.parseColor("#6EE7B7"),
-                    accent = Color.parseColor("#34D399"),
-                    arcadePillBg = Color.parseColor("#BA071710")
-                )
-                "crimson" -> AndroidThemePalette(
-                    isLight = false,
-                    pageBg = Color.parseColor("#100508"),
-                    barBg = Color.parseColor("#1B0910"),
-                    surfaceBg = Color.parseColor("#240D15"),
-                    pillBg = Color.parseColor("#12060A"),
-                    btnBg = Color.parseColor("#2D101B"),
-                    border = Color.parseColor("#55FB7185"),
-                    text = Color.parseColor("#FFF1F2"),
-                    muted = Color.parseColor("#FDA4AF"),
-                    accent = Color.parseColor("#FB7185"),
-                    arcadePillBg = Color.parseColor("#BA1B0910")
-                )
-                "midnight" -> AndroidThemePalette(
-                    isLight = false,
-                    pageBg = Color.parseColor("#09090B"),
-                    barBg = Color.parseColor("#111115"),
-                    surfaceBg = Color.parseColor("#18181D"),
-                    pillBg = Color.parseColor("#0C0C10"),
-                    btnBg = Color.parseColor("#202028"),
-                    border = Color.parseColor("#5538BDF8"),
-                    text = Color.parseColor("#F8FAFC"),
-                    muted = Color.parseColor("#94A3B8"),
-                    accent = Color.parseColor("#38BDF8"),
-                    arcadePillBg = Color.parseColor("#BA111115")
-                )
-                else -> AndroidThemePalette(
-                    isLight = false,
-                    pageBg = Color.parseColor("#080A14"),
-                    barBg = Color.parseColor("#090E1C"),
-                    surfaceBg = Color.parseColor("#0D1426"),
-                    pillBg = Color.parseColor("#070B16"),
-                    btnBg = Color.parseColor("#141930"),
-                    border = Color.parseColor("#4D60A5FA"),
-                    text = Color.parseColor("#F1F5F9"),
-                    muted = Color.parseColor("#94A3B8"),
-                    accent = Color.parseColor("#FFD700"),
-                    arcadePillBg = Color.parseColor("#BA0B1224")
-                )
-            }
-        } else {
-            when (theme) {
-                "cyber" -> AndroidThemePalette(
-                    isLight = true,
-                    pageBg = Color.parseColor("#FAF5FF"),
-                    barBg = Color.parseColor("#F3E8FF"),
-                    surfaceBg = Color.parseColor("#F5D0FE"),
-                    pillBg = Color.parseColor("#FFFFFF"),
-                    btnBg = Color.parseColor("#FFFFFF"),
-                    border = Color.parseColor("#55DB2777"),
-                    text = Color.parseColor("#0F172A"),
-                    muted = Color.parseColor("#475569"),
-                    accent = Color.parseColor("#DB2777"),
-                    arcadePillBg = Color.parseColor("#BA100926")
-                )
-                "emerald" -> AndroidThemePalette(
-                    isLight = true,
-                    pageBg = Color.parseColor("#ECFDF5"),
-                    barBg = Color.parseColor("#D1FAE5"),
-                    surfaceBg = Color.parseColor("#E6F9F0"),
-                    pillBg = Color.parseColor("#FFFFFF"),
-                    btnBg = Color.parseColor("#FFFFFF"),
-                    border = Color.parseColor("#55059669"),
-                    text = Color.parseColor("#0F172A"),
-                    muted = Color.parseColor("#475569"),
-                    accent = Color.parseColor("#059669"),
-                    arcadePillBg = Color.parseColor("#BA071710")
-                )
-                "crimson" -> AndroidThemePalette(
-                    isLight = true,
-                    pageBg = Color.parseColor("#FFF1F2"),
-                    barBg = Color.parseColor("#FFE4E6"),
-                    surfaceBg = Color.parseColor("#FFEBF0"),
-                    pillBg = Color.parseColor("#FFFFFF"),
-                    btnBg = Color.parseColor("#FFFFFF"),
-                    border = Color.parseColor("#55E11D48"),
-                    text = Color.parseColor("#0F172A"),
-                    muted = Color.parseColor("#475569"),
-                    accent = Color.parseColor("#E11D48"),
-                    arcadePillBg = Color.parseColor("#BA1B0910")
-                )
-                "midnight" -> AndroidThemePalette(
-                    isLight = true,
-                    pageBg = Color.parseColor("#F0F9FF"),
-                    barBg = Color.parseColor("#E0F2FE"),
-                    surfaceBg = Color.parseColor("#EBF6FE"),
-                    pillBg = Color.parseColor("#FFFFFF"),
-                    btnBg = Color.parseColor("#FFFFFF"),
-                    border = Color.parseColor("#550284C7"),
-                    text = Color.parseColor("#0F172A"),
-                    muted = Color.parseColor("#475569"),
-                    accent = Color.parseColor("#0284C7"),
-                    arcadePillBg = Color.parseColor("#BA111115")
-                )
-                else -> AndroidThemePalette(
-                    isLight = true,
-                    pageBg = Color.parseColor("#FEFCE8"),
-                    barBg = Color.parseColor("#FEF3C7"),
-                    surfaceBg = Color.parseColor("#FEF9C3"),
-                    pillBg = Color.parseColor("#FFFFFF"),
-                    btnBg = Color.parseColor("#FFFFFF"),
-                    border = Color.parseColor("#55D97706"),
-                    text = Color.parseColor("#0F172A"),
-                    muted = Color.parseColor("#475569"),
-                    accent = Color.parseColor("#D97706"),
-                    arcadePillBg = Color.parseColor("#BA0B1224")
-                )
-            }
-        }
-    }
-
-    private fun makeRoundedBox(
-        fillColor: Int,
-        strokeColor: Int,
-        radiusDp: Float,
-        strokeDp: Float = 1f
-    ): GradientDrawable {
-        val density = resources.displayMetrics.density.coerceAtLeast(1f)
-        return GradientDrawable().apply {
-            shape = GradientDrawable.RECTANGLE
-            setColor(fillColor)
-            setStroke((strokeDp * density).toInt().coerceAtLeast(1), strokeColor)
-            cornerRadius = radiusDp * density
-        }
-    }
-
-    private fun makeFocusableBox(
-        fillColor: Int,
-        strokeColor: Int,
-        focusStrokeColor: Int,
-        radiusDp: Float,
-        focusFillColor: Int = fillColor
-    ): StateListDrawable {
-        val focused = makeRoundedBox(focusFillColor, focusStrokeColor, radiusDp, 2.5f)
-        val normal = makeRoundedBox(fillColor, strokeColor, radiusDp, 1f)
-        return StateListDrawable().apply {
-            addState(intArrayOf(android.R.attr.state_focused), focused)
-            addState(intArrayOf(android.R.attr.state_selected), focused)
-            addState(intArrayOf(), normal)
-        }
-    }
+    private fun resolveThemePalette(): AndroidThemePalette =
+        ThemePalette.resolve(this, data.settings.themeAccent, data.settings.themeMode)
 
     private fun cycleTheme() {
         val order = listOf("arcade", "cyber", "emerald", "crimson", "midnight")
-        val cur = canonicalThemeName(data.settings.themeAccent)
+        val cur = ThemePalette.canonicalThemeName(data.settings.themeAccent)
         val idx = order.indexOf(cur)
         val next = order[(idx + 1) % order.size]
-        data.settings.themeAccent = next
+        applyThemeAccent(next, showToast = true)
+    }
+
+    private fun applyThemeAccent(accent: String, showToast: Boolean = false) {
+        data.settings.themeAccent = accent
         saveData()
         updateThemeUi()
         pushThemeToPages()
-        val label = when (next) {
-            "cyber" -> "Cyber Neon"
-            "emerald" -> "Retro Matrix"
-            "crimson" -> "Ghost Crimson"
-            "midnight" -> "Stealth Slate"
-            else -> "Classic Arcade"
+        if (showToast) {
+            val label = when (accent) {
+                "cyber" -> "Cyber Neon"
+                "emerald" -> "Retro Matrix"
+                "crimson" -> "Ghost Crimson"
+                "midnight" -> "Stealth Slate"
+                else -> "Classic Arcade"
+            }
+            toast("Theme: $label")
         }
-        toast("Theme: $label")
+    }
+
+    private fun applyThemeMode(mode: String) {
+        data.settings.themeMode = mode
+        saveData()
+        updateThemeUi()
+        pushThemeToPages()
     }
 
     private fun updateThemeUi() {
         val pal = resolveThemePalette()
-        currentMutedColor = pal.muted
 
         rootLayout.setBackgroundColor(pal.pageBg)
         chromeBar.setBackgroundColor(pal.barBg)
-        findBar.setBackgroundColor(pal.surfaceBg)
+        topChromeDivider.setBackgroundColor(pal.divider)
+        bottomDivider.setBackgroundColor(pal.divider)
+        bottomNavBar.setBackgroundColor(pal.barBg)
+        findBar.setBackgroundColor(pal.barBg)
         webViewContainer.setBackgroundColor(pal.pageBg)
 
         val omniStroke = if (omniboxInput.hasFocus()) pal.accent else pal.border
-        val omniStrokeDp = if (omniboxInput.hasFocus()) 2.5f else 1f
-        omniboxPill.background = makeRoundedBox(pal.pillBg, omniStroke, 19f, omniStrokeDp)
+        val omniStrokeDp = if (omniboxInput.hasFocus()) 1.5f else 1f
+        omniboxPill.background = ThemePalette.makeRoundedBox(this, pal.pillBg, omniStroke, 20f, omniStrokeDp)
         omniboxInput.setTextColor(pal.text)
         omniboxInput.setHintTextColor(pal.muted)
 
-        btnShieldWrap.background = makeFocusableBox(Color.TRANSPARENT, Color.TRANSPARENT, pal.accent, 10f, pal.btnBg)
-        btnBookmark.background = makeFocusableBox(Color.TRANSPARENT, Color.TRANSPARENT, pal.accent, 10f, pal.btnBg)
-        btnThemeCycle.background = makeFocusableBox(pal.btnBg, pal.border, pal.accent, 10f)
-        btnModeToggle.background = makeFocusableBox(pal.btnBg, pal.border, pal.accent, 10f)
-        btnDownloadsWrap.background = makeFocusableBox(pal.btnBg, pal.border, pal.accent, 10f)
-        btnTabs.background = makeFocusableBox(pal.btnBg, pal.border, pal.accent, 10f)
-        btnMenu.background = makeFocusableBox(Color.TRANSPARENT, Color.TRANSPARENT, pal.accent, 10f, pal.btnBg)
-        btnTabs.setTextColor(pal.text)
-        btnMenu.setTextColor(pal.text)
-        findViewById<TextView>(R.id.btn_downloads_icon)?.setTextColor(pal.text)
+        btnShieldWrap.background = ThemePalette.makeFocusableBox(
+            this, Color.TRANSPARENT, Color.TRANSPARENT, pal.accent, 999f, pal.btnBg, pal.ripple
+        )
+        btnOmniboxClear.background = ThemePalette.makeRippleBox(this, Color.TRANSPARENT, Color.TRANSPARENT, pal.ripple, 999f, 0f)
+        btnOmniboxAction.background = ThemePalette.makeRippleBox(this, Color.TRANSPARENT, Color.TRANSPARENT, pal.ripple, 999f, 0f)
+        ThemePalette.applyTint(btnOmniboxClear, pal.muted)
+        ThemePalette.applyTint(btnOmniboxAction, pal.muted)
 
+        // Bottom Navigation Bar
+        btnNavBack.background = ThemePalette.makeRippleBox(this, Color.TRANSPARENT, Color.TRANSPARENT, pal.ripple, 12f, 0f)
+        btnNavForward.background = ThemePalette.makeRippleBox(this, Color.TRANSPARENT, Color.TRANSPARENT, pal.ripple, 12f, 0f)
+        btnNavArcade.background = ThemePalette.makeRippleBox(this, Color.TRANSPARENT, Color.TRANSPARENT, pal.ripple, 12f, 0f)
+        btnNavTabs.background = ThemePalette.makeRippleBox(this, Color.TRANSPARENT, Color.TRANSPARENT, pal.ripple, 12f, 0f)
+        btnNavMenu.background = ThemePalette.makeRippleBox(this, Color.TRANSPARENT, Color.TRANSPARENT, pal.ripple, 12f, 0f)
+        ThemePalette.applyTint(iconNavBack, pal.text)
+        ThemePalette.applyTint(iconNavForward, pal.text)
+        ThemePalette.applyTint(iconNavMenu, pal.text)
+
+        navArcadePill.background = ThemePalette.makeRoundedBox(
+            this, pal.accentSoft, ColorUtils.setAlphaComponent(pal.accent, 95), 999f, 1f
+        )
+        ThemePalette.applyTint(iconNavArcade, pal.accent)
+
+        tabsCountBadge.setTextColor(pal.text)
+        tabsCountBadge.background = ThemePalette.makeRoundedBox(this, Color.TRANSPARENT, pal.text, 6f, 1.5f)
+        menuDownloadDot.background = ThemePalette.makeRoundedBox(this, pal.accent, pal.barBg, 999f, 1f)
+
+        // TV Chrome Actions
+        btnTvArcade.background = ThemePalette.makeFocusableBox(this, pal.accentSoft, Color.TRANSPARENT, pal.accent, 10f, pal.btnBg, pal.ripple)
+        ThemePalette.applyTint(btnTvArcade, pal.accent)
+        btnTvTabs.background = ThemePalette.makeFocusableBox(this, Color.TRANSPARENT, Color.TRANSPARENT, pal.accent, 10f, pal.btnBg, pal.ripple)
+        tvTabsBadge.setTextColor(pal.text)
+        tvTabsBadge.background = ThemePalette.makeRoundedBox(this, Color.TRANSPARENT, pal.text, 6f, 1.5f)
+        btnTvMenu.background = ThemePalette.makeFocusableBox(this, Color.TRANSPARENT, Color.TRANSPARENT, pal.accent, 10f, pal.btnBg, pal.ripple)
+        ThemePalette.applyTint(btnTvMenu, pal.text)
+
+        // Find Bar
+        findPill.background = ThemePalette.makeRoundedBox(this, pal.pillBg, pal.border, 19f, 1f)
+        ThemePalette.applyTint(findIcon, pal.muted)
         findInput.setTextColor(pal.text)
         findInput.setHintTextColor(pal.muted)
         findCount.setTextColor(pal.muted)
-        (findPrev as? TextView)?.setTextColor(pal.text)
-        (findNext as? TextView)?.setTextColor(pal.text)
+        findCount.background = ThemePalette.makeRoundedBox(this, pal.btnBg, Color.TRANSPARENT, 999f, 0f)
+        ThemePalette.applyTint(findPrev, pal.text)
+        ThemePalette.applyTint(findNext, pal.text)
+        ThemePalette.applyTint(findClose, pal.muted)
+        findPrev.background = ThemePalette.makeRippleBox(this, Color.TRANSPARENT, Color.TRANSPARENT, pal.ripple, 999f, 0f)
+        findNext.background = ThemePalette.makeRippleBox(this, Color.TRANSPARENT, Color.TRANSPARENT, pal.ripple, 999f, 0f)
+        findClose.background = ThemePalette.makeRippleBox(this, Color.TRANSPARENT, Color.TRANSPARENT, pal.ripple, 999f, 0f)
 
+        // Progress Bar
         pageProgress.progressTintList = ColorStateList.valueOf(pal.accent)
         pageProgress.progressBackgroundTintList = ColorStateList.valueOf(pal.barBg)
-        btnThemeCycle.setTextColor(pal.accent)
 
-        val borderStroke = if (pal.isLight) Color.parseColor("#5538BDF8") else pal.border
-        btnArcadeBrowseToggle.background = makeFocusableBox(pal.arcadePillBg, borderStroke, pal.accent, 999f)
+        // Sleek Arcade Exit Pill
+        btnArcadeBrowseToggle.background = ThemePalette.makeFocusableBox(
+            this,
+            pal.arcadePillBg,
+            ColorUtils.setAlphaComponent(Color.WHITE, 55),
+            pal.accent,
+            999f,
+            pal.btnBg,
+            pal.ripple
+        )
+        ThemePalette.applyTint(btnArcadeBrowseIcon, Color.WHITE)
+        btnArcadeBrowseLabel.setTextColor(Color.WHITE)
 
-        currentTab()?.let { updateBookmarkStar(it.url) } ?: updateBookmarkStar("")
+        updateShieldUi()
+        updateDownloadsBadge()
 
         @Suppress("DEPRECATION")
         window.statusBarColor = pal.barBg
         @Suppress("DEPRECATION")
-        window.navigationBarColor = pal.pageBg
+        window.navigationBarColor = pal.barBg
         val insetsController = WindowInsetsControllerCompat(window, window.decorView)
         insetsController.isAppearanceLightStatusBars = pal.isLight
         insetsController.isAppearanceLightNavigationBars = pal.isLight
@@ -1756,9 +1960,6 @@ class MainActivity : AppCompatActivity() {
 
     private fun applyOrientationAndModeUi() {
         val work = data.settings.workMode
-        btnModeToggle.text = if (work) "🕹️" else "💼"
-        btnModeToggle.contentDescription =
-            if (work) "Switch to Arcade Mode" else "Switch to Work Mode"
         val tv = isTvDevice()
         requestedOrientation = if (work && !tv) {
             ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
@@ -1769,20 +1970,28 @@ class MainActivity : AppCompatActivity() {
 
         if (work) {
             chromeBar.visibility = View.VISIBLE
+            bottomNavBar.visibility = if (tv) View.GONE else View.VISIBLE
+            bottomDivider.visibility = if (tv) View.GONE else View.VISIBLE
             btnArcadeBrowseToggle.visibility = View.GONE
             exitArcadeSurface()
             currentTab()?.webView?.let { wv ->
                 wv.visibility = View.VISIBLE
                 wv.onResume()
             }
+            applyAddressBarPosition()
         } else {
             hideKeyboard(omniboxInput)
             omniboxInput.clearFocus()
+            suggestionsController.hide()
             if (findBar.visibility == View.VISIBLE) {
                 toggleFindBar(false)
             }
             downloadsSheetDialog?.dismiss()
+            activeMenuDialog?.dismiss()
             chromeBar.visibility = View.GONE
+            topChromeDivider.visibility = View.GONE
+            bottomNavBar.visibility = View.GONE
+            bottomDivider.visibility = View.GONE
             pageProgress.visibility = View.GONE
             btnArcadeBrowseToggle.visibility = View.VISIBLE
             tabs.forEach { tab ->
@@ -1941,18 +2150,7 @@ class MainActivity : AppCompatActivity() {
 
     private fun updateDownloadsBadge() {
         val active = data.downloads.count { it.status == "in_progress" }
-        val total = data.downloads.size
-        if (active > 0) {
-            downloadsBadge.visibility = View.VISIBLE
-            downloadsBadge.text = active.toString()
-            downloadsBadge.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#38BDF8"))
-        } else if (total > 0) {
-            downloadsBadge.visibility = View.VISIBLE
-            downloadsBadge.text = total.coerceAtMost(99).toString()
-            downloadsBadge.backgroundTintList = ColorStateList.valueOf(Color.parseColor("#22C55E"))
-        } else {
-            downloadsBadge.visibility = View.GONE
-        }
+        menuDownloadDot.visibility = if (active > 0) View.VISIBLE else View.GONE
     }
 
     private fun toggleFindBar(show: Boolean) {
@@ -1979,347 +2177,193 @@ class MainActivity : AppCompatActivity() {
     }
 
     private fun openTabsSheet() {
-        val dialog = BottomSheetDialog(this)
-        val view = layoutInflater.inflate(R.layout.sheet_tabs, null)
-        val list = view.findViewById<LinearLayout>(R.id.tabs_list)
-        val btnNew = view.findViewById<Button>(R.id.btn_new_tab)
-        val btnReopen = view.findViewById<Button>(R.id.btn_reopen_tab)
-
-        btnReopen.isEnabled = closedTabs.isNotEmpty()
-        btnReopen.setOnClickListener {
-            val last = closedTabs.removeFirstOrNull() ?: return@setOnClickListener
-            createTab(last.url, select = true)
-            dialog.dismiss()
+        dismissOmniboxEditing()
+        currentTab()?.let { captureTabThumbnail(it) }
+        val previews = tabs.mapIndexed { idx, tab ->
+            TabPreviewItem(
+                index = idx,
+                title = tab.title,
+                url = tab.url,
+                isActive = idx == activeTabIndex,
+                thumbnail = tab.thumbnail
+            )
         }
-
-        btnNew.setOnClickListener {
-            createTab("grid://newtab", select = true)
-            dialog.dismiss()
-        }
-
-        val pal = resolveThemePalette()
-        tabs.forEachIndexed { idx, tab ->
-            val row = layoutInflater.inflate(R.layout.item_tab, list, false)
-            val titleTv = row.findViewById<TextView>(R.id.tab_title)
-            val urlTv = row.findViewById<TextView>(R.id.tab_url)
-            val closeBtn = row.findViewById<TextView>(R.id.tab_close)
-
-            row.isClickable = true
-            row.isFocusable = true
-            row.background = makeFocusableBox(pal.surfaceBg, pal.border, pal.accent, 10f, pal.btnBg)
-            closeBtn.isClickable = true
-            closeBtn.isFocusable = true
-            closeBtn.background = makeFocusableBox(Color.TRANSPARENT, Color.TRANSPARENT, pal.accent, 8f, pal.btnBg)
-
-            titleTv.text = if (idx == activeTabIndex) "● ${tab.title}" else tab.title
-            urlTv.text = tab.url
-            if (idx == activeTabIndex) {
-                titleTv.setTextColor(Color.parseColor("#38BDF8"))
-            }
-
-            row.setOnClickListener {
-                switchToTab(idx)
-                dialog.dismiss()
-            }
-            closeBtn.setOnClickListener {
+        BrowserSheets.showTabsSheet(
+            context = this,
+            pal = resolveThemePalette(),
+            tabs = previews,
+            canReopen = closedTabs.isNotEmpty(),
+            onSelectTab = { idx -> switchToTab(idx) },
+            onCloseTab = { idx ->
                 closeTab(idx)
-                dialog.dismiss()
                 if (tabs.isNotEmpty()) openTabsSheet()
+            },
+            onCloseAll = { closeAllTabs() },
+            onNewTab = { createTab("grid://newtab", select = true) },
+            onReopenTab = {
+                val last = closedTabs.removeFirstOrNull() ?: return@showTabsSheet
+                createTab(last.url, select = true)
             }
-            list.addView(row)
-        }
-
-        dialog.setContentView(view)
-        dialog.show()
+        )
     }
 
     private fun openDownloadsSheet() {
-        val dialog = BottomSheetDialog(this)
-        val view = layoutInflater.inflate(R.layout.sheet_downloads, null)
-        downloadsListLayout = view.findViewById(R.id.downloads_list)
-        downloadsEmptyView = view.findViewById(R.id.dl_empty)
-        val btnClear = view.findViewById<Button>(R.id.btn_dl_clear)
-        val btnAll = view.findViewById<Button>(R.id.btn_dl_page)
-
-        btnClear.setOnClickListener {
-            data.downloads.clear()
-            saveData()
-            updateDownloadsBadge()
-            refreshDownloadsSheetIfOpen()
-            pushDownloadsToPages()
-        }
-        btnAll.setOnClickListener {
-            navigateCurrentTab("grid://downloads")
-            dialog.dismiss()
-        }
-
-        dialog.setOnDismissListener {
-            downloadsSheetDialog = null
-            downloadsListLayout = null
-            downloadsEmptyView = null
-        }
-
-        downloadsSheetDialog = dialog
-        refreshDownloadsSheetIfOpen()
-        dialog.setContentView(view)
-        dialog.show()
+        dismissOmniboxEditing()
+        val pal = resolveThemePalette()
+        val handle = BrowserSheets.showDownloadsSheet(
+            context = this,
+            pal = pal,
+            downloads = data.downloads.toList(),
+            formatBytes = { formatBytes(it) },
+            onClear = {
+                data.downloads.clear()
+                saveData()
+                updateDownloadsBadge()
+                refreshDownloadsSheetIfOpen()
+                pushDownloadsToPages()
+            },
+            onOpenAllPage = { navigateCurrentTab("grid://downloads") },
+            onOpenFile = { dl -> openDownloadedFile(dl.path) },
+            onRemove = { dl ->
+                data.downloads.removeAll { it.id == dl.id }
+                saveData()
+                updateDownloadsBadge()
+                refreshDownloadsSheetIfOpen()
+                pushDownloadsToPages()
+            },
+            onDismiss = {
+                downloadsSheetDialog = null
+                downloadsHandle = null
+            }
+        )
+        downloadsHandle = handle
+        downloadsSheetDialog = handle.dialog
     }
 
     private fun refreshDownloadsSheetIfOpen() {
-        val list = downloadsListLayout ?: return
-        val empty = downloadsEmptyView ?: return
-        list.removeAllViews()
-        if (data.downloads.isEmpty()) {
-            empty.visibility = View.VISIBLE
-            return
-        }
-        empty.visibility = View.GONE
-
-        for (dl in data.downloads.toList()) {
-            val row = layoutInflater.inflate(R.layout.item_download, list, false)
-            val nameTv = row.findViewById<TextView>(R.id.dl_filename)
-            val statusTv = row.findViewById<TextView>(R.id.dl_status)
-            val openBtn = row.findViewById<Button>(R.id.dl_open)
-            val removeBtn = row.findViewById<TextView>(R.id.dl_remove)
-            val progress = row.findViewById<ProgressBar>(R.id.dl_progress)
-
-            nameTv.text = dl.filename
-            val pct = if (dl.totalBytes > 0) ((dl.receivedBytes * 100) / dl.totalBytes).toInt().coerceIn(0, 100) else 0
-            statusTv.text = when (dl.status) {
-                "completed" -> "Completed • ${formatBytes(dl.totalBytes.coerceAtLeast(dl.receivedBytes))}"
-                "failed" -> "Failed"
-                else -> "Downloading $pct% • ${formatBytes(dl.receivedBytes)}"
-            }
-            progress.visibility = if (dl.status == "in_progress") View.VISIBLE else View.GONE
-            progress.isIndeterminate = dl.totalBytes <= 0
-            progress.progress = pct
-
-            openBtn.isEnabled = dl.status == "completed"
-            openBtn.setOnClickListener { openDownloadedFile(dl.path) }
-            removeBtn.setOnClickListener {
+        downloadsHandle?.refresh(
+            downloads = data.downloads.toList(),
+            pal = resolveThemePalette(),
+            formatBytes = { formatBytes(it) },
+            onOpen = { dl -> openDownloadedFile(dl.path) },
+            onRemove = { dl ->
                 data.downloads.removeAll { it.id == dl.id }
                 saveData()
                 updateDownloadsBadge()
                 refreshDownloadsSheetIfOpen()
                 pushDownloadsToPages()
             }
-            list.addView(row)
-        }
+        )
     }
 
-    private fun showOverflowMenu(anchor: View) {
-        val pal = resolveThemePalette()
-        val density = resources.displayMetrics.density.coerceAtLeast(1f)
-        fun dp(v: Int): Int = (v * density).toInt()
-
-        val menuWidth = (resources.displayMetrics.widthPixels - dp(20)).coerceAtMost(dp(276))
-        val container = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            background = GradientDrawable().apply {
-                shape = GradientDrawable.RECTANGLE
-                setColor(pal.barBg)
-                setStroke(dp(1), pal.border)
-                cornerRadius = 16f * density
-            }
-            setPadding(dp(10), dp(10), dp(10), dp(10))
-            elevation = 14f * density
-        }
-
-        val popup = PopupWindow(
-            ScrollView(this).apply {
-                isVerticalScrollBarEnabled = false
-                addView(container)
+    private fun openSiteShieldSheet() {
+        dismissOmniboxEditing()
+        val tab = currentTab() ?: return
+        val host = OmniboxFormatter.extractCleanHost(tab.url)
+        val isWhitelisted = host.isNotBlank() && synchronized(stateLock) { data.whitelist.contains(host) }
+        BrowserSheets.showSiteShieldSheet(
+            context = this,
+            pal = resolveThemePalette(),
+            url = tab.url,
+            sessionBlocked = tab.sessionBlocked,
+            totalBlocked = data.totalAdsBlocked,
+            adblockEnabled = data.settings.adblockEnabled,
+            isWhitelisted = isWhitelisted,
+            desktopSite = data.settings.desktopSite,
+            onToggleAdblock = { enabled ->
+                data.settings.adblockEnabled = enabled
+                saveData()
+                updateShieldUi()
+                pushAdblockToPages()
+                tab.webView.reload()
+                toast(if (enabled) "Ghost-Shield ON" else "Ghost-Shield OFF")
             },
-            menuWidth,
-            ViewGroup.LayoutParams.WRAP_CONTENT,
-            true
-        ).apply {
-            isOutsideTouchable = true
-            setBackgroundDrawable(ColorDrawable(Color.TRANSPARENT))
-            elevation = 14f * density
-        }
-
-        val tab = currentTab()
-        val canBack = tab?.webView?.canGoBack() == true
-        val canFwd = tab?.webView?.canGoForward() == true
-
-        // Top quick-action strip
-        val quickRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            )
-        }
-        fun addQuickBtn(icon: String, desc: String, enabled: Boolean = true, onClick: () -> Unit) {
-            val tv = TextView(this).apply {
-                text = icon
-                contentDescription = desc
-                textSize = 15f
-                gravity = Gravity.CENTER
-                alpha = if (enabled) 1.0f else 0.35f
-                setTextColor(pal.text)
-                background = makeFocusableBox(pal.btnBg, pal.border, pal.accent, 10f)
-                layoutParams = LinearLayout.LayoutParams(0, dp(36), 1f).apply {
-                    marginStart = dp(2)
-                    marginEnd = dp(2)
-                }
-                isClickable = enabled
-                isFocusable = enabled
-                if (enabled) {
-                    setOnClickListener {
-                        popup.dismiss()
-                        onClick()
+            onToggleWhitelist = { siteHost ->
+                val paused = synchronized(stateLock) {
+                    if (data.whitelist.contains(siteHost)) {
+                        data.whitelist.remove(siteHost)
+                        false
+                    } else {
+                        data.whitelist.add(siteHost)
+                        true
                     }
                 }
-            }
-            quickRow.addView(tv)
-        }
-        addQuickBtn("◀", "Back", canBack) { tab?.webView?.goBack() }
-        addQuickBtn("▶", "Forward", canFwd) { tab?.webView?.goForward() }
-        addQuickBtn("↻", "Reload", true) { tab?.webView?.reload() }
-        addQuickBtn("＋", "New Tab", true) { createTab("grid://newtab", select = true) }
-        addQuickBtn("↗", "Share", true) {
-            val url = tab?.url ?: return@addQuickBtn
-            val shareIntent = Intent(Intent.ACTION_SEND).apply {
-                type = "text/plain"
-                putExtra(Intent.EXTRA_SUBJECT, tab.title)
-                putExtra(Intent.EXTRA_TEXT, url)
-            }
-            startActivity(Intent.createChooser(shareIntent, "Share link"))
-        }
-        container.addView(quickRow)
+                saveData()
+                updateShieldUi()
+                tab.webView.reload()
+                toast(if (paused) "Paused shield on $siteHost" else "Resumed shield on $siteHost")
+            },
+            onReload = { tab.webView.reload() },
+            onShare = { shareUrl(tab.title, tab.url) },
+            onCopyUrl = { copyTextToClipboard(tab.url, "Link copied") },
+            onToggleDesktop = { toggleDesktopSite() }
+        )
+    }
 
-        fun addDivider() {
-            container.addView(View(this).apply {
-                setBackgroundColor(pal.border)
-                layoutParams = LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)).apply {
-                    topMargin = dp(8)
-                    bottomMargin = dp(6)
-                }
-            })
-        }
+    private fun toggleDesktopSite() {
+        data.settings.desktopSite = !data.settings.desktopSite
+        saveData()
+        tabs.forEach { applyDesktopMode(it.webView, data.settings.desktopSite) }
+        currentTab()?.webView?.reload()
+        toast(if (data.settings.desktopSite) "Desktop site ON" else "Mobile site ON")
+    }
 
-        fun addMenuRow(
-            icon: String,
-            label: String,
-            badge: String? = null,
-            badgeActive: Boolean = false,
-            highlightAccent: Boolean = false,
-            onClick: () -> Unit
-        ) {
-            val row = LinearLayout(this).apply {
-                orientation = LinearLayout.HORIZONTAL
-                gravity = Gravity.CENTER_VERTICAL
-                setPadding(dp(10), dp(9), dp(10), dp(9))
-                background = makeFocusableBox(
-                    if (highlightAccent) pal.surfaceBg else Color.TRANSPARENT,
-                    if (highlightAccent) pal.border else Color.TRANSPARENT,
-                    pal.accent,
-                    10f,
-                    pal.btnBg
-                )
-                layoutParams = LinearLayout.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.WRAP_CONTENT
-                ).apply { topMargin = dp(2) }
-                isClickable = true
-                isFocusable = true
-                setOnClickListener {
-                    popup.dismiss()
-                    onClick()
-                }
-            }
-            row.addView(TextView(this).apply {
-                text = icon
-                textSize = 14f
-                gravity = Gravity.CENTER
-                layoutParams = LinearLayout.LayoutParams(dp(26), ViewGroup.LayoutParams.WRAP_CONTENT)
-            })
-            row.addView(TextView(this).apply {
-                text = label
-                textSize = 13.5f
-                setTextColor(if (highlightAccent) pal.accent else pal.text)
-                if (highlightAccent) setTypeface(null, android.graphics.Typeface.BOLD)
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginStart = dp(8)
-                }
-            })
-            if (badge != null) {
-                row.addView(TextView(this).apply {
-                    text = badge
-                    textSize = 10.5f
-                    setTypeface(null, android.graphics.Typeface.BOLD)
-                    setTextColor(if (badgeActive) pal.accent else pal.muted)
-                    setPadding(dp(8), dp(2), dp(8), dp(2))
-                    background = makeRoundedBox(pal.btnBg, if (badgeActive) pal.accent else pal.border, 999f)
-                })
-            }
-            container.addView(row)
+    private fun openMainMenuSheet() {
+        dismissOmniboxEditing()
+        val tab = currentTab()
+        val activeDl = data.downloads.count { it.status == "in_progress" }
+        val url = tab?.url.orEmpty()
+        activeMenuDialog = BrowserSheets.showMainMenuSheet(
+            context = this,
+            palProvider = { resolveThemePalette() },
+            currentTitle = tab?.title.orEmpty(),
+            currentUrl = url,
+            isBookmarked = data.isBookmarked(url),
+            isWorkMode = data.settings.workMode,
+            desktopSite = data.settings.desktopSite,
+            themeAccent = data.settings.themeAccent,
+            themeMode = data.settings.themeMode,
+            bottomAddressBar = data.settings.bottomAddressBar,
+            isTv = isTvDevice(),
+            downloadsCount = data.downloads.size,
+            activeDownloads = activeDl,
+            versionName = BuildConfig.VERSION_NAME,
+            onToggleBookmark = {
+                val t = currentTab() ?: return@showMainMenuSheet
+                val added = data.toggleBookmark(t.title, t.url)
+                saveData()
+                toast(if (added) "Bookmarked!" else "Removed bookmark")
+            },
+            onShare = {
+                val t = currentTab() ?: return@showMainMenuSheet
+                shareUrl(t.title, t.url)
+            },
+            onCopyUrl = {
+                val t = currentTab() ?: return@showMainMenuSheet
+                copyTextToClipboard(t.url, "Link copied")
+            },
+            onNewTab = { createTab("grid://newtab", select = true) },
+            onBookmarks = { navigateCurrentTab("grid://bookmarks") },
+            onHistory = { navigateCurrentTab("grid://history") },
+            onDownloads = { openDownloadsSheet() },
+            onFindInPage = { toggleFindBar(true) },
+            onToggleDesktop = { toggleDesktopSite() },
+            onToggleArcade = { toggleWorkArcadeMode() },
+            onSettings = { navigateCurrentTab("grid://settings") },
+            onSelectThemeAccent = { accent -> applyThemeAccent(accent, showToast = false) },
+            onSelectThemeMode = { mode -> applyThemeMode(mode) },
+            onToggleAddressBarPos = {
+                data.settings.bottomAddressBar = !data.settings.bottomAddressBar
+                saveData()
+                applyAddressBarPosition()
+                toast(if (data.settings.bottomAddressBar) "Address bar at bottom" else "Address bar at top")
+            },
+            onExportSave = { exportSaveLauncher.launch("Grid-Save.grid") },
+            onImportSave = { importSaveLauncher.launch(arrayOf("*/*")) },
+            onCheckUpdates = { checkForUpdates() }
+        ).also { dlg ->
+            dlg.setOnDismissListener { if (activeMenuDialog === dlg) activeMenuDialog = null }
         }
-
-        addDivider()
-        addMenuRow("★", "Bookmarks") { navigateCurrentTab("grid://bookmarks") }
-        addMenuRow("🕒", "History") { navigateCurrentTab("grid://history") }
-        addMenuRow("⬇", "Downloads") { navigateCurrentTab("grid://downloads") }
-        addMenuRow("🔍", "Find in Page") { toggleFindBar(true) }
-        addMenuRow(
-            "🖥",
-            "Desktop Site",
-            badge = if (data.settings.desktopSite) "ON" else "OFF",
-            badgeActive = data.settings.desktopSite
-        ) {
-            data.settings.desktopSite = !data.settings.desktopSite
-            saveData()
-            tabs.forEach { applyDesktopMode(it.webView, data.settings.desktopSite) }
-            tab?.webView?.reload()
-            toast(if (data.settings.desktopSite) "Desktop mode ON" else "Mobile mode ON")
-        }
-        addMenuRow(
-            if (data.settings.workMode) "🕹️" else "💼",
-            if (data.settings.workMode) "Switch to Arcade Mode" else "Switch to Work Mode",
-            highlightAccent = true
-        ) { toggleWorkArcadeMode() }
-        addMenuRow("⚙", "Settings") { navigateCurrentTab("grid://settings") }
-
-        addDivider()
-        val saveRow = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            layoutParams = LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT,
-                ViewGroup.LayoutParams.WRAP_CONTENT
-            ).apply { bottomMargin = dp(4) }
-        }
-        fun addPillAction(label: String, onClick: () -> Unit) {
-            saveRow.addView(TextView(this).apply {
-                text = label
-                textSize = 12f
-                gravity = Gravity.CENTER
-                setTextColor(pal.text)
-                setPadding(dp(6), dp(8), dp(6), dp(8))
-                background = makeFocusableBox(pal.btnBg, pal.border, pal.accent, 10f)
-                isClickable = true
-                isFocusable = true
-                layoutParams = LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f).apply {
-                    marginStart = dp(2)
-                    marginEnd = dp(2)
-                }
-                setOnClickListener {
-                    popup.dismiss()
-                    onClick()
-                }
-            })
-        }
-        addPillAction("💾 Export Save") { exportSaveLauncher.launch("Grid-Save.grid") }
-        addPillAction("📂 Import Save") { importSaveLauncher.launch(arrayOf("*/*")) }
-        container.addView(saveRow)
-
-        addMenuRow("⬆", "Check for Updates", badge = "v${BuildConfig.VERSION_NAME}", badgeActive = true) {
-            checkForUpdates()
-        }
-
-        popup.showAsDropDown(anchor, -(menuWidth - anchor.width), dp(6))
     }
 
     private fun handleDownload(
@@ -2885,6 +2929,10 @@ class MainActivity : AppCompatActivity() {
                 }
                 if (obj.has("work_mode")) {
                     data.settings.workMode = obj.optBoolean("work_mode", data.settings.workMode)
+                }
+                if (obj.has("bottom_address_bar")) {
+                    data.settings.bottomAddressBar = obj.optBoolean("bottom_address_bar", data.settings.bottomAddressBar)
+                    applyAddressBarPosition()
                 }
                 saveData()
                 updateShieldUi()

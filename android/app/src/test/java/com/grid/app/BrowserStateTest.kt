@@ -76,4 +76,13 @@ class BrowserStateTest {
             Settings.fromJson(customJson).leaderboardEndpoint
         )
     }
+
+    @Test
+    fun roundTripsBottomAddressBarSetting() {
+        assertFalse(Settings().bottomAddressBar)
+        val json = Settings(bottomAddressBar = true).toJson()
+        assertTrue(json.getBoolean("bottom_address_bar"))
+        assertTrue(Settings.fromJson(json).bottomAddressBar)
+        assertFalse(Settings.fromJson(org.json.JSONObject()).bottomAddressBar)
+    }
 }

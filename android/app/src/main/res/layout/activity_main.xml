@@ -6,271 +6,272 @@
     android:orientation="vertical"
     android:background="@color/pac_bg">
 
-    <!-- Top Chrome Bar -->
+    <!-- Top Chrome Container (holds chrome_bar when Bottom Address Bar is OFF) -->
     <LinearLayout
-        android:id="@+id/chrome_bar"
+        android:id="@+id/top_chrome_container"
         android:layout_width="match_parent"
-        android:layout_height="52dp"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingStart="6dp"
-        android:paddingEnd="4dp"
-        android:background="@color/pac_surface">
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
 
-        <!-- Ghost-Shield AdBlock Toggle + Badge -->
-        <FrameLayout
-            android:id="@+id/btn_shield_wrap"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
-            android:clickable="true"
-            android:focusable="true"
-            android:background="?attr/selectableItemBackgroundBorderless">
-
-            <TextView
-                android:id="@+id/btn_shield_icon"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:text="🛡"
-                android:textSize="16sp" />
-
-            <TextView
-                android:id="@+id/shield_badge"
-                android:layout_width="wrap_content"
-                android:layout_height="13dp"
-                android:layout_gravity="bottom|end"
-                android:layout_marginEnd="1dp"
-                android:layout_marginBottom="2dp"
-                android:minWidth="13dp"
-                android:paddingStart="3dp"
-                android:paddingEnd="3dp"
-                android:gravity="center"
-                android:background="@drawable/bg_badge_pill"
-                android:text="0"
-                android:textColor="#041008"
-                android:textSize="8.5sp"
-                android:textStyle="bold" />
-        </FrameLayout>
-
-        <!-- Omnibox Pill -->
+        <!-- Sleek Omnibox Bar (moved dynamically between top and bottom containers) -->
         <LinearLayout
-            android:id="@+id/omnibox_pill"
-            android:layout_width="0dp"
-            android:layout_height="36dp"
-            android:layout_weight="1"
-            android:layout_marginStart="4dp"
-            android:layout_marginEnd="4dp"
+            android:id="@+id/chrome_bar"
+            android:layout_width="match_parent"
+            android:layout_height="56dp"
             android:orientation="horizontal"
             android:gravity="center_vertical"
-            android:paddingStart="10dp"
-            android:paddingEnd="4dp"
-            android:background="@drawable/bg_omnibox">
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:paddingTop="8dp"
+            android:paddingBottom="8dp"
+            android:background="@color/pac_surface">
 
-            <TextView
-                android:id="@+id/omnibox_lock"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:text="💠"
-                android:textSize="11sp"
-                android:layout_marginEnd="6dp" />
-
-            <EditText
-                android:id="@+id/omnibox_input"
+            <!-- Generous Full-Width Omnibox Pill -->
+            <LinearLayout
+                android:id="@+id/omnibox_pill"
                 android:layout_width="0dp"
-                android:layout_height="match_parent"
+                android:layout_height="40dp"
                 android:layout_weight="1"
-                android:background="@android:color/transparent"
-                android:hint="@string/omnibox_hint"
-                android:textColor="@color/pac_text"
-                android:textColorHint="@color/pac_muted"
-                android:textSize="13sp"
-                android:singleLine="true"
-                android:imeOptions="actionGo"
-                android:inputType="textUri"
-                android:selectAllOnFocus="true" />
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="4dp"
+                android:paddingEnd="4dp">
 
-            <TextView
-                android:id="@+id/btn_bookmark"
-                android:layout_width="30dp"
-                android:layout_height="30dp"
-                android:gravity="center"
-                android:text="☆"
-                android:textSize="15sp"
-                android:textColor="@color/pac_muted"
-                android:clickable="true"
-                android:focusable="true"
-                android:background="?attr/selectableItemBackgroundBorderless" />
+                <!-- Ghost-Shield Security & AdBlock Button -->
+                <FrameLayout
+                    android:id="@+id/btn_shield_wrap"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:contentDescription="Site shield and security">
+
+                    <ImageView
+                        android:id="@+id/btn_shield_icon"
+                        android:layout_width="18dp"
+                        android:layout_height="18dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_shield"
+                        android:importantForAccessibility="no" />
+
+                    <TextView
+                        android:id="@+id/shield_badge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="13dp"
+                        android:layout_gravity="bottom|end"
+                        android:layout_marginEnd="1dp"
+                        android:layout_marginBottom="3dp"
+                        android:minWidth="13dp"
+                        android:paddingStart="3dp"
+                        android:paddingEnd="3dp"
+                        android:gravity="center"
+                        android:textColor="#041008"
+                        android:textSize="8sp"
+                        android:textStyle="bold"
+                        android:visibility="gone" />
+                </FrameLayout>
+
+                <!-- Clean Address / Search Input -->
+                <EditText
+                    android:id="@+id/omnibox_input"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:paddingStart="6dp"
+                    android:paddingEnd="4dp"
+                    android:background="@android:color/transparent"
+                    android:hint="@string/omnibox_hint"
+                    android:textColor="@color/pac_text"
+                    android:textColorHint="@color/pac_muted"
+                    android:textSize="14.5sp"
+                    android:fontFamily="sans-serif"
+                    android:singleLine="true"
+                    android:ellipsize="end"
+                    android:imeOptions="actionGo"
+                    android:inputType="textUri"
+                    android:selectAllOnFocus="true" />
+
+                <!-- Clear button (visible while focused and text non-empty) -->
+                <ImageView
+                    android:id="@+id/btn_omnibox_clear"
+                    android:layout_width="32dp"
+                    android:layout_height="32dp"
+                    android:padding="7dp"
+                    android:src="@drawable/ic_close"
+                    android:contentDescription="Clear address bar"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:visibility="gone" />
+
+                <!-- Reload / Stop loading button (visible when unfocused) -->
+                <ImageView
+                    android:id="@+id/btn_omnibox_action"
+                    android:layout_width="34dp"
+                    android:layout_height="34dp"
+                    android:padding="8dp"
+                    android:src="@drawable/ic_refresh"
+                    android:contentDescription="Reload page"
+                    android:clickable="true"
+                    android:focusable="true" />
+            </LinearLayout>
+
+            <!-- Compact TV-only Chrome Actions (shown when bottom bar is hidden on Android TV) -->
+            <LinearLayout
+                android:id="@+id/tv_chrome_actions"
+                android:layout_width="wrap_content"
+                android:layout_height="match_parent"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:layout_marginStart="6dp"
+                android:visibility="gone">
+
+                <ImageView
+                    android:id="@+id/btn_tv_arcade"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:padding="8dp"
+                    android:layout_marginEnd="4dp"
+                    android:src="@drawable/ic_gamepad"
+                    android:contentDescription="Arcade Mode"
+                    android:clickable="true"
+                    android:focusable="true" />
+
+                <FrameLayout
+                    android:id="@+id/btn_tv_tabs"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:layout_marginEnd="4dp"
+                    android:clickable="true"
+                    android:focusable="true"
+                    android:contentDescription="Open tabs">
+
+                    <TextView
+                        android:id="@+id/tv_tabs_badge"
+                        android:layout_width="22dp"
+                        android:layout_height="22dp"
+                        android:layout_gravity="center"
+                        android:gravity="center"
+                        android:text="1"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                </FrameLayout>
+
+                <ImageView
+                    android:id="@+id/btn_tv_menu"
+                    android:layout_width="36dp"
+                    android:layout_height="36dp"
+                    android:padding="7dp"
+                    android:src="@drawable/ic_more"
+                    android:contentDescription="Menu"
+                    android:clickable="true"
+                    android:focusable="true" />
+            </LinearLayout>
         </LinearLayout>
 
-        <!-- One-Click Theme Cycler -->
-        <TextView
-            android:id="@+id/btn_theme_cycle"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_marginEnd="3dp"
-            android:gravity="center"
-            android:background="@drawable/bg_toolbar_btn"
-            android:text="🎨"
-            android:textSize="14sp"
-            android:clickable="true"
-            android:focusable="true" />
+        <!-- Hairline divider under top chrome -->
+        <View
+            android:id="@+id/top_chrome_divider"
+            android:layout_width="match_parent"
+            android:layout_height="1dp" />
 
-        <!-- One-Click Work / Arcade (Landscape) Toggle -->
-        <TextView
-            android:id="@+id/btn_mode_toggle"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_marginEnd="3dp"
-            android:gravity="center"
-            android:background="@drawable/bg_toolbar_btn"
-            android:text="🕹️"
-            android:textSize="14sp"
-            android:clickable="true"
-            android:focusable="true" />
+        <!-- Thin Sleek Page Load Progress Bar -->
+        <ProgressBar
+            android:id="@+id/page_progress"
+            style="?android:attr/progressBarStyleHorizontal"
+            android:layout_width="match_parent"
+            android:layout_height="2.5dp"
+            android:max="100"
+            android:progress="0"
+            android:visibility="gone" />
 
-        <!-- Downloads Button -->
-        <FrameLayout
-            android:id="@+id/btn_downloads_wrap"
-            android:layout_width="32dp"
-            android:layout_height="32dp"
-            android:layout_marginEnd="3dp"
-            android:background="@drawable/bg_toolbar_btn"
-            android:clickable="true"
-            android:focusable="true">
+        <!-- Modern Find in Page Bar -->
+        <LinearLayout
+            android:id="@+id/find_bar"
+            android:layout_width="match_parent"
+            android:layout_height="52dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="12dp"
+            android:paddingEnd="8dp"
+            android:paddingTop="6dp"
+            android:paddingBottom="6dp"
+            android:visibility="gone">
 
-            <TextView
-                android:id="@+id/btn_downloads_icon"
-                android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                android:gravity="center"
-                android:text="⬇"
-                android:textColor="@color/pac_text"
-                android:textSize="14sp" />
+            <LinearLayout
+                android:id="@+id/find_pill"
+                android:layout_width="0dp"
+                android:layout_height="38dp"
+                android:layout_weight="1"
+                android:orientation="horizontal"
+                android:gravity="center_vertical"
+                android:paddingStart="10dp"
+                android:paddingEnd="8dp">
 
-            <TextView
-                android:id="@+id/downloads_badge"
-                android:layout_width="wrap_content"
-                android:layout_height="13dp"
-                android:layout_gravity="bottom|end"
-                android:layout_marginEnd="1dp"
-                android:layout_marginBottom="1dp"
-                android:minWidth="13dp"
-                android:paddingStart="3dp"
-                android:paddingEnd="3dp"
-                android:gravity="center"
-                android:background="@drawable/bg_badge_pill"
-                android:textColor="#041018"
-                android:textSize="8.5sp"
-                android:textStyle="bold"
-                android:visibility="gone" />
-        </FrameLayout>
+                <ImageView
+                    android:id="@+id/find_icon"
+                    android:layout_width="16dp"
+                    android:layout_height="16dp"
+                    android:src="@drawable/ic_search"
+                    android:importantForAccessibility="no" />
 
-        <!-- Tabs Count Button -->
-        <TextView
-            android:id="@+id/btn_tabs"
-            android:layout_width="30dp"
-            android:layout_height="32dp"
-            android:layout_marginEnd="2dp"
-            android:gravity="center"
-            android:background="@drawable/bg_toolbar_btn"
-            android:text="1"
-            android:textColor="@color/pac_text"
-            android:textSize="12sp"
-            android:textStyle="bold"
-            android:clickable="true"
-            android:focusable="true" />
+                <EditText
+                    android:id="@+id/find_input"
+                    android:layout_width="0dp"
+                    android:layout_height="match_parent"
+                    android:layout_weight="1"
+                    android:layout_marginStart="8dp"
+                    android:background="@android:color/transparent"
+                    android:hint="@string/find_hint"
+                    android:textSize="13.5sp"
+                    android:singleLine="true"
+                    android:imeOptions="actionSearch" />
 
-        <!-- Overflow Menu Button -->
-        <TextView
-            android:id="@+id/btn_menu"
-            android:layout_width="30dp"
-            android:layout_height="36dp"
-            android:gravity="center"
-            android:text="⋮"
-            android:textColor="@color/pac_text"
-            android:textSize="19sp"
-            android:textStyle="bold"
-            android:clickable="true"
-            android:focusable="true"
-            android:background="?attr/selectableItemBackgroundBorderless" />
+                <TextView
+                    android:id="@+id/find_count"
+                    android:layout_width="wrap_content"
+                    android:layout_height="22dp"
+                    android:paddingStart="7dp"
+                    android:paddingEnd="7dp"
+                    android:gravity="center"
+                    android:text="0/0"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <ImageView
+                android:id="@+id/find_prev"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:layout_marginStart="4dp"
+                android:padding="7dp"
+                android:src="@drawable/ic_arrow_up"
+                android:contentDescription="Previous match"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <ImageView
+                android:id="@+id/find_next"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:padding="7dp"
+                android:src="@drawable/ic_arrow_down"
+                android:contentDescription="Next match"
+                android:clickable="true"
+                android:focusable="true" />
+
+            <ImageView
+                android:id="@+id/find_close"
+                android:layout_width="36dp"
+                android:layout_height="36dp"
+                android:padding="7dp"
+                android:src="@drawable/ic_close"
+                android:contentDescription="Close find bar"
+                android:clickable="true"
+                android:focusable="true" />
+        </LinearLayout>
     </LinearLayout>
 
-    <!-- Thin Page Load Progress Bar -->
-    <ProgressBar
-        android:id="@+id/page_progress"
-        style="?android:attr/progressBarStyleHorizontal"
-        android:layout_width="match_parent"
-        android:layout_height="2.5dp"
-        android:max="100"
-        android:progress="0"
-        android:progressTint="@color/pac_accent"
-        android:progressBackgroundTint="@color/pac_bg"
-        android:visibility="gone" />
-
-    <!-- Find in Page Bar -->
-    <LinearLayout
-        android:id="@+id/find_bar"
-        android:layout_width="match_parent"
-        android:layout_height="44dp"
-        android:orientation="horizontal"
-        android:gravity="center_vertical"
-        android:paddingStart="10dp"
-        android:paddingEnd="8dp"
-        android:background="@color/pac_surface_alt"
-        android:visibility="gone">
-
-        <EditText
-            android:id="@+id/find_input"
-            android:layout_width="0dp"
-            android:layout_height="34dp"
-            android:layout_weight="1"
-            android:background="@android:color/transparent"
-            android:hint="@string/find_hint"
-            android:textColor="@color/pac_text"
-            android:textColorHint="@color/pac_muted"
-            android:textSize="13.5sp"
-            android:singleLine="true"
-            android:imeOptions="actionSearch" />
-
-        <TextView
-            android:id="@+id/find_count"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:paddingStart="6dp"
-            android:paddingEnd="6dp"
-            android:text="0/0"
-            android:textColor="@color/pac_muted"
-            android:textSize="12sp" />
-
-        <TextView
-            android:id="@+id/find_prev"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
-            android:gravity="center"
-            android:text="▲"
-            android:textColor="@color/pac_text"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/find_next"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
-            android:gravity="center"
-            android:text="▼"
-            android:textColor="@color/pac_text"
-            android:textSize="13sp" />
-
-        <TextView
-            android:id="@+id/find_close"
-            android:layout_width="34dp"
-            android:layout_height="34dp"
-            android:gravity="center"
-            android:text="✕"
-            android:textColor="@color/pac_muted"
-            android:textSize="15sp" />
-    </LinearLayout>
-
-    <!-- WebView + Fullscreen Arcade Stage Container -->
+    <!-- WebView + Suggestions Overlay + Fullscreen Arcade Stage -->
     <FrameLayout
         android:id="@+id/content_stage"
         android:layout_width="match_parent"
@@ -284,29 +285,188 @@
             android:layout_height="match_parent"
             android:background="@color/pac_bg" />
 
-        <!-- Non-invasive floating toggle to switch back to Work Mode from Fullscreen Arcade Mode -->
-        <TextView
+        <!-- Omnibox Live Suggestions Overlay -->
+        <FrameLayout
+            android:id="@+id/suggestions_overlay"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clickable="true"
+            android:focusable="true"
+            android:visibility="gone" />
+
+        <!-- Sleek Floating Pill to Exit Fullscreen Arcade Mode -->
+        <LinearLayout
             android:id="@+id/btn_arcade_browse_toggle"
             android:layout_width="wrap_content"
-            android:layout_height="28dp"
+            android:layout_height="30dp"
             android:layout_gravity="top|start"
-            android:layout_marginStart="8dp"
-            android:layout_marginTop="6dp"
+            android:layout_marginStart="10dp"
+            android:layout_marginTop="8dp"
             android:paddingStart="10dp"
-            android:paddingEnd="10dp"
-            android:gravity="center"
-            android:background="@drawable/bg_arcade_browse_pill"
-            android:text="💼 Work"
-            android:textColor="@color/pac_text"
-            android:textSize="11dp"
-            android:textStyle="bold"
-            android:maxLines="1"
-            android:alpha="0.86"
+            android:paddingEnd="12dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:alpha="0.90"
             android:elevation="6dp"
             android:clickable="true"
             android:focusable="true"
             android:contentDescription="Switch to Work Mode"
-            android:visibility="gone" />
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/btn_arcade_browse_icon"
+                android:layout_width="14dp"
+                android:layout_height="14dp"
+                android:src="@drawable/ic_work"
+                android:importantForAccessibility="no" />
+
+            <TextView
+                android:id="@+id/btn_arcade_browse_label"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="6dp"
+                android:text="Work"
+                android:textSize="11.5sp"
+                android:textStyle="bold"
+                android:maxLines="1" />
+        </LinearLayout>
     </FrameLayout>
+
+    <!-- Bottom Chrome Container (holds chrome_bar when Bottom Address Bar is ON + Bottom Nav Bar) -->
+    <LinearLayout
+        android:id="@+id/bottom_chrome_container"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+        <View
+            android:id="@+id/bottom_divider"
+            android:layout_width="match_parent"
+            android:layout_height="1dp" />
+
+        <!-- Sleek Thumb-Friendly Bottom Navigation Bar -->
+        <LinearLayout
+            android:id="@+id/bottom_nav_bar"
+            android:layout_width="match_parent"
+            android:layout_height="54dp"
+            android:orientation="horizontal"
+            android:gravity="center_vertical"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp">
+
+            <!-- Back -->
+            <FrameLayout
+                android:id="@+id/btn_nav_back"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="Back">
+
+                <ImageView
+                    android:id="@+id/icon_nav_back"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/ic_back"
+                    android:importantForAccessibility="no" />
+            </FrameLayout>
+
+            <!-- Forward -->
+            <FrameLayout
+                android:id="@+id/btn_nav_forward"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="Forward">
+
+                <ImageView
+                    android:id="@+id/icon_nav_forward"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/ic_forward"
+                    android:importantForAccessibility="no" />
+            </FrameLayout>
+
+            <!-- Grid Signature 1-Tap Arcade Mode Pill -->
+            <FrameLayout
+                android:id="@+id/btn_nav_arcade"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1.15"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="Switch to Arcade Mode">
+
+                <FrameLayout
+                    android:id="@+id/nav_arcade_pill"
+                    android:layout_width="50dp"
+                    android:layout_height="34dp"
+                    android:layout_gravity="center">
+
+                    <ImageView
+                        android:id="@+id/icon_nav_arcade"
+                        android:layout_width="20dp"
+                        android:layout_height="20dp"
+                        android:layout_gravity="center"
+                        android:src="@drawable/ic_gamepad"
+                        android:importantForAccessibility="no" />
+                </FrameLayout>
+            </FrameLayout>
+
+            <!-- Tabs Count Badge (Tap = Tabs Grid, Long-press = New Tab) -->
+            <FrameLayout
+                android:id="@+id/btn_nav_tabs"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="Open tabs">
+
+                <TextView
+                    android:id="@+id/tabs_count_badge"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="center"
+                    android:gravity="center"
+                    android:text="1"
+                    android:textSize="11sp"
+                    android:textStyle="bold" />
+            </FrameLayout>
+
+            <!-- Overflow Menu (with subtle active download dot) -->
+            <FrameLayout
+                android:id="@+id/btn_nav_menu"
+                android:layout_width="0dp"
+                android:layout_height="44dp"
+                android:layout_weight="1"
+                android:clickable="true"
+                android:focusable="true"
+                android:contentDescription="More options">
+
+                <ImageView
+                    android:id="@+id/icon_nav_menu"
+                    android:layout_width="22dp"
+                    android:layout_height="22dp"
+                    android:layout_gravity="center"
+                    android:src="@drawable/ic_more"
+                    android:importantForAccessibility="no" />
+
+                <View
+                    android:id="@+id/menu_download_dot"
+                    android:layout_width="7dp"
+                    android:layout_height="7dp"
+                    android:layout_gravity="center"
+                    android:layout_marginStart="10dp"
+                    android:layout_marginBottom="10dp"
+                    android:visibility="gone" />
+            </FrameLayout>
+        </LinearLayout>
+    </LinearLayout>
 
 </LinearLayout>
