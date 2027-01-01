@@ -38,7 +38,17 @@ chmod +x "$PKG_DIR/grid" "$PKG_DIR/GridSetup"
 tar -czf dist/Grid-linux-x86_64.tar.gz -C "$PKG_DIR" .
 rm -rf "$PKG_DIR"
 
+LEGACY_DIR="dist/pacbrowse-linux-pkg"
+rm -rf "$LEGACY_DIR"
+mkdir -p "$LEGACY_DIR"
+cp target/release/grid "$LEGACY_DIR/pacbrowse"
+cp assets/icon.png "$LEGACY_DIR/icon.png"
+chmod +x "$LEGACY_DIR/pacbrowse"
+tar -czf dist/PacBrowse-linux-x86_64.tar.gz -C "$LEGACY_DIR" .
+rm -rf "$LEGACY_DIR"
+
 echo ""
 echo "Done! Linux artifacts created:"
-echo "  dist/GridSetup-linux-x86_64   (all-in-one GUI installer)"
-echo "  dist/Grid-linux-x86_64.tar.gz (portable archive)"
+echo "  dist/GridSetup-linux-x86_64       (all-in-one GUI installer)"
+echo "  dist/Grid-linux-x86_64.tar.gz     (portable archive)"
+echo "  dist/PacBrowse-linux-x86_64.tar.gz (v0.5.1 legacy auto-update archive)"

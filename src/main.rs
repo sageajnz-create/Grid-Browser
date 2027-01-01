@@ -797,7 +797,10 @@ fn chess_art_json() -> &'static str {
 }
 
 fn to_webview_url(url: &str) -> String {
-    let normalized = if let Some(rest) = url.strip_prefix("grid://") {
+    let normalized = if let Some(rest) = url
+        .strip_prefix("grid://")
+        .or_else(|| url.strip_prefix("pacbrowse://"))
+    {
         format!("grid://{rest}")
     } else {
         url.to_string()
@@ -822,7 +825,10 @@ fn same_origin(claimed: &str, current: &str) -> bool {
 }
 
 fn normalize_display_url(raw: &str) -> String {
-    if let Some(rest) = raw.strip_prefix("grid://") {
+    if let Some(rest) = raw
+        .strip_prefix("grid://")
+        .or_else(|| raw.strip_prefix("pacbrowse://"))
+    {
         return format!("grid://{rest}");
     }
     for prefix in ["http://", "https://"] {
@@ -6170,6 +6176,8 @@ mod tests {
         assert_eq!(normalize_display_url("https://grid.localhost/history/"), "grid://history");
         assert_eq!(normalize_display_url("http://pacbrowse.settings/"), "grid://settings");
         assert_eq!(normalize_display_url("https://pacbrowse.localhost/history/"), "grid://history");
+        assert_eq!(normalize_display_url("pacbrowse://settings"), "grid://settings");
+        assert_eq!(normalize_display_url("pacbrowse://newtab"), "grid://newtab");
         assert_eq!(normalize_display_url("https://example.com"), "https://example.com");
     }
 
@@ -6188,7 +6196,13 @@ mod tests {
         #[cfg(target_os = "windows")]
         assert_eq!(to_webview_url("grid://settings"), "http://grid.settings/");
         #[cfg(target_os = "windows")]
-        assert_eq!(to_webview_url("grid://settings"), "http://grid.settings/");
+        assert_eq!(to_webview_url("pacbrowse://settings"), "http://grid.settings/");
+        #[cfg(target_os = "windows")]
+        assert_eq!(to_webview_url("pacbrowse://newtab"), "http://grid.newtab/");
+        #[cfg(not(target_os = "windows"))]
+        assert_eq!(to_webview_url("pacbrowse://settings"), "grid://settings");
+        #[cfg(not(target_os = "windows"))]
+        assert_eq!(to_webview_url("pacbrowse://newtab"), "grid://newtab");
         assert_eq!(to_webview_url("https://www.google.com"), "https://www.google.com");
     }
 

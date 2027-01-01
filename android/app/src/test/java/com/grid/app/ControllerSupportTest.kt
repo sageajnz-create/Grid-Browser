@@ -65,7 +65,7 @@ class ControllerSupportTest {
             history = history,
             webSuggestions = listOf("git clone", "github status")
         )
-        assertTrue(res.any { it.badge == "★" && it.value.contains("Grid") })
+        assertTrue(res.any { it.badge == "★" && it.label.contains("Grid") && it.value.contains("PacBrowse") })
         assertTrue(res.any { it.badge == "🕒" && it.value.contains("explore") })
         assertTrue(res.any { it.badge == "🔍" && it.value == "git clone" })
         assertTrue(res.any { it.badge == "🌐" && it.value == "https://git.com" })

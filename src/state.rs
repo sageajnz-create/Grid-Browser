@@ -561,6 +561,16 @@ impl BrowserData {
                     "https://pacbrowse-leaderboard.pacbrowselb.workers.dev".to_string();
                 dirty = true;
             }
+            if let Some(rest) = data.settings.homepage.strip_prefix("pacbrowse://") {
+                data.settings.homepage = format!("grid://{rest}");
+                dirty = true;
+            }
+            for entry in &mut data.last_session {
+                if let Some(rest) = entry.strip_prefix("pacbrowse://") {
+                    *entry = format!("grid://{rest}");
+                    dirty = true;
+                }
+            }
             for dl in &mut data.downloads {
                 if reconcile_stale_download(dl) {
                     dirty = true;
@@ -1928,5 +1938,29 @@ mod tests {
             resolve_omnibox_input("stremio://torrentio.strem.fun/manifest.json", "google"),
             "stremio://torrentio.strem.fun/manifest.json"
         );
+    }
+
+    #[test]
+    fn test_legacy_v051_pacbrowse_profile_migration() {
+        let dir = std::env::temp_dir().join(format!(
+            "grid-v051-migrate-test-{}",
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("browser_data.json");
+        let legacy_json = r#"{
+            "settings": { "homepage": "pacbrowse://newtab" },
+            "last_session": ["pacbrowse://newtab", "https://example.com"]
+        }"#;
+        fs::write(&path, legacy_json).unwrap();
+
+        let data = BrowserData::load_from(&path, &PlatformBackend);
+        assert_eq!(data.settings.homepage, "grid://newtab");
+        assert_eq!(
+            data.last_session,
+            vec!["grid://newtab".to_string(), "https://example.com".to_string()]
+        );
+
+        let _ = fs::remove_dir_all(&dir);
     }
 }
