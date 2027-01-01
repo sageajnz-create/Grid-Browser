@@ -13,6 +13,7 @@ mod fullscreen;
 mod gamepad;
 mod perf;
 mod platform;
+mod search;
 mod side_panel;
 mod split_view;
 mod state;
@@ -37,6 +38,7 @@ use wry::{Rect, WebContext, WebView, WebViewBuilder};
 
 const CHROME_HTML: &str = include_str!("../assets/chrome.html");
 const COUCH_HTML: &str = include_str!("../assets/couch.html");
+const SEARCH_HTML: &str = include_str!("../assets/search.html");
 
 /// The split-view divider strip (Windows and other non-Linux
 /// platforms; Linux draws a native GTK divider instead). A thin
@@ -212,9 +214,10 @@ const SHORTCUT_INIT_SCRIPT: &str = r#"
             const h = location.hostname || '';
             const isChrome = p === 'grid-chrome:' || h === 'grid-chrome.index.html' || p === 'pacbrowse-chrome:' || h === 'pacbrowse-chrome.index.html';
             const isNewTab = (p === 'grid:' && h === 'newtab') || h.startsWith('grid.newtab') || (p === 'pacbrowse:' && h === 'newtab') || h.startsWith('pacbrowse.newtab');
+            const isSearch = (p === 'grid:' && (h === 'search' || h === 'home')) || h.startsWith('grid.search') || h.startsWith('grid.home');
             const isArcade = (p === 'grid:' && h === 'arcade') || h.startsWith('grid.arcade') || (p === 'pacbrowse:' && h === 'arcade') || h.startsWith('pacbrowse.arcade');
             const isCouch = (p === 'grid:' && h === 'couch') || h.startsWith('grid.couch');
-            if (!isChrome && !isNewTab && !isArcade && !isCouch) {
+            if (!isChrome && !isNewTab && !isSearch && !isArcade && !isCouch) {
                 window.ipc.postMessage(JSON.stringify({ type: 'shortcut', action: 'escape_focus' }));
             }
             return;
@@ -601,6 +604,52 @@ enum IpcMsg {
         clear_cache: Option<bool>,
     },
     CouchClearCache,
+    SearchExecute {
+        req_id: String,
+        query: String,
+        #[serde(default)]
+        vertical: String,
+        #[serde(default)]
+        timeframe: String,
+        #[serde(default)]
+        safesearch: String,
+        #[serde(default = "default_search_page")]
+        page: u32,
+        #[serde(default)]
+        feeling_lucky: bool,
+    },
+    SearchSuggest {
+        req_id: String,
+        query: String,
+    },
+    SearchFetchHeadlines,
+    SearchSavePref {
+        #[serde(default)]
+        safe_search: Option<String>,
+        #[serde(default)]
+        show_discover_strip: Option<bool>,
+        #[serde(default)]
+        default_weather_city: Option<String>,
+    },
+    SearchDomainRule {
+        domain: String,
+        action: String,
+    },
+    SearchRemoveRecent {
+        query: String,
+    },
+    SearchClearRecent,
+    SearchClearDomainRules,
+    SearchSaveShortcuts {
+        shortcuts: Vec<state::SearchShortcut>,
+    },
+    OpenSplitUrl {
+        url: String,
+    },
+}
+
+fn default_search_page() -> u32 {
+    1
 }
 
 static COUCH_STREAMER_GLOBAL: OnceLock<Option<Arc<streamer::CouchStreamer>>> = OnceLock::new();
@@ -819,7 +868,13 @@ fn to_webview_url(url: &str) -> String {
 /// updates from a page only while it stays on the origin it actually loaded.
 fn same_origin(claimed: &str, current: &str) -> bool {
     match (url::Url::parse(claimed), url::Url::parse(current)) {
-        (Ok(a), Ok(b)) => a.origin() == b.origin(),
+        (Ok(a), Ok(b)) => {
+            if a.scheme() == "grid" && b.scheme() == "grid" {
+                a.host_str().is_some() && a.host_str() == b.host_str()
+            } else {
+                a.origin() == b.origin()
+            }
+        }
         _ => false,
     }
 }
@@ -840,9 +895,16 @@ fn normalize_display_url(raw: &str) -> String {
             }
             for host_prefix in ["grid.", "pacbrowse."] {
                 if let Some(rest) = after_scheme.strip_prefix(host_prefix) {
-                    let page = rest.split('/').next().unwrap_or("newtab");
+                    let split_at = rest.find('/').unwrap_or(rest.len());
+                    let page = &rest[..split_at];
+                    let tail = &rest[split_at..];
+                    let suffix = if let Some(q_pos) = tail.find(['?', '#']) {
+                        &tail[q_pos..]
+                    } else {
+                        ""
+                    };
                     if !page.is_empty() {
-                        return format!("grid://{page}");
+                        return format!("grid://{page}{suffix}");
                     }
                 }
             }
@@ -1000,8 +1062,49 @@ fn get_detected_browsers_cached() -> Vec<state::DetectedBrowser> {
     detected
 }
 
+fn grid_page_title(raw_url: &str) -> Option<String> {
+    let rest = raw_url.strip_prefix("grid://")?;
+    let split_at = rest.find(['?', '#']).unwrap_or(rest.len());
+    let page = rest[..split_at].trim_matches('/').to_ascii_lowercase();
+    let query = rest.get(split_at..).and_then(|s| s.strip_prefix('?')).map(|s| s.split('#').next().unwrap_or(s));
+    match page.as_str() {
+        "newtab" | "home" => Some("Grid Search".to_string()),
+        "search" => {
+            if let Some(qs) = query {
+                for (k, v) in url::form_urlencoded::parse(qs.as_bytes()) {
+                    if k == "q" {
+                        let clean = v.trim();
+                        if !clean.is_empty() {
+                            return Some(format!("{clean} — Grid Search"));
+                        }
+                    }
+                }
+            }
+            Some("Grid Search".to_string())
+        }
+        "arcade" | "pacman" | "invaders" | "chess" => Some("Grid Arcade".to_string()),
+        "couch" => Some("Couch Streamer".to_string()),
+        "settings" => Some("Settings — Grid".to_string()),
+        "bookmarks" => Some("Bookmarks — Grid".to_string()),
+        "history" => Some("History — Grid".to_string()),
+        "downloads" => Some("Downloads — Grid".to_string()),
+        _ => None,
+    }
+}
+
+fn query_param_value(query_str: Option<&str>, key: &str) -> Option<String> {
+    let qs = query_str?.trim_start_matches('?');
+    for (k, v) in url::form_urlencoded::parse(qs.as_bytes()) {
+        if k == key {
+            return Some(v.into_owned());
+        }
+    }
+    None
+}
+
 fn render_custom_page(
     page: &str,
+    query_str: Option<&str>,
     data: &BrowserData,
     retry_url: &str,
     extensions: &[platform::BrowserExtensionInfo],
@@ -1077,6 +1180,58 @@ fn render_custom_page(
                 .replace("/*EXTENSIONS_SUPPORTED_JSON*/false", ext_supported_json)
                 .replace("/*IS_DEFAULT_BROWSER_JSON*/false", is_default_json)
                 .replace("/*EXTENSIONS_JSON*/[]", &ext_json)
+        }
+        "newtab" | "home" | "search"
+            if !(page == "newtab"
+                && query_str.is_some_and(|qs| qs.contains("customize=pac") || qs.contains("play="))) =>
+        {
+            let bms_json = json_for_script(&data.bookmarks);
+            let hist_json = json_for_script(&data.history.iter().take(100).collect::<Vec<_>>());
+            let search_json = json_for_script(&data.search);
+            let ab_json = json_for_script(&serde_json::json!({
+                "enabled": data.settings.adblock_enabled,
+                "totalBlocked": data.total_ads_blocked,
+            }));
+            let arcade_summary_json = json_for_script(&serde_json::json!({
+                "pacman_high": data.pacman.high_score,
+                "invaders_high": data.invaders.high_score,
+                "chess_high": data.chess.high_score,
+                "username": data.pacman.username,
+            }));
+            let theme_json = json_for_script(&serde_json::json!({
+                "theme_accent": data.settings.theme_accent,
+                "theme_mode": data.settings.theme_mode,
+                "crt_enabled": data.settings.crt_enabled,
+                "work_mode": data.settings.work_mode,
+            }));
+            let restore_json = {
+                let urls: Vec<&String> = data
+                    .pending_restore_session
+                    .iter()
+                    .filter(|u| !u.is_empty() && *u != "about:blank")
+                    .collect();
+                let dominated_by_single_newtab = urls.len() == 1 && urls[0] == "grid://newtab";
+                if urls.is_empty() || dominated_by_single_newtab {
+                    "[]".to_string()
+                } else {
+                    json_for_script(&urls)
+                }
+            };
+            let initial_q = query_param_value(query_str, "q").unwrap_or_default();
+            let initial_t = query_param_value(query_str, "t").unwrap_or_else(|| "all".to_string());
+            let init_q_json = json_for_script(&initial_q);
+            let init_t_json = json_for_script(&initial_t);
+            SEARCH_HTML
+                .replace("/*ICON_DATA_URI*/", icon_data_uri())
+                .replace("/*THEME_JSON*/{}", &theme_json)
+                .replace("/*BOOKMARKS_JSON*/[]", &bms_json)
+                .replace("/*HISTORY_JSON*/[]", &hist_json)
+                .replace("/*SEARCH_STATE_JSON*/{}", &search_json)
+                .replace("/*ADBLOCK_JSON*/{}", &ab_json)
+                .replace("/*ARCADE_SUMMARY_JSON*/{}", &arcade_summary_json)
+                .replace("/*RESTORE_SESSION_JSON*/[]", &restore_json)
+                .replace("/*INITIAL_QUERY_JSON*/\"\"", &init_q_json)
+                .replace("/*INITIAL_VERTICAL_JSON*/\"all\"", &init_t_json)
         }
         _ => {
             let bms_json = serde_json::to_string(&data.bookmarks).unwrap_or_else(|_| "[]".to_string());
@@ -1295,6 +1450,7 @@ fn build_tab_webview(
             }
             let host = request.uri().host().unwrap_or("");
             let page = extract_grid_page(host, path);
+            let query_str = request.uri().query();
             let guard = data_proto.read().unwrap();
             let cur_id = active_proto.load(std::sync::atomic::Ordering::Relaxed);
             let retry = retry_proto
@@ -1305,7 +1461,7 @@ fn build_tab_webview(
             let mut exts = ext_proto.read().map(|g| g.clone()).unwrap_or_default();
             merge_extension_pins(&mut exts, &guard);
             let disp = disp_proto.read().map(|g| g.clone()).unwrap_or_default();
-            let resp = render_custom_page(page, &guard, &retry, &exts, &disp);
+            let resp = render_custom_page(page, query_str, &guard, &retry, &exts, &disp);
             drop(guard);
             // Keep `pending_restore_session` in memory until the user clicks
             // Restore or Dismiss: clearing it here made the Restore button a
@@ -2619,7 +2775,7 @@ fn main() {
     {
         let others = window_ipc::list_other_windows();
         if let Some(win) = others.first() {
-            let url = resolve_cli_url(&arg, "google");
+            let url = resolve_cli_url(&arg, "grid");
             if window_ipc::send_tabs_to_window(win.pid, vec![url]).is_ok() {
                 return;
             }
@@ -2898,13 +3054,7 @@ fn main() {
 
     let mut tabs = vec![Tab {
         id: first_tab_id,
-        title: if initial_url == "grid://newtab" {
-            "New Tab".to_string()
-        } else if initial_url == "grid://couch" {
-            "Couch Streamer".to_string()
-        } else {
-            initial_url.clone()
-        },
+        title: grid_page_title(&initial_url).unwrap_or_else(|| initial_url.clone()),
         url: initial_url,
         blocked_count: 0,
         zoom: 1.0,
@@ -3201,10 +3351,8 @@ fn main() {
                     if let Some(t) = tabs.iter_mut().find(|t| t.id == tab_id) {
                         if t.url != url {
                             t.blocked_count = 0;
-                            t.title = if url == "grid://newtab" {
-                                "New Tab".to_string()
-                            } else if url.starts_with("grid://couch") {
-                                "Couch Streamer".to_string()
+                            t.title = if let Some(gt) = grid_page_title(&url) {
+                                gt
                             } else if let Ok(parsed) = url::Url::parse(&url) {
                                 parsed
                                     .host_str()
@@ -3327,11 +3475,7 @@ fn main() {
                         }
                     };
                     let is_newtab = url == "grid://newtab";
-                    let initial_title = if url.starts_with("grid://couch") {
-                        "Couch Streamer".to_string()
-                    } else {
-                        "New Tab".to_string()
-                    };
+                    let initial_title = grid_page_title(&url).unwrap_or_else(|| "New Tab".to_string());
                     tabs.push(Tab {
                         id,
                         title: initial_title,
@@ -3762,6 +3906,52 @@ fn main() {
                         }
                     }
                 }
+                UserEvent::SearchResponse {
+                    tab_id,
+                    req_id,
+                    payload,
+                } => {
+                    let req_json = json_for_script(&req_id);
+                    let pay_json = json_for_script(&payload);
+                    let js = format!(
+                        "window.__onGridSearchResult && window.__onGridSearchResult({req_json}, {pay_json});"
+                    );
+                    if let Some(t) = tabs.iter().find(|t| t.id == tab_id && t.url.starts_with("grid://")) {
+                        let _ = t.webview.evaluate_script(&js);
+                    }
+                }
+                UserEvent::SearchSuggestions {
+                    tab_id,
+                    req_id,
+                    query,
+                    payload,
+                } => {
+                    let req_json = json_for_script(&req_id);
+                    let q_json = json_for_script(&query);
+                    let pay_json = json_for_script(&payload);
+                    if let Some(tid) = tab_id {
+                        let js = format!(
+                            "window.__onGridSearchSuggestions && window.__onGridSearchSuggestions({req_json}, {q_json}, {pay_json});"
+                        );
+                        if let Some(t) = tabs.iter().find(|t| t.id == tid && t.url.starts_with("grid://")) {
+                            let _ = t.webview.evaluate_script(&js);
+                        }
+                    } else {
+                        let js = format!(
+                            "window.__onChromeSearchSuggestions && window.__onChromeSearchSuggestions({req_json}, {q_json}, {pay_json});"
+                        );
+                        let _ = chrome_webview.evaluate_script(&js);
+                    }
+                }
+                UserEvent::SearchHeadlines { tab_id, payload } => {
+                    let pay_json = json_for_script(&payload);
+                    let js = format!(
+                        "window.__onGridSearchHeadlines && window.__onGridSearchHeadlines({pay_json});"
+                    );
+                    if let Some(t) = tabs.iter().find(|t| t.id == tab_id && t.url.starts_with("grid://")) {
+                        let _ = t.webview.evaluate_script(&js);
+                    }
+                }
                 UserEvent::ResizeSplit { ratio } => {
                     let clamped = split_view::clamp_ratio(ratio);
                     if let Some(sg) = split_groups
@@ -3809,7 +3999,10 @@ fn main() {
                         let mut accepted = false;
                         if let Some(t) = tabs.iter_mut().find(|t| t.id == tid) {
                             let current = t.webview.url().unwrap_or_else(|_| t.url.clone());
-                            if same_origin(&claimed, &current) && claimed != t.url {
+                            if (same_origin(url, &current)
+                                || same_origin(&claimed, &normalize_display_url(&current)))
+                                && claimed != t.url
+                            {
                                 t.url = claimed.clone();
                                 accepted = true;
                             }
@@ -4244,7 +4437,10 @@ fn main() {
                             };
                             for t in &tabs {
                                 platform::refresh_adblock(&t.webview, &shared_blocker);
-                                if t.url == "grid://newtab" {
+                                if t.url.starts_with("grid://newtab")
+                                    || t.url.starts_with("grid://search")
+                                    || t.url.starts_with("grid://home")
+                                {
                                     let js = format!(
                                         "window.__onAdblockUpdated && window.__onAdblockUpdated({enabled}, {total});"
                                     );
@@ -5985,6 +6181,376 @@ fn main() {
                                 });
                             }
                         }
+                        IpcMsg::SearchExecute {
+                            req_id,
+                            query,
+                            vertical,
+                            timeframe,
+                            safesearch,
+                            page,
+                            feeling_lucky,
+                        } => {
+                            let tid = page_tab_id.unwrap_or(active_tab_id);
+                            if page_tab_id.is_some()
+                                && !tabs.iter().any(|t| t.id == tid && t.url.starts_with("grid://"))
+                            {
+                                return;
+                            }
+                            let (bookmarks, history, boosted_domains, blocked_domains, default_weather_city, effective_safe) = {
+                                let mut g = data.write().unwrap();
+                                if !query.trim().is_empty() && !query.trim().starts_with('!') && page == 1 {
+                                    g.record_search_query(&query);
+                                }
+                                let bms = g
+                                    .bookmarks
+                                    .iter()
+                                    .map(|b| search::LocalItem {
+                                        title: b.title.clone(),
+                                        url: b.url.clone(),
+                                        kind: "bookmark".to_string(),
+                                    })
+                                    .collect::<Vec<_>>();
+                                let hist = g
+                                    .history
+                                    .iter()
+                                    .take(150)
+                                    .map(|h| search::LocalItem {
+                                        title: h.title.clone(),
+                                        url: h.url.clone(),
+                                        kind: "history".to_string(),
+                                    })
+                                    .collect::<Vec<_>>();
+                                let safe = if safesearch.trim().is_empty() {
+                                    g.search.safe_search.clone()
+                                } else {
+                                    safesearch
+                                };
+                                (
+                                    bms,
+                                    hist,
+                                    g.search.boosted_domains.clone(),
+                                    g.search.blocked_domains.clone(),
+                                    g.search.default_weather_city.clone(),
+                                    safe,
+                                )
+                            };
+                            let req = search::SearchRequest {
+                                query,
+                                vertical,
+                                timeframe,
+                                safesearch: effective_safe,
+                                page,
+                                feeling_lucky,
+                                bookmarks,
+                                history,
+                                boosted_domains,
+                                blocked_domains,
+                                default_weather_city,
+                            };
+                            let proxy_s = proxy.clone();
+                            search::engine().spawn_search(req, move |resp| {
+                                let payload = serde_json::to_value(&resp)
+                                    .unwrap_or_else(|_| serde_json::json!({}));
+                                let _ = proxy_s.send_event(UserEvent::SearchResponse {
+                                    tab_id: tid,
+                                    req_id,
+                                    payload,
+                                });
+                            });
+                        }
+                        IpcMsg::SearchSuggest { req_id, query } => {
+                            if let Some(tid) = page_tab_id
+                                && !tabs.iter().any(|t| t.id == tid && t.url.starts_with("grid://"))
+                            {
+                                return;
+                            }
+                            let (bookmarks, history, recent_queries) = {
+                                let g = data.read().unwrap();
+                                (
+                                    g.bookmarks
+                                        .iter()
+                                        .map(|b| search::LocalItem {
+                                            title: b.title.clone(),
+                                            url: b.url.clone(),
+                                            kind: "bookmark".to_string(),
+                                        })
+                                        .collect::<Vec<_>>(),
+                                    g.history
+                                        .iter()
+                                        .take(100)
+                                        .map(|h| search::LocalItem {
+                                            title: h.title.clone(),
+                                            url: h.url.clone(),
+                                            kind: "history".to_string(),
+                                        })
+                                        .collect::<Vec<_>>(),
+                                    g.search.recent_queries.clone(),
+                                )
+                            };
+                            let req = search::SuggestRequest {
+                                query: query.clone(),
+                                bookmarks,
+                                history,
+                                recent_queries,
+                            };
+                            let proxy_s = proxy.clone();
+                            search::engine().spawn_suggest(req, move |resp| {
+                                let payload = serde_json::to_value(&resp)
+                                    .unwrap_or_else(|_| serde_json::json!({}));
+                                let _ = proxy_s.send_event(UserEvent::SearchSuggestions {
+                                    tab_id: page_tab_id,
+                                    req_id,
+                                    query,
+                                    payload,
+                                });
+                            });
+                        }
+                        IpcMsg::SearchFetchHeadlines => {
+                            let tid = page_tab_id.unwrap_or(active_tab_id);
+                            if page_tab_id.is_some()
+                                && !tabs.iter().any(|t| t.id == tid && t.url.starts_with("grid://"))
+                            {
+                                return;
+                            }
+                            let proxy_h = proxy.clone();
+                            search::engine().spawn_headlines(move |items| {
+                                let payload = serde_json::to_value(&items)
+                                    .unwrap_or_else(|_| serde_json::json!([]));
+                                let _ = proxy_h.send_event(UserEvent::SearchHeadlines {
+                                    tab_id: tid,
+                                    payload,
+                                });
+                            });
+                        }
+                        IpcMsg::SearchSavePref {
+                            safe_search,
+                            show_discover_strip,
+                            default_weather_city,
+                        } => {
+                            if let Some(tid) = page_tab_id
+                                && !tabs.iter().any(|t| t.id == tid && t.url.starts_with("grid://"))
+                            {
+                                return;
+                            }
+                            let search_json = {
+                                let mut g = data.write().unwrap();
+                                if let Some(ss) = safe_search {
+                                    let norm = match ss.trim().to_ascii_lowercase().as_str() {
+                                        "strict" => "strict",
+                                        "off" => "off",
+                                        _ => "moderate",
+                                    };
+                                    g.search.safe_search = norm.to_string();
+                                }
+                                if let Some(sd) = show_discover_strip {
+                                    g.search.show_discover_strip = sd;
+                                }
+                                if let Some(city) = default_weather_city {
+                                    g.search.default_weather_city = city.trim().chars().take(60).collect();
+                                }
+                                g.save();
+                                json_for_script(&g.search)
+                            };
+                            let js = format!("window.__onGridSearchStateUpdated && window.__onGridSearchStateUpdated({search_json});");
+                            for t in &tabs {
+                                if t.url.starts_with("grid://") {
+                                    let _ = t.webview.evaluate_script(&js);
+                                }
+                            }
+                        }
+                        IpcMsg::SearchDomainRule { domain, action } => {
+                            if let Some(tid) = page_tab_id
+                                && !tabs.iter().any(|t| t.id == tid && t.url.starts_with("grid://"))
+                            {
+                                return;
+                            }
+                            let search_json = {
+                                let mut g = data.write().unwrap();
+                                g.set_search_domain_rule(&domain, &action);
+                                json_for_script(&g.search)
+                            };
+                            let js = format!("window.__onGridSearchStateUpdated && window.__onGridSearchStateUpdated({search_json});");
+                            for t in &tabs {
+                                if t.url.starts_with("grid://") {
+                                    let _ = t.webview.evaluate_script(&js);
+                                }
+                            }
+                        }
+                        IpcMsg::SearchRemoveRecent { query } => {
+                            if let Some(tid) = page_tab_id
+                                && !tabs.iter().any(|t| t.id == tid && t.url.starts_with("grid://"))
+                            {
+                                return;
+                            }
+                            let search_json = {
+                                let mut g = data.write().unwrap();
+                                g.remove_search_query(&query);
+                                json_for_script(&g.search)
+                            };
+                            let js = format!("window.__onGridSearchStateUpdated && window.__onGridSearchStateUpdated({search_json});");
+                            for t in &tabs {
+                                if t.url.starts_with("grid://") {
+                                    let _ = t.webview.evaluate_script(&js);
+                                }
+                            }
+                        }
+                        IpcMsg::SearchClearRecent => {
+                            if let Some(tid) = page_tab_id
+                                && !tabs.iter().any(|t| t.id == tid && t.url.starts_with("grid://"))
+                            {
+                                return;
+                            }
+                            let search_json = {
+                                let mut g = data.write().unwrap();
+                                g.clear_search_queries();
+                                json_for_script(&g.search)
+                            };
+                            let js = format!("window.__onGridSearchStateUpdated && window.__onGridSearchStateUpdated({search_json});");
+                            for t in &tabs {
+                                if t.url.starts_with("grid://") {
+                                    let _ = t.webview.evaluate_script(&js);
+                                }
+                            }
+                        }
+                        IpcMsg::SearchClearDomainRules => {
+                            if let Some(tid) = page_tab_id
+                                && !tabs.iter().any(|t| t.id == tid && t.url.starts_with("grid://"))
+                            {
+                                return;
+                            }
+                            let search_json = {
+                                let mut g = data.write().unwrap();
+                                g.search.boosted_domains.clear();
+                                g.search.blocked_domains.clear();
+                                g.save();
+                                json_for_script(&g.search)
+                            };
+                            let js = format!("window.__onGridSearchStateUpdated && window.__onGridSearchStateUpdated({search_json});");
+                            for t in &tabs {
+                                if t.url.starts_with("grid://") {
+                                    let _ = t.webview.evaluate_script(&js);
+                                }
+                            }
+                        }
+                        IpcMsg::SearchSaveShortcuts { shortcuts } => {
+                            if let Some(tid) = page_tab_id
+                                && !tabs.iter().any(|t| t.id == tid && t.url.starts_with("grid://"))
+                            {
+                                return;
+                            }
+                            let search_json = {
+                                let mut g = data.write().unwrap();
+                                g.set_search_shortcuts(shortcuts);
+                                json_for_script(&g.search)
+                            };
+                            let js = format!("window.__onGridSearchStateUpdated && window.__onGridSearchStateUpdated({search_json});");
+                            for t in &tabs {
+                                if t.url.starts_with("grid://") {
+                                    let _ = t.webview.evaluate_script(&js);
+                                }
+                            }
+                        }
+                        IpcMsg::OpenSplitUrl { url } => {
+                            let tid = page_tab_id.unwrap_or(active_tab_id);
+                            if page_tab_id.is_some()
+                                && !tabs.iter().any(|t| t.id == tid && t.url.starts_with("grid://"))
+                            {
+                                return;
+                            }
+                            let resolved = {
+                                let g = data.read().unwrap();
+                                resolve_omnibox_input(&url, &g.settings.search_engine)
+                            };
+                            let allowed = resolved.starts_with("http://")
+                                || resolved.starts_with("https://")
+                                || resolved.starts_with("grid://");
+                            if !allowed {
+                                return;
+                            }
+                            // If this tab is already split on the left, reuse its right pane.
+                            if let Some(existing_right_id) = split_groups
+                                .iter()
+                                .find(|sg| sg.left_id == tid)
+                                .map(|sg| sg.right_id)
+                                && let Some(rt) = tabs.iter_mut().find(|t| t.id == existing_right_id)
+                            {
+                                rt.url = resolved.clone();
+                                rt.blocked_count = 0;
+                                let _ = rt.webview.load_url(&to_webview_url(&resolved));
+                                let g = data.read().unwrap();
+                                sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
+                                drop(g);
+                                save_last_session(&data, &tabs);
+                            } else {
+                                let new_id = next_tab_id;
+                                next_tab_id += 1;
+                                let ch = {
+                                    let g = data.read().unwrap();
+                                    chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open)
+                                };
+                                let rect = Rect {
+                                    position: LogicalPosition::new(0.0, ch as f64).into(),
+                                    size: LogicalSize::new(640.0, 720.0).into(),
+                                };
+                                let tab_host = WebViewHost {
+                                    window: &window,
+                                    #[cfg(target_os = "linux")]
+                                    gtk_container: &tab_container,
+                                };
+                                if let Some(wv) = build_tab_webview(
+                                    &tab_host,
+                                    &mut web_context,
+                                    new_id,
+                                    &resolved,
+                                    rect,
+                                    &data,
+                                    &retry_urls,
+                                    &shared_blocker,
+                                    &proxy,
+                                    cfg!(target_os = "windows"),
+                                    &active_tab_atomic,
+                                    &cached_extensions,
+                                    &display_profile,
+                                ) {
+                                    let new_title = grid_page_title(&resolved).unwrap_or_else(|| {
+                                        url::Url::parse(&resolved)
+                                            .ok()
+                                            .and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_string()))
+                                            .unwrap_or_else(|| resolved.clone())
+                                    });
+                                    let new_tab = Tab {
+                                        id: new_id,
+                                        title: new_title,
+                                        url: resolved,
+                                        blocked_count: 0,
+                                        zoom: 1.0,
+                                        native_controller_active: false,
+                                        webview: wv,
+                                    };
+                                    if let Some(pos) = tabs.iter().position(|t| t.id == tid) {
+                                        tabs.insert(pos + 1, new_tab);
+                                    } else {
+                                        tabs.push(new_tab);
+                                    }
+                                    split_groups.retain(|sg| sg.left_id != tid && sg.right_id != tid);
+                                    let ratio = data
+                                        .read()
+                                        .map(|g| split_view::clamp_ratio(g.settings.split_ratio))
+                                        .unwrap_or(split_view::DEFAULT_RATIO);
+                                    split_groups.push(SplitGroup {
+                                        left_id: tid,
+                                        right_id: new_id,
+                                        ratio,
+                                    });
+                                    let g = data.read().unwrap();
+                                    invalidate_divider_z();
+                                    layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
+                                    sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
+                                    drop(g);
+                                    save_last_session(&data, &tabs);
+                                }
+                            }
+                        }
                         IpcMsg::Shortcut { action } => match action.as_str() {
                             "new_tab" => {
                                 let _ = proxy.send_event(UserEvent::OpenNewTab {
@@ -6036,7 +6602,11 @@ fn main() {
                                         fullscreen: false,
                                     });
                                 } else if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id) {
-                                    if t.url.starts_with("grid://newtab") || t.url.starts_with("grid://arcade") {
+                                    if t.url.starts_with("grid://newtab")
+                                        || t.url.starts_with("grid://search")
+                                        || t.url.starts_with("grid://home")
+                                        || t.url.starts_with("grid://arcade")
+                                    {
                                         let _ = t.webview.focus();
                                         let _ = t.webview.evaluate_script("window.__focusHomeSearch && window.__focusHomeSearch()");
                                     } else {
@@ -6198,6 +6768,11 @@ mod tests {
         assert!(!same_origin("http://example.com/", "https://example.com/"));
         assert!(!same_origin("https://sub.example.com/", "https://example.com/"));
         assert!(!same_origin("not a url", "https://example.com/"));
+        // Custom grid:// scheme SPA pushState updates.
+        assert!(same_origin("grid://newtab?q=rust", "grid://newtab"));
+        assert!(same_origin("grid://search?q=a", "grid://search?q=b"));
+        assert!(!same_origin("grid://newtab?q=rust", "grid://settings"));
+        assert!(!same_origin("grid://newtab", "https://example.com/"));
     }
 
     #[test]
@@ -6770,7 +7345,7 @@ mod tests {
             effective_max_p: 2160,
             ..Default::default()
         };
-        let resp = render_custom_page("couch", &data, "https://example.com", &[], &disp);
+        let resp = render_custom_page("couch", None, &data, "https://example.com", &[], &disp);
         assert_eq!(resp.status(), StatusCode::OK);
         let html = String::from_utf8(resp.body().to_vec()).expect("utf8 html");
         assert!(html.contains("3840"));
@@ -6812,5 +7387,110 @@ mod tests {
         assert!(matches!(stp, IpcMsg::CouchStopStream { .. }));
         let clr: IpcMsg = serde_json::from_str(r#"{"type":"couch_clear_cache"}"#).unwrap();
         assert!(matches!(clr, IpcMsg::CouchClearCache));
+    }
+
+    #[test]
+    fn test_normalize_display_url_preserves_grid_query() {
+        assert_eq!(
+            normalize_display_url("http://grid.search/?q=rust+lang&t=images"),
+            "grid://search?q=rust+lang&t=images"
+        );
+        assert_eq!(
+            normalize_display_url("http://grid.newtab/?q=hello"),
+            "grid://newtab?q=hello"
+        );
+        assert_eq!(
+            normalize_display_url("http://grid.arcade/?play=1&game=pacman"),
+            "grid://arcade?play=1&game=pacman"
+        );
+        assert_eq!(
+            grid_page_title("grid://search?q=rust+async").as_deref(),
+            Some("rust async — Grid Search")
+        );
+        assert_eq!(grid_page_title("grid://newtab").as_deref(), Some("Grid Search"));
+        assert_eq!(grid_page_title("grid://arcade").as_deref(), Some("Grid Arcade"));
+    }
+
+    #[test]
+    fn test_render_custom_page_search_and_arcade_routing() {
+        let data = BrowserData::default();
+        let disp = couch::DisplayProfile::default();
+
+        let nt = render_custom_page("newtab", None, &data, "https://example.com", &[], &disp);
+        let nt_html = String::from_utf8(nt.body().to_vec()).unwrap();
+        assert!(nt_html.contains("__onGridSearchResult"));
+        assert!(nt_html.contains("GRID SEARCH"));
+
+        let sr = render_custom_page("search", Some("q=grid+browser&t=code"), &data, "https://example.com", &[], &disp);
+        let sr_html = String::from_utf8(sr.body().to_vec()).unwrap();
+        assert!(sr_html.contains("\"grid browser\""));
+        assert!(sr_html.contains("\"code\""));
+
+        let arc = render_custom_page("arcade", None, &data, "https://example.com", &[], &disp);
+        let arc_html = String::from_utf8(arc.body().to_vec()).unwrap();
+        assert!(arc_html.contains("pacman-canvas"));
+
+        let cust = render_custom_page("newtab", Some("customize=pac"), &data, "https://example.com", &[], &disp);
+        let cust_html = String::from_utf8(cust.body().to_vec()).unwrap();
+        assert!(cust_html.contains("pacman-canvas"));
+    }
+
+    #[test]
+    fn test_search_html_contracts() {
+        for required in [
+            "__onGridSearchResult",
+            "__onGridSearchSuggestions",
+            "__onGridSearchHeadlines",
+            "__onGridSearchStateUpdated",
+            "__focusHomeSearch",
+            "__applyTheme",
+            "data-theme=\"cyber\"",
+            "data-theme=\"emerald\"",
+            "data-theme=\"crimson\"",
+            "data-theme=\"midnight\"",
+            "data-mode=\"light\"",
+            "work-mode",
+            "no-crt",
+            "/*ICON_DATA_URI*/",
+            "/*THEME_JSON*/{}",
+            "/*BOOKMARKS_JSON*/[]",
+            "/*HISTORY_JSON*/[]",
+            "/*SEARCH_STATE_JSON*/{}",
+            "/*ADBLOCK_JSON*/{}",
+            "/*ARCADE_SUMMARY_JSON*/{}",
+            "/*RESTORE_SESSION_JSON*/[]",
+            "/*INITIAL_QUERY_JSON*/\"\"",
+            "/*INITIAL_VERTICAL_JSON*/\"all\"",
+        ] {
+            assert!(SEARCH_HTML.contains(required), "SEARCH_HTML missing `{required}`");
+        }
+        assert!(!SEARCH_HTML.contains("Segoe UI"), "SEARCH_HTML must not reference legacy `Segoe UI`");
+        assert!(!SEARCH_HTML.to_ascii_lowercase().contains("#fefce8"), "SEARCH_HTML must not reference legacy `#fefce8`");
+    }
+
+    #[test]
+    fn test_search_ipc_deserialization() {
+        let ex: IpcMsg = serde_json::from_str(
+            r#"{"type":"search_execute","req_id":"r1","query":"rust","vertical":"code","page":1}"#,
+        )
+        .unwrap();
+        assert!(matches!(ex, IpcMsg::SearchExecute { .. }));
+        let sg: IpcMsg = serde_json::from_str(
+            r#"{"type":"search_suggest","req_id":"s1","query":"ru"}"#,
+        )
+        .unwrap();
+        assert!(matches!(sg, IpcMsg::SearchSuggest { .. }));
+        let hl: IpcMsg = serde_json::from_str(r#"{"type":"search_fetch_headlines"}"#).unwrap();
+        assert!(matches!(hl, IpcMsg::SearchFetchHeadlines));
+        let dr: IpcMsg = serde_json::from_str(
+            r#"{"type":"search_domain_rule","domain":"example.com","action":"boost"}"#,
+        )
+        .unwrap();
+        assert!(matches!(dr, IpcMsg::SearchDomainRule { .. }));
+        let sp: IpcMsg = serde_json::from_str(
+            r#"{"type":"open_split_url","url":"https://rust-lang.org"}"#,
+        )
+        .unwrap();
+        assert!(matches!(sp, IpcMsg::OpenSplitUrl { .. }));
     }
 }

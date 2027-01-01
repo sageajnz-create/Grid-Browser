@@ -101,4 +101,19 @@ pub enum UserEvent {
         freed_bytes: u64,
         remaining_bytes: u64,
     },
+    SearchResponse {
+        tab_id: u64,
+        req_id: String,
+        payload: serde_json::Value,
+    },
+    SearchSuggestions {
+        tab_id: Option<u64>,
+        req_id: String,
+        query: String,
+        payload: serde_json::Value,
+    },
+    SearchHeadlines {
+        tab_id: u64,
+        payload: serde_json::Value,
+    },
 }

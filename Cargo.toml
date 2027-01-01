@@ -1,6 +1,6 @@
 ﻿[package]
 name = "grid"
-version = "0.7.5"
+version = "0.8.0"
 edition = "2024"
 default-run = "grid"
 description = "Blazingly fast cross-platform web browser with Ghost-Shield AdBlock, Couch Streamer Mode, WireGuard VPN & built-in Arcade (Pac-Man, Neon Invaders & Chess)"
@@ -36,7 +36,7 @@ sha2 = "0.10"
 tokio = { version = "1", features = ["rt-multi-thread", "net", "io-util", "time", "sync", "fs", "process"] }
 axum = "0.8"
 librqbit = { version = "9.1", default-features = false, features = ["default-tls"] }
-reqwest = { version = "0.13", default-features = false, features = ["default-tls", "stream"] }
+reqwest = { version = "0.13", default-features = false, features = ["default-tls", "stream", "gzip"] }
 tokio-util = { version = "0.7", features = ["io"] }
 
 [target.'cfg(target_os = "linux")'.dependencies]

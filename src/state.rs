@@ -91,6 +91,10 @@ pub struct Settings {
     /// "Make Grid your default browser?" prompt.
     #[serde(default)]
     pub default_browser_prompt_dismissed: bool,
+    /// True once a pre-v0.8.0 profile's default `"google"` search engine
+    /// has been migrated one time to `"grid"`.
+    #[serde(default)]
+    pub search_engine_migrated_to_grid: bool,
 }
 
 impl Settings {
@@ -116,7 +120,7 @@ impl Default for Settings {
         Self {
             adblock_enabled: true,
             show_bookmarks_bar: true,
-            search_engine: "google".to_string(),
+            search_engine: "grid".to_string(),
             homepage: "grid://newtab".to_string(),
             theme_accent: "arcade".to_string(),
             theme_mode: "dark".to_string(),
@@ -134,6 +138,7 @@ impl Default for Settings {
             diagnostics_chrome_user_agent: false,
             split_ratio: DEFAULT_SPLIT_RATIO,
             default_browser_prompt_dismissed: false,
+            search_engine_migrated_to_grid: true,
         }
     }
 }
@@ -465,6 +470,55 @@ impl Default for CouchState {
     }
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct SearchShortcut {
+    pub title: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(default)]
+pub struct SearchState {
+    pub safe_search: String,
+    pub recent_queries: Vec<String>,
+    pub pinned_shortcuts: Vec<SearchShortcut>,
+    pub boosted_domains: Vec<String>,
+    pub blocked_domains: Vec<String>,
+    pub show_discover_strip: bool,
+    pub default_weather_city: String,
+}
+
+impl Default for SearchState {
+    fn default() -> Self {
+        Self {
+            safe_search: "moderate".to_string(),
+            recent_queries: Vec::new(),
+            pinned_shortcuts: Vec::new(),
+            boosted_domains: Vec::new(),
+            blocked_domains: Vec::new(),
+            show_discover_strip: true,
+            default_weather_city: String::new(),
+        }
+    }
+}
+
+fn normalize_search_domain(raw: &str) -> String {
+    let trimmed = raw.trim().to_ascii_lowercase();
+    let without_scheme = trimmed
+        .strip_prefix("https://")
+        .or_else(|| trimmed.strip_prefix("http://"))
+        .unwrap_or(&trimmed);
+    let host = without_scheme
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .trim_end_matches('.');
+    host.strip_prefix("www.").unwrap_or(host).to_string()
+}
+
 #[derive(Debug, Clone, Default, Serialize, Deserialize)]
 #[serde(default)]
 pub struct BrowserData {
@@ -489,6 +543,8 @@ pub struct BrowserData {
     pub pending_restore_session: Vec<String>,
     /// Couch Streamer Mode state (addons, display filters, library, progress).
     pub couch: CouchState,
+    /// Native Grid Search engine preferences, recent queries, shortcuts, and domain rules.
+    pub search: SearchState,
 }
 
 impl BrowserData {
@@ -563,6 +619,13 @@ impl BrowserData {
             }
             if let Some(rest) = data.settings.homepage.strip_prefix("pacbrowse://") {
                 data.settings.homepage = format!("grid://{rest}");
+                dirty = true;
+            }
+            if !data.settings.search_engine_migrated_to_grid {
+                data.settings.search_engine_migrated_to_grid = true;
+                if data.settings.search_engine == "google" {
+                    data.settings.search_engine = "grid".to_string();
+                }
                 dirty = true;
             }
             for entry in &mut data.last_session {
@@ -1138,6 +1201,94 @@ impl BrowserData {
             self.save();
         }
     }
+
+    pub fn record_search_query(&mut self, query: &str) {
+        let clean = query.split_whitespace().collect::<Vec<_>>().join(" ");
+        if clean.is_empty() || clean.len() > 240 {
+            return;
+        }
+        let lower = clean.to_ascii_lowercase();
+        self.search
+            .recent_queries
+            .retain(|q| q.to_ascii_lowercase() != lower);
+        self.search.recent_queries.insert(0, clean);
+        self.search.recent_queries.truncate(30);
+        self.save_debounced();
+    }
+
+    pub fn remove_search_query(&mut self, query: &str) {
+        let needle = query.trim().to_ascii_lowercase();
+        let before = self.search.recent_queries.len();
+        self.search
+            .recent_queries
+            .retain(|q| q.trim().to_ascii_lowercase() != needle);
+        if self.search.recent_queries.len() != before {
+            self.save();
+        }
+    }
+
+    pub fn clear_search_queries(&mut self) {
+        if !self.search.recent_queries.is_empty() {
+            self.search.recent_queries.clear();
+            self.save();
+        }
+    }
+
+    pub fn set_search_domain_rule(&mut self, domain: &str, action: &str) {
+        let clean = normalize_search_domain(domain);
+        if clean.is_empty() || !clean.contains('.') {
+            return;
+        }
+        self.search.boosted_domains.retain(|d| d != &clean);
+        self.search.blocked_domains.retain(|d| d != &clean);
+        match action.trim().to_ascii_lowercase().as_str() {
+            "boost" => {
+                self.search.boosted_domains.push(clean);
+                self.search.boosted_domains.sort();
+            }
+            "block" => {
+                self.search.blocked_domains.push(clean);
+                self.search.blocked_domains.sort();
+            }
+            _ => {}
+        }
+        self.save();
+    }
+
+    pub fn set_search_shortcuts(&mut self, shortcuts: Vec<SearchShortcut>) {
+        let mut out = Vec::new();
+        let mut seen = HashSet::new();
+        for s in shortcuts {
+            let url = s.url.trim().to_string();
+            let valid_url = url.starts_with("http://")
+                || url.starts_with("https://")
+                || url.starts_with("grid://");
+            if !valid_url {
+                continue;
+            }
+            let key = url.to_ascii_lowercase();
+            if !seen.insert(key) {
+                continue;
+            }
+            let title = {
+                let t = s.title.trim();
+                if t.is_empty() {
+                    url::Url::parse(&url)
+                        .ok()
+                        .and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_string()))
+                        .unwrap_or_else(|| url.clone())
+                } else {
+                    t.chars().take(40).collect()
+                }
+            };
+            out.push(SearchShortcut { title, url });
+            if out.len() >= 12 {
+                break;
+            }
+        }
+        self.search.pinned_shortcuts = out;
+        self.save();
+    }
 }
 
 /// Returns true when a download file exists at `path` with the exact
@@ -1491,6 +1642,7 @@ pub fn resolve_omnibox_input(raw: &str, search_engine: &str) -> String {
 
     let encoded: String = url::form_urlencoded::byte_serialize(trimmed.as_bytes()).collect();
     match search_engine {
+        "grid" => format!("grid://search?q={encoded}"),
         "duckduckgo" => format!("https://duckduckgo.com/?q={encoded}"),
         "bing" => format!("https://www.bing.com/search?q={encoded}"),
         "brave" => format!("https://search.brave.com/search?q={encoded}"),
@@ -1960,6 +2112,93 @@ mod tests {
             data.last_session,
             vec!["grid://newtab".to_string(), "https://example.com".to_string()]
         );
+
+        let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_grid_search_omnibox_and_state() {
+        assert_eq!(Settings::default().search_engine, "grid");
+        assert!(Settings::default().search_engine_migrated_to_grid);
+        assert_eq!(
+            resolve_omnibox_input("rust async await", "grid"),
+            "grid://search?q=rust+async+await"
+        );
+        assert_eq!(
+            resolve_omnibox_input("rust async await", "google"),
+            "https://www.google.com/search?q=rust+async+await"
+        );
+
+        let mut d = BrowserData::default();
+        d.record_search_query("  Rust   Lang ");
+        d.record_search_query("Grid Browser");
+        d.record_search_query("rust lang");
+        assert_eq!(
+            d.search.recent_queries,
+            vec!["rust lang".to_string(), "Grid Browser".to_string()]
+        );
+        d.remove_search_query("GRID BROWSER");
+        assert_eq!(d.search.recent_queries, vec!["rust lang".to_string()]);
+        d.clear_search_queries();
+        assert!(d.search.recent_queries.is_empty());
+
+        d.set_search_domain_rule("https://www.Rust-Lang.org/docs", "boost");
+        assert_eq!(d.search.boosted_domains, vec!["rust-lang.org".to_string()]);
+        d.set_search_domain_rule("rust-lang.org", "block");
+        assert!(d.search.boosted_domains.is_empty());
+        assert_eq!(d.search.blocked_domains, vec!["rust-lang.org".to_string()]);
+        d.set_search_domain_rule("www.rust-lang.org", "clear");
+        assert!(d.search.blocked_domains.is_empty());
+
+        d.set_search_shortcuts(vec![
+            SearchShortcut {
+                title: "GitHub".to_string(),
+                url: "https://github.com".to_string(),
+            },
+            SearchShortcut {
+                title: "Bad".to_string(),
+                url: "javascript:alert(1)".to_string(),
+            },
+            SearchShortcut {
+                title: "Dup".to_string(),
+                url: "https://github.com".to_string(),
+            },
+        ]);
+        assert_eq!(d.search.pinned_shortcuts.len(), 1);
+        assert_eq!(d.search.pinned_shortcuts[0].url, "https://github.com");
+    }
+
+    #[test]
+    fn test_one_time_search_engine_migration_to_grid() {
+        let dir = std::env::temp_dir().join(format!(
+            "grid-search-migrate-test-{}",
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+
+        // Pre-v0.8.0 profile with default "google" migrates once to "grid".
+        let p1 = dir.join("google_default.json");
+        fs::write(&p1, r#"{"settings":{"search_engine":"google"}}"#).unwrap();
+        let d1 = BrowserData::load_from(&p1, &PlatformBackend);
+        assert_eq!(d1.settings.search_engine, "grid");
+        assert!(d1.settings.search_engine_migrated_to_grid);
+
+        // User who explicitly chose DuckDuckGo keeps DuckDuckGo.
+        let p2 = dir.join("ddg_user.json");
+        fs::write(&p2, r#"{"settings":{"search_engine":"duckduckgo"}}"#).unwrap();
+        let d2 = BrowserData::load_from(&p2, &PlatformBackend);
+        assert_eq!(d2.settings.search_engine, "duckduckgo");
+        assert!(d2.settings.search_engine_migrated_to_grid);
+
+        // User who switches back to Google after migration stays on Google.
+        let p3 = dir.join("google_after.json");
+        fs::write(
+            &p3,
+            r#"{"settings":{"search_engine":"google","search_engine_migrated_to_grid":true}}"#,
+        )
+        .unwrap();
+        let d3 = BrowserData::load_from(&p3, &PlatformBackend);
+        assert_eq!(d3.settings.search_engine, "google");
 
         let _ = fs::remove_dir_all(&dir);
     }

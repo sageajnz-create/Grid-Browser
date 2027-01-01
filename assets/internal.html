@@ -1001,6 +1001,7 @@
                         <div class="row-desc">Used by the address bar and New Tab search.</div>
                     </div>
                     <select id="set-engine">
+                        ${isDesktop ? `<option value="grid" ${s.search_engine === 'grid' ? 'selected' : ''}>Grid Search (Built-in)</option>` : ''}
                         <option value="google" ${s.search_engine === 'google' ? 'selected' : ''}>Google</option>
                         <option value="duckduckgo" ${s.search_engine === 'duckduckgo' ? 'selected' : ''}>DuckDuckGo</option>
                         <option value="bing" ${s.search_engine === 'bing' ? 'selected' : ''}>Bing</option>
@@ -1052,6 +1053,29 @@
                     </div>
                     <label class="switch"><input type="checkbox" id="set-crt" ${s.crt_enabled !== false ? 'checked' : ''}><span class="slider"></span></label>
                 </div>
+                ${isDesktop ? `
+                <div class="row row-mobile-stack">
+                    <div>
+                        <div class="row-label">Grid Search SafeSearch</div>
+                        <div class="row-desc">Content filtering level for built-in Grid Search results and media.</div>
+                    </div>
+                    <select id="set-gs-safe">
+                        <option value="moderate" ${((DATA.search && DATA.search.safe_search) || 'moderate') === 'moderate' ? 'selected' : ''}>Moderate</option>
+                        <option value="strict" ${(DATA.search && DATA.search.safe_search) === 'strict' ? 'selected' : ''}>Strict</option>
+                        <option value="off" ${(DATA.search && DATA.search.safe_search) === 'off' ? 'selected' : ''}>Off</option>
+                    </select>
+                </div>
+                <div class="row row-mobile-stack">
+                    <div>
+                        <div class="row-label">Grid Search Data</div>
+                        <div class="row-desc" id="gs-data-desc">${((DATA.search && DATA.search.recent_queries) || []).length} recent queries · ${((DATA.search && DATA.search.boosted_domains) || []).length} boosted · ${((DATA.search && DATA.search.blocked_domains) || []).length} hidden domains</div>
+                    </div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap">
+                        <button type="button" class="btn btn-secondary" id="btn-gs-clear-recent">Clear Recent</button>
+                        <button type="button" class="btn btn-secondary" id="btn-gs-reset-domains">Reset Domain Rules</button>
+                    </div>
+                </div>
+                ` : ''}
                 <div class="row row-mobile-stack">
                     <div>
                         <div class="row-label">Default Browser</div>
@@ -1253,6 +1277,24 @@
             const el = document.getElementById(id);
             if (el) el.addEventListener('change', sendSettings);
         });
+        const gsSafeEl = document.getElementById('set-gs-safe');
+        if (gsSafeEl) {
+            gsSafeEl.addEventListener('change', () => sendIpc({ type: 'search_save_pref', safe_search: gsSafeEl.value }));
+        }
+        const gsClearBtn = document.getElementById('btn-gs-clear-recent');
+        if (gsClearBtn) {
+            gsClearBtn.addEventListener('click', () => {
+                sendIpc({ type: 'search_clear_recent' });
+                gsClearBtn.textContent = 'Cleared ✓';
+            });
+        }
+        const gsResetDomBtn = document.getElementById('btn-gs-reset-domains');
+        if (gsResetDomBtn) {
+            gsResetDomBtn.addEventListener('click', () => {
+                sendIpc({ type: 'search_clear_domain_rules' });
+                gsResetDomBtn.textContent = 'Reset ✓';
+            });
+        }
         document.querySelectorAll('select').forEach(sel => {
             if (sel.dataset.pbEnhanced) return;
             sel.dataset.pbEnhanced = '1';
@@ -1333,7 +1375,7 @@
             }
         });
         document.getElementById('settings-customize-pac').addEventListener('click', () => {
-            sendIpc({ type: 'navigate', url: 'grid://newtab?customize=pac' });
+            sendIpc({ type: 'navigate', url: isDesktop ? 'grid://arcade?customize=pac' : 'grid://newtab?customize=pac' });
         });
         document.getElementById('settings-export-save').addEventListener('click', () => sendIpc({ type: 'save_to_documents' }));
         document.getElementById('settings-import-btn').addEventListener('click', () => sendIpc({ type: 'load_from_documents' }));

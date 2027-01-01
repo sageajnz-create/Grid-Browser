@@ -1,0 +1,5012 @@
+use base64::Engine as _;
+use base64::engine::general_purpose::{STANDARD as B64_STD, URL_SAFE_NO_PAD as B64_URL_NOPAD};
+use reqwest::Client;
+use serde::{Deserialize, Serialize};
+use std::collections::{HashMap, HashSet};
+use std::sync::{Mutex, OnceLock};
+use std::time::{Duration, Instant};
+use tokio::runtime::{Builder as RtBuilder, Runtime};
+
+const STD_UA: &str = "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
+const API_UA: &str = concat!(
+    "GridBrowser/",
+    env!("CARGO_PKG_VERSION"),
+    " (+https://github.com/sageajnz-create/Grid-Browser)"
+);
+
+const MAX_CACHE_ENTRIES: usize = 128;
+const WEB_CACHE_TTL: Duration = Duration::from_secs(600);
+const NEWS_CACHE_TTL: Duration = Duration::from_secs(120);
+const FX_CACHE_TTL: Duration = Duration::from_secs(3600);
+const HEADLINES_CACHE_TTL: Duration = Duration::from_secs(900);
+const CIRCUIT_OPEN_DURATION: Duration = Duration::from_secs(90);
+const CIRCUIT_FAIL_THRESHOLD: u32 = 3;
+
+// ---------------------------------------------------------------------------
+// Public request & response types
+// ---------------------------------------------------------------------------
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LocalItem {
+    pub title: String,
+    pub url: String,
+    #[serde(default)]
+    pub kind: String, // "bookmark" | "history" | "grid"
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SearchRequest {
+    pub query: String,
+    pub vertical: String,
+    pub timeframe: String,
+    pub safesearch: String,
+    pub page: u32,
+    #[allow(dead_code)]
+    pub feeling_lucky: bool,
+    pub bookmarks: Vec<LocalItem>,
+    pub history: Vec<LocalItem>,
+    pub boosted_domains: Vec<String>,
+    pub blocked_domains: Vec<String>,
+    pub default_weather_city: String,
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct SuggestRequest {
+    pub query: String,
+    pub bookmarks: Vec<LocalItem>,
+    pub history: Vec<LocalItem>,
+    pub recent_queries: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct BangRedirect {
+    pub bang: String,
+    pub name: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct Sitelink {
+    pub title: String,
+    pub url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct WebResult {
+    pub title: String,
+    pub url: String,
+    pub display_url: String,
+    pub site_name: String,
+    pub domain: String,
+    pub snippet: String,
+    pub date: Option<String>,
+    pub sources: Vec<String>,
+    pub score: f64,
+    pub sitelinks: Vec<Sitelink>,
+    pub boosted: bool,
+    pub filetype: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct LocalResult {
+    pub title: String,
+    pub url: String,
+    pub display_url: String,
+    pub kind: String, // "bookmark" | "history" | "grid"
+    pub score: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ImageResult {
+    pub title: String,
+    pub image_url: String,
+    pub thumb_url: String,
+    pub page_url: String,
+    pub domain: String,
+    pub width: u32,
+    pub height: u32,
+    pub source: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct VideoResult {
+    pub title: String,
+    pub url: String,
+    pub thumb_url: String,
+    pub channel: String,
+    pub duration: String,
+    pub views: String,
+    pub published: String,
+    pub platform: String,
+    pub youtube_id: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct NewsResult {
+    pub title: String,
+    pub url: String,
+    pub source: String,
+    pub published: String,
+    pub snippet: String,
+    pub image_url: Option<String>,
+    pub domain: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct CodeResult {
+    pub kind: String, // "github" | "stackoverflow" | "docs"
+    pub title: String,
+    pub url: String,
+    pub description: String,
+    pub language: Option<String>,
+    pub stars: Option<u64>,
+    pub score: Option<i64>,
+    pub answers: Option<u64>,
+    pub answered: bool,
+    pub tags: Vec<String>,
+    pub updated: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DiscussionResult {
+    pub kind: String, // "hn" | "forum"
+    pub title: String,
+    pub url: String,
+    pub comments_url: Option<String>,
+    pub author: Option<String>,
+    pub points: Option<i64>,
+    pub comments: Option<u64>,
+    pub published: Option<String>,
+    pub domain: String,
+    pub snippet: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct FeaturedSnippet {
+    pub title: String,
+    pub url: String,
+    pub domain: String,
+    pub text: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct KnowledgePanel {
+    pub title: String,
+    pub subtitle: String,
+    pub description: String,
+    pub image_url: Option<String>,
+    pub wiki_url: Option<String>,
+    pub official_url: Option<String>,
+    pub facts: Vec<(String, String)>,
+    pub related: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ProviderStatus {
+    pub name: String,
+    pub ok: bool,
+    pub count: usize,
+    pub ms: u64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct ForecastDay {
+    pub date: String,
+    pub code: i32,
+    pub condition: String,
+    pub icon: String,
+    pub temp_max_c: f64,
+    pub temp_min_c: f64,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DictionaryDefinition {
+    pub definition: String,
+    pub example: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct DictionaryMeaning {
+    pub part_of_speech: String,
+    pub definitions: Vec<DictionaryDefinition>,
+    pub synonyms: Vec<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+pub enum InstantAnswer {
+    Calculator {
+        expression: String,
+        result: String,
+        numeric_value: Option<f64>,
+        note: String,
+    },
+    Unit {
+        category: String,
+        value: f64,
+        from_unit: String,
+        to_unit: String,
+        result: f64,
+        result_text: String,
+        formula: String,
+    },
+    Currency {
+        amount: f64,
+        from_code: String,
+        to_code: String,
+        rate: f64,
+        result: f64,
+        date: String,
+        rates: HashMap<String, f64>,
+    },
+    Weather {
+        city: String,
+        country: String,
+        temp_c: f64,
+        feels_like_c: f64,
+        humidity: f64,
+        wind_kmh: f64,
+        code: i32,
+        condition: String,
+        icon: String,
+        forecast: Vec<ForecastDay>,
+    },
+    Dictionary {
+        word: String,
+        phonetic: String,
+        audio_url: Option<String>,
+        meanings: Vec<DictionaryMeaning>,
+    },
+    Color {
+        hex: String,
+        r: u8,
+        g: u8,
+        b: u8,
+        h: f64,
+        s: f64,
+        l: f64,
+    },
+    WorldTime {
+        label: String,
+        offset_minutes: i32,
+        tz_label: String,
+    },
+    Utility {
+        tool: String, // "timer" | "stopwatch" | "coin" | "dice" | "random" | "password" | "uuid" | "base64" | "urlencode"
+        title: String,
+        value: String,
+        detail: String,
+        params: serde_json::Value,
+    },
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SearchResponsePayload {
+    pub query: String,
+    pub normalized_query: String,
+    pub vertical: String,
+    pub page: u32,
+    pub elapsed_ms: u64,
+    pub total_estimated: usize,
+    pub did_you_mean: Option<String>,
+    pub bang: Option<BangRedirect>,
+    pub instant_answer: Option<InstantAnswer>,
+    pub featured_snippet: Option<FeaturedSnippet>,
+    pub knowledge_panel: Option<KnowledgePanel>,
+    pub local_results: Vec<LocalResult>,
+    pub web_results: Vec<WebResult>,
+    pub image_results: Vec<ImageResult>,
+    pub video_results: Vec<VideoResult>,
+    pub news_results: Vec<NewsResult>,
+    pub code_results: Vec<CodeResult>,
+    pub discussion_results: Vec<DiscussionResult>,
+    pub related_searches: Vec<String>,
+    pub providers: Vec<ProviderStatus>,
+    pub has_more: bool,
+    pub cached: bool,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SuggestionItem {
+    pub kind: String, // "calc" | "unit" | "bang" | "recent" | "bookmark" | "history" | "query" | "url"
+    pub text: String,
+    pub subtitle: String,
+    pub url: Option<String>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct SuggestResponsePayload {
+    pub query: String,
+    pub items: Vec<SuggestionItem>,
+}
+
+// ---------------------------------------------------------------------------
+// Bangs & Query Parsing
+// ---------------------------------------------------------------------------
+
+struct BangDef {
+    trigger: &'static str,
+    name: &'static str,
+    template: &'static str,
+    home: &'static str,
+}
+
+const BANG_TABLE: &[BangDef] = &[
+    BangDef { trigger: "yt", name: "YouTube", template: "https://www.youtube.com/results?search_query={q}", home: "https://www.youtube.com" },
+    BangDef { trigger: "w", name: "Wikipedia", template: "https://en.wikipedia.org/wiki/Special:Search?search={q}", home: "https://en.wikipedia.org" },
+    BangDef { trigger: "gh", name: "GitHub", template: "https://github.com/search?q={q}", home: "https://github.com" },
+    BangDef { trigger: "r", name: "Reddit", template: "https://www.reddit.com/search/?q={q}", home: "https://www.reddit.com" },
+    BangDef { trigger: "so", name: "Stack Overflow", template: "https://stackoverflow.com/search?q={q}", home: "https://stackoverflow.com" },
+    BangDef { trigger: "mdn", name: "MDN Web Docs", template: "https://developer.mozilla.org/en-US/search?q={q}", home: "https://developer.mozilla.org" },
+    BangDef { trigger: "crates", name: "crates.io", template: "https://crates.io/search?q={q}", home: "https://crates.io" },
+    BangDef { trigger: "npm", name: "npm", template: "https://www.npmjs.com/search?q={q}", home: "https://www.npmjs.com" },
+    BangDef { trigger: "pypi", name: "PyPI", template: "https://pypi.org/search/?q={q}", home: "https://pypi.org" },
+    BangDef { trigger: "g", name: "Google", template: "https://www.google.com/search?q={q}", home: "https://www.google.com" },
+    BangDef { trigger: "ddg", name: "DuckDuckGo", template: "https://duckduckgo.com/?q={q}", home: "https://duckduckgo.com" },
+    BangDef { trigger: "bing", name: "Bing", template: "https://www.bing.com/search?q={q}", home: "https://www.bing.com" },
+    BangDef { trigger: "brave", name: "Brave Search", template: "https://search.brave.com/search?q={q}", home: "https://search.brave.com" },
+    BangDef { trigger: "maps", name: "Google Maps", template: "https://www.google.com/maps/search/{q}", home: "https://www.google.com/maps" },
+    BangDef { trigger: "imdb", name: "IMDb", template: "https://www.imdb.com/find/?q={q}", home: "https://www.imdb.com" },
+    BangDef { trigger: "amz", name: "Amazon", template: "https://www.amazon.com/s?k={q}", home: "https://www.amazon.com" },
+    BangDef { trigger: "arch", name: "Arch Wiki", template: "https://wiki.archlinux.org/index.php?search={q}", home: "https://wiki.archlinux.org" },
+    BangDef { trigger: "hn", name: "Hacker News", template: "https://hn.algolia.com/?q={q}", home: "https://news.ycombinator.com" },
+    BangDef { trigger: "steam", name: "Steam", template: "https://store.steampowered.com/search/?term={q}", home: "https://store.steampowered.com" },
+    BangDef { trigger: "tw", name: "Twitch", template: "https://www.twitch.tv/search?term={q}", home: "https://www.twitch.tv" },
+    BangDef { trigger: "sp", name: "Spotify", template: "https://open.spotify.com/search/{q}", home: "https://open.spotify.com" },
+    BangDef { trigger: "tr", name: "Google Translate", template: "https://translate.google.com/?sl=auto&tl=en&text={q}", home: "https://translate.google.com" },
+    BangDef { trigger: "def", name: "Merriam-Webster", template: "https://www.merriam-webster.com/dictionary/{q}", home: "https://www.merriam-webster.com" },
+    BangDef { trigger: "docs", name: "docs.rs", template: "https://docs.rs/releases/search?query={q}", home: "https://docs.rs" },
+    // Grid-native bangs
+    BangDef { trigger: "arcade", name: "Grid Arcade", template: "grid://arcade", home: "grid://arcade" },
+    BangDef { trigger: "pacman", name: "Pac-Man DX+", template: "grid://arcade?play=1&game=pacman", home: "grid://arcade?play=1&game=pacman" },
+    BangDef { trigger: "invaders", name: "Neon Invaders", template: "grid://arcade?play=1&game=invaders", home: "grid://arcade?play=1&game=invaders" },
+    BangDef { trigger: "chess", name: "Grid Chess", template: "grid://arcade?play=1&game=chess", home: "grid://arcade?play=1&game=chess" },
+    BangDef { trigger: "couch", name: "Couch Streamer", template: "grid://couch", home: "grid://couch" },
+    BangDef { trigger: "settings", name: "Grid Settings", template: "grid://settings", home: "grid://settings" },
+    BangDef { trigger: "bookmarks", name: "Grid Bookmarks", template: "grid://bookmarks", home: "grid://bookmarks" },
+    BangDef { trigger: "history", name: "Grid History", template: "grid://history", home: "grid://history" },
+    BangDef { trigger: "downloads", name: "Grid Downloads", template: "grid://downloads", home: "grid://downloads" },
+];
+
+fn lookup_bang(trigger: &str) -> Option<&'static BangDef> {
+    let key = trigger.trim().trim_start_matches('!').to_ascii_lowercase();
+    BANG_TABLE.iter().find(|b| b.trigger == key)
+}
+
+#[derive(Debug, Clone, Default)]
+pub struct ParsedQuery {
+    pub raw: String,
+    pub core: String,
+    pub bang: Option<BangRedirect>,
+    pub exact_phrases: Vec<String>,
+    pub exclusions: Vec<String>,
+    pub site_filter: Option<String>,
+    pub filetype_filter: Option<String>,
+    pub intitle_terms: Vec<String>,
+}
+
+pub fn parse_query(raw: &str) -> ParsedQuery {
+    let trimmed = raw.trim();
+    let mut parsed = ParsedQuery {
+        raw: trimmed.to_string(),
+        ..Default::default()
+    };
+    if trimmed.is_empty() {
+        return parsed;
+    }
+
+    // Tokenize while preserving quoted phrases.
+    let mut tokens: Vec<String> = Vec::new();
+    let mut chars = trimmed.chars().peekable();
+    while let Some(&c) = chars.peek() {
+        if c.is_whitespace() {
+            chars.next();
+            continue;
+        }
+        if c == '"' {
+            chars.next();
+            let mut phrase = String::new();
+            while let Some(pc) = chars.next() {
+                if pc == '"' {
+                    break;
+                }
+                phrase.push(pc);
+            }
+            let p = phrase.trim().to_string();
+            if !p.is_empty() {
+                parsed.exact_phrases.push(p.clone());
+                tokens.push(format!("\"{p}\""));
+            }
+        } else {
+            let mut tok = String::new();
+            while let Some(&tc) = chars.peek() {
+                if tc.is_whitespace() {
+                    break;
+                }
+                tok.push(tc);
+                chars.next();
+            }
+            tokens.push(tok);
+        }
+    }
+
+    // Check leading or trailing !bang.
+    let mut bang_idx: Option<usize> = None;
+    if let Some(first) = tokens.first()
+        && first.starts_with('!')
+        && first.len() > 1
+        && let Some(def) = lookup_bang(first)
+    {
+        bang_idx = Some(0);
+        let rest_tokens: Vec<&str> = tokens[1..].iter().map(|s| s.as_str()).collect();
+        let rest = rest_tokens.join(" ").trim().to_string();
+        let url = if rest.is_empty() {
+            def.home.to_string()
+        } else {
+            let enc = url_encode(&rest);
+            def.template.replace("{q}", &enc)
+        };
+        parsed.bang = Some(BangRedirect {
+            bang: format!("!{}", def.trigger),
+            name: def.name.to_string(),
+            url,
+        });
+    } else if tokens.len() >= 2
+        && let Some(last) = tokens.last()
+        && last.starts_with('!')
+        && last.len() > 1
+        && let Some(def) = lookup_bang(last)
+    {
+        let idx = tokens.len() - 1;
+        bang_idx = Some(idx);
+        let rest_tokens: Vec<&str> = tokens[..idx].iter().map(|s| s.as_str()).collect();
+        let rest = rest_tokens.join(" ").trim().to_string();
+        let url = if rest.is_empty() {
+            def.home.to_string()
+        } else {
+            let enc = url_encode(&rest);
+            def.template.replace("{q}", &enc)
+        };
+        parsed.bang = Some(BangRedirect {
+            bang: format!("!{}", def.trigger),
+            name: def.name.to_string(),
+            url,
+        });
+    }
+
+    let mut core_parts: Vec<String> = Vec::new();
+    for (i, tok) in tokens.iter().enumerate() {
+        if Some(i) == bang_idx {
+            continue;
+        }
+        let lower = tok.to_ascii_lowercase();
+        if let Some(site) = lower.strip_prefix("site:") {
+            let cleaned = normalize_domain(site);
+            if !cleaned.is_empty() {
+                parsed.site_filter = Some(cleaned);
+                continue;
+            }
+        } else if let Some(ft) = lower.strip_prefix("filetype:") {
+            let cleaned = ft.trim().trim_start_matches('.').to_string();
+            if !cleaned.is_empty() {
+                parsed.filetype_filter = Some(cleaned);
+                continue;
+            }
+        } else if let Some(it) = lower.strip_prefix("intitle:") {
+            let cleaned = it.trim().trim_matches('"').to_string();
+            if !cleaned.is_empty() {
+                parsed.intitle_terms.push(cleaned);
+                continue;
+            }
+        } else if let Some(ex) = tok.strip_prefix('-')
+            && ex.len() >= 2
+            && ex.chars().next().is_some_and(|c| c.is_ascii_alphabetic())
+        {
+            parsed.exclusions.push(ex.to_ascii_lowercase());
+            continue;
+        }
+        let unquoted = tok.trim_matches('"');
+        if !unquoted.is_empty() {
+            core_parts.push(unquoted.to_string());
+        }
+    }
+    parsed.core = core_parts.join(" ").trim().to_string();
+    parsed
+}
+
+// ---------------------------------------------------------------------------
+// Zero-latency local instant answers
+// ---------------------------------------------------------------------------
+
+pub fn try_local_instant_answer(raw_query: &str) -> Option<InstantAnswer> {
+    let q = raw_query.trim();
+    if q.is_empty() {
+        return None;
+    }
+    if let Some(ans) = eval_utility_tool(q) {
+        return Some(ans);
+    }
+    if let Some(ans) = parse_color_query(q) {
+        return Some(ans);
+    }
+    if let Some(ans) = eval_world_time(q) {
+        return Some(ans);
+    }
+    if let Some(ans) = eval_unit_conversion(q) {
+        return Some(ans);
+    }
+    if let Some(ans) = eval_calculator(q) {
+        return Some(ans);
+    }
+    None
+}
+
+// --- Scientific Calculator ---
+
+fn fmt_number(v: f64) -> String {
+    if !v.is_finite() {
+        return v.to_string();
+    }
+    let rounded = if v.abs() < 1e-12 { 0.0 } else { v };
+    if (rounded.fract().abs()) < 1e-10 && rounded.abs() < 1e15 {
+        format!("{:.0}", rounded)
+    } else if rounded.abs() >= 1e12 || (rounded != 0.0 && rounded.abs() < 1e-6) {
+        format!("{:.6e}", rounded)
+    } else {
+        let s = format!("{:.10}", rounded);
+        let s = s.trim_end_matches('0').trim_end_matches('.');
+        s.to_string()
+    }
+}
+
+#[derive(Debug, Clone, PartialEq)]
+enum CalcTok {
+    Num(f64),
+    Ident(String),
+    Plus,
+    Minus,
+    Star,
+    Slash,
+    Percent,
+    Caret,
+    Bang,
+    LParen,
+    RParen,
+}
+
+fn tokenize_calc(input: &str) -> Option<Vec<CalcTok>> {
+    let mut out = Vec::new();
+    let chars: Vec<char> = input.chars().collect();
+    let mut i = 0;
+    while i < chars.len() {
+        let c = chars[i];
+        if c.is_whitespace() || c == ',' {
+            i += 1;
+            continue;
+        }
+        if c == '×' || c == '·' {
+            out.push(CalcTok::Star);
+            i += 1;
+            continue;
+        }
+        if c == '÷' {
+            out.push(CalcTok::Slash);
+            i += 1;
+            continue;
+        }
+        if c == '−' {
+            out.push(CalcTok::Minus);
+            i += 1;
+            continue;
+        }
+        if c == 'π' {
+            out.push(CalcTok::Ident("pi".to_string()));
+            i += 1;
+            continue;
+        }
+        if c.is_ascii_digit() || (c == '.' && i + 1 < chars.len() && chars[i + 1].is_ascii_digit()) {
+            let start = i;
+            if c == '0' && i + 1 < chars.len() {
+                let next = chars[i + 1].to_ascii_lowercase();
+                if next == 'x' {
+                    i += 2;
+                    let hs = i;
+                    while i < chars.len() && chars[i].is_ascii_hexdigit() {
+                        i += 1;
+                    }
+                    if i == hs {
+                        return None;
+                    }
+                    let val = i64::from_str_radix(&input[hs..i], 16).ok()? as f64;
+                    out.push(CalcTok::Num(val));
+                    continue;
+                } else if next == 'b' {
+                    i += 2;
+                    let bs = i;
+                    while i < chars.len() && (chars[i] == '0' || chars[i] == '1') {
+                        i += 1;
+                    }
+                    if i == bs {
+                        return None;
+                    }
+                    let val = i64::from_str_radix(&input[bs..i], 2).ok()? as f64;
+                    out.push(CalcTok::Num(val));
+                    continue;
+                }
+            }
+            while i < chars.len() && (chars[i].is_ascii_digit() || chars[i] == '.') {
+                i += 1;
+            }
+            if i < chars.len() && (chars[i] == 'e' || chars[i] == 'E') {
+                let saved = i;
+                i += 1;
+                if i < chars.len() && (chars[i] == '+' || chars[i] == '-') {
+                    i += 1;
+                }
+                let es = i;
+                while i < chars.len() && chars[i].is_ascii_digit() {
+                    i += 1;
+                }
+                if i == es {
+                    i = saved;
+                }
+            }
+            let num: f64 = chars[start..i].iter().collect::<String>().parse().ok()?;
+            out.push(CalcTok::Num(num));
+            continue;
+        }
+        if c.is_ascii_alphabetic() {
+            let start = i;
+            while i < chars.len() && (chars[i].is_ascii_alphanumeric() || chars[i] == '_') {
+                i += 1;
+            }
+            let ident: String = chars[start..i].iter().collect::<String>().to_ascii_lowercase();
+            out.push(CalcTok::Ident(ident));
+            continue;
+        }
+        match c {
+            '+' => out.push(CalcTok::Plus),
+            '-' => out.push(CalcTok::Minus),
+            '*' => out.push(CalcTok::Star),
+            '/' => out.push(CalcTok::Slash),
+            '%' => out.push(CalcTok::Percent),
+            '^' => out.push(CalcTok::Caret),
+            '!' => out.push(CalcTok::Bang),
+            '(' => out.push(CalcTok::LParen),
+            ')' => out.push(CalcTok::RParen),
+            _ => return None,
+        }
+        i += 1;
+    }
+    Some(out)
+}
+
+struct CalcParser<'a> {
+    toks: &'a [CalcTok],
+    pos: usize,
+}
+
+impl<'a> CalcParser<'a> {
+    fn peek(&self) -> Option<&CalcTok> {
+        self.toks.get(self.pos)
+    }
+    fn next(&mut self) -> Option<&CalcTok> {
+        let t = self.toks.get(self.pos);
+        if t.is_some() {
+            self.pos += 1;
+        }
+        t
+    }
+    fn parse_expr(&mut self) -> Option<f64> {
+        let mut lhs = self.parse_term()?;
+        loop {
+            match self.peek() {
+                Some(CalcTok::Plus) => {
+                    self.next();
+                    // Support `200 + 15%` => 200 + (200 * 0.15)
+                    let saved = self.pos;
+                    if let Some(CalcTok::Num(p)) = self.toks.get(saved)
+                        && matches!(self.toks.get(saved + 1), Some(CalcTok::Percent))
+                        && !matches!(
+                            self.toks.get(saved + 2),
+                            Some(CalcTok::Star | CalcTok::Slash | CalcTok::Caret)
+                        )
+                    {
+                        self.pos += 2;
+                        lhs += lhs * (*p / 100.0);
+                        continue;
+                    }
+                    let rhs = self.parse_term()?;
+                    lhs += rhs;
+                }
+                Some(CalcTok::Minus) => {
+                    self.next();
+                    let saved = self.pos;
+                    if let Some(CalcTok::Num(p)) = self.toks.get(saved)
+                        && matches!(self.toks.get(saved + 1), Some(CalcTok::Percent))
+                        && !matches!(
+                            self.toks.get(saved + 2),
+                            Some(CalcTok::Star | CalcTok::Slash | CalcTok::Caret)
+                        )
+                    {
+                        self.pos += 2;
+                        lhs -= lhs * (*p / 100.0);
+                        continue;
+                    }
+                    let rhs = self.parse_term()?;
+                    lhs -= rhs;
+                }
+                _ => break,
+            }
+        }
+        Some(lhs)
+    }
+    fn parse_term(&mut self) -> Option<f64> {
+        let mut lhs = self.parse_power()?;
+        loop {
+            match self.peek() {
+                Some(CalcTok::Star) => {
+                    self.next();
+                    lhs *= self.parse_power()?;
+                }
+                Some(CalcTok::Slash) => {
+                    self.next();
+                    let rhs = self.parse_power()?;
+                    if rhs == 0.0 {
+                        return None;
+                    }
+                    lhs /= rhs;
+                }
+                Some(CalcTok::Percent) => {
+                    // `a % b` modulo when followed by a primary; postfix percent otherwise handled in postfix.
+                    if matches!(
+                        self.toks.get(self.pos + 1),
+                        Some(CalcTok::Num(_) | CalcTok::LParen | CalcTok::Ident(_))
+                    ) {
+                        self.next();
+                        let rhs = self.parse_power()?;
+                        if rhs == 0.0 {
+                            return None;
+                        }
+                        lhs %= rhs;
+                    } else {
+                        break;
+                    }
+                }
+                // Implicit multiplication: `2pi`, `3(4+5)`, `(2)(3)`
+                Some(CalcTok::LParen | CalcTok::Ident(_)) => {
+                    lhs *= self.parse_power()?;
+                }
+                _ => break,
+            }
+        }
+        Some(lhs)
+    }
+    fn parse_power(&mut self) -> Option<f64> {
+        let base = self.parse_unary()?;
+        if matches!(self.peek(), Some(CalcTok::Caret)) {
+            self.next();
+            let exp = self.parse_power()?;
+            return Some(base.powf(exp));
+        }
+        Some(base)
+    }
+    fn parse_unary(&mut self) -> Option<f64> {
+        match self.peek() {
+            Some(CalcTok::Plus) => {
+                self.next();
+                self.parse_unary()
+            }
+            Some(CalcTok::Minus) => {
+                self.next();
+                Some(-self.parse_unary()?)
+            }
+            _ => self.parse_postfix(),
+        }
+    }
+    fn parse_postfix(&mut self) -> Option<f64> {
+        let mut val = self.parse_primary()?;
+        loop {
+            match self.peek() {
+                Some(CalcTok::Bang) => {
+                    self.next();
+                    if !(0.0..=170.0).contains(&val) || (val.fract().abs() > 1e-9) {
+                        return None;
+                    }
+                    let n = val.round() as u64;
+                    let mut acc = 1.0_f64;
+                    for k in 2..=n {
+                        acc *= k as f64;
+                    }
+                    val = acc;
+                }
+                Some(CalcTok::Percent) => {
+                    if !matches!(
+                        self.toks.get(self.pos + 1),
+                        Some(CalcTok::Num(_) | CalcTok::LParen | CalcTok::Ident(_))
+                    ) {
+                        self.next();
+                        val /= 100.0;
+                    } else {
+                        break;
+                    }
+                }
+                _ => break,
+            }
+        }
+        Some(val)
+    }
+    fn parse_primary(&mut self) -> Option<f64> {
+        match self.next()?.clone() {
+            CalcTok::Num(n) => Some(n),
+            CalcTok::LParen => {
+                let v = self.parse_expr()?;
+                if !matches!(self.next(), Some(CalcTok::RParen)) {
+                    return None;
+                }
+                Some(v)
+            }
+            CalcTok::Ident(name) => match name.as_str() {
+                "pi" => Some(std::f64::consts::PI),
+                "tau" => Some(std::f64::consts::TAU),
+                "e" => Some(std::f64::consts::E),
+                "phi" => Some(1.618_033_988_749_895),
+                "ans" => Some(0.0),
+                func => {
+                    let arg = if matches!(self.peek(), Some(CalcTok::LParen)) {
+                        self.next();
+                        let v = self.parse_expr()?;
+                        if !matches!(self.next(), Some(CalcTok::RParen)) {
+                            return None;
+                        }
+                        v
+                    } else {
+                        self.parse_unary()?
+                    };
+                    let res = match func {
+                        "sin" => arg.sin(),
+                        "cos" => arg.cos(),
+                        "tan" => arg.tan(),
+                        "asin" => arg.asin(),
+                        "acos" => arg.acos(),
+                        "atan" => arg.atan(),
+                        "sqrt" => arg.sqrt(),
+                        "cbrt" => arg.cbrt(),
+                        "abs" => arg.abs(),
+                        "ln" => arg.ln(),
+                        "log" | "log10" => arg.log10(),
+                        "log2" => arg.log2(),
+                        "exp" => arg.exp(),
+                        "floor" => arg.floor(),
+                        "ceil" => arg.ceil(),
+                        "round" => arg.round(),
+                        "deg" => arg.to_degrees(),
+                        "rad" => arg.to_radians(),
+                        _ => return None,
+                    };
+                    Some(res)
+                }
+            },
+            _ => None,
+        }
+    }
+}
+
+pub fn eval_calculator(raw: &str) -> Option<InstantAnswer> {
+    let trimmed = raw.trim();
+    let lower = trimmed.to_ascii_lowercase();
+
+    // Explicit calculator trigger.
+    if matches!(lower.as_str(), "calc" | "calculator" | "scientific calculator") {
+        return Some(InstantAnswer::Calculator {
+            expression: "0".to_string(),
+            result: "0".to_string(),
+            numeric_value: Some(0.0),
+            note: "Scientific Calculator".to_string(),
+        });
+    }
+
+    // Base conversion: `255 to hex`, `0xff to dec`, `42 in bin`, `0b101010 to dec`.
+    for sep in [" to ", " in ", " as "] {
+        if let Some((lhs, rhs)) = lower.split_once(sep) {
+            let target = rhs.trim();
+            if matches!(
+                target,
+                "hex" | "hexadecimal" | "bin" | "binary" | "oct" | "octal" | "dec" | "decimal"
+            ) {
+                let ls = lhs.trim();
+                let int_val = if let Some(h) = ls.strip_prefix("0x") {
+                    i64::from_str_radix(h, 16).ok()
+                } else if let Some(b) = ls.strip_prefix("0b") {
+                    i64::from_str_radix(b, 2).ok()
+                } else if let Some(o) = ls.strip_prefix("0o") {
+                    i64::from_str_radix(o, 8).ok()
+                } else {
+                    ls.replace(',', "").parse::<i64>().ok()
+                };
+                if let Some(v) = int_val {
+                    let (result, note) = match target {
+                        "hex" | "hexadecimal" => (format!("0x{:X}", v), "Hexadecimal"),
+                        "bin" | "binary" => (format!("0b{:b}", v), "Binary"),
+                        "oct" | "octal" => (format!("0o{:o}", v), "Octal"),
+                        _ => (v.to_string(), "Decimal"),
+                    };
+                    return Some(InstantAnswer::Calculator {
+                        expression: trimmed.to_string(),
+                        result,
+                        numeric_value: Some(v as f64),
+                        note: note.to_string(),
+                    });
+                }
+            }
+        }
+    }
+
+    // Strip leading `calc ` / `calculate ` / `what is ` / trailing `=`.
+    let mut expr = trimmed;
+    for prefix in ["calc ", "calculate ", "eval ", "what is ", "what's "] {
+        if lower.starts_with(prefix) {
+            expr = trimmed[prefix.len()..].trim();
+            break;
+        }
+    }
+    expr = expr.trim_end_matches(['?', '=']).trim();
+    if expr.is_empty() {
+        return None;
+    }
+
+    // Percentage phrase: `15% of 240`.
+    let expr_lower = expr.to_ascii_lowercase();
+    if let Some((pct_s, base_s)) = expr_lower.split_once("% of ") {
+        let pct: f64 = pct_s.trim().replace(',', "").parse().ok()?;
+        let base: f64 = base_s.trim().replace(',', "").parse().ok()?;
+        let val = base * (pct / 100.0);
+        return Some(InstantAnswer::Calculator {
+            expression: format!("{pct}% of {base}"),
+            result: fmt_number(val),
+            numeric_value: Some(val),
+            note: format!("({pct} / 100) × {base}"),
+        });
+    }
+
+    // Normalize `mod` and `**` into parser operators.
+    let norm = expr.replace("**", "^").replace(" mod ", " % ");
+    let toks = tokenize_calc(&norm)?;
+    if toks.is_empty() {
+        return None;
+    }
+
+    // Strict guard: require at least one operator, function, percent, or factorial
+    // so plain words/numbers like "windows 11" or "rust 2024" never trigger calculator.
+    let has_op = toks.iter().any(|t| {
+        matches!(
+            t,
+            CalcTok::Plus
+                | CalcTok::Minus
+                | CalcTok::Star
+                | CalcTok::Slash
+                | CalcTok::Percent
+                | CalcTok::Caret
+                | CalcTok::Bang
+        )
+    });
+    let has_func = toks.iter().any(|t| match t {
+        CalcTok::Ident(name) => !matches!(name.as_str(), "pi" | "tau" | "e" | "phi"),
+        _ => false,
+    });
+    let has_const_and_num = toks.len() >= 2
+        && toks.iter().any(|t| matches!(t, CalcTok::Num(_)))
+        && toks
+            .iter()
+            .any(|t| matches!(t, CalcTok::Ident(n) if matches!(n.as_str(), "pi" | "tau" | "e" | "phi")));
+    let explicit_calc = lower.starts_with("calc ") || lower.starts_with("calculate ") || lower.starts_with("eval ");
+    if !has_op && !has_func && !has_const_and_num && !explicit_calc {
+        return None;
+    }
+    // Single lone identifier like "e" or "pi" should only trigger with explicit calc prefix.
+    if toks.len() == 1 && !explicit_calc {
+        return None;
+    }
+    // Guard against date-like queries `12/25/2026` or `2026-12-25` unless explicitly prefixed.
+    let slash_count = toks.iter().filter(|t| matches!(t, CalcTok::Slash)).count();
+    if slash_count == 2 && !explicit_calc && toks.len() == 5 {
+        return None;
+    }
+
+    let mut parser = CalcParser { toks: &toks, pos: 0 };
+    let val = parser.parse_expr()?;
+    if parser.pos != toks.len() || !val.is_finite() {
+        return None;
+    }
+    Some(InstantAnswer::Calculator {
+        expression: expr.to_string(),
+        result: fmt_number(val),
+        numeric_value: Some(val),
+        note: "Calculator".to_string(),
+    })
+}
+
+// --- Unit Converter (10 categories) ---
+
+#[derive(Clone, Copy)]
+struct UnitDef {
+    category: &'static str,
+    canonical: &'static str,
+    aliases: &'static [&'static str],
+    to_base: f64, // linear multiplier to category base unit
+}
+
+const UNIT_DEFS: &[UnitDef] = &[
+    // Length (base: m)
+    UnitDef { category: "Length", canonical: "mm", aliases: &["mm", "millimeter", "millimeters", "millimetre", "millimetres"], to_base: 0.001 },
+    UnitDef { category: "Length", canonical: "cm", aliases: &["cm", "centimeter", "centimeters", "centimetre", "centimetres"], to_base: 0.01 },
+    UnitDef { category: "Length", canonical: "m", aliases: &["m", "meter", "meters", "metre", "metres"], to_base: 1.0 },
+    UnitDef { category: "Length", canonical: "km", aliases: &["km", "kilometer", "kilometers", "kilometre", "kilometres"], to_base: 1000.0 },
+    UnitDef { category: "Length", canonical: "in", aliases: &["in", "inch", "inches"], to_base: 0.0254 },
+    UnitDef { category: "Length", canonical: "ft", aliases: &["ft", "foot", "feet"], to_base: 0.3048 },
+    UnitDef { category: "Length", canonical: "yd", aliases: &["yd", "yard", "yards"], to_base: 0.9144 },
+    UnitDef { category: "Length", canonical: "mi", aliases: &["mi", "mile", "miles"], to_base: 1609.344 },
+    UnitDef { category: "Length", canonical: "nmi", aliases: &["nmi", "nm", "nautical mile", "nautical miles"], to_base: 1852.0 },
+    // Mass (base: kg)
+    UnitDef { category: "Mass", canonical: "mg", aliases: &["mg", "milligram", "milligrams"], to_base: 1e-6 },
+    UnitDef { category: "Mass", canonical: "g", aliases: &["g", "gram", "grams"], to_base: 0.001 },
+    UnitDef { category: "Mass", canonical: "kg", aliases: &["kg", "kilogram", "kilograms", "kilo", "kilos"], to_base: 1.0 },
+    UnitDef { category: "Mass", canonical: "t", aliases: &["t", "tonne", "tonnes", "metric ton", "metric tons"], to_base: 1000.0 },
+    UnitDef { category: "Mass", canonical: "oz", aliases: &["oz", "ounce", "ounces"], to_base: 0.028_349_523_125 },
+    UnitDef { category: "Mass", canonical: "lb", aliases: &["lb", "lbs", "pound", "pounds"], to_base: 0.453_592_37 },
+    UnitDef { category: "Mass", canonical: "st", aliases: &["st", "stone", "stones"], to_base: 6.350_293_18 },
+    // Volume (base: l)
+    UnitDef { category: "Volume", canonical: "ml", aliases: &["ml", "milliliter", "milliliters", "millilitre", "millilitres"], to_base: 0.001 },
+    UnitDef { category: "Volume", canonical: "l", aliases: &["l", "liter", "liters", "litre", "litres"], to_base: 1.0 },
+    UnitDef { category: "Volume", canonical: "tsp", aliases: &["tsp", "teaspoon", "teaspoons"], to_base: 0.004_928_92 },
+    UnitDef { category: "Volume", canonical: "tbsp", aliases: &["tbsp", "tablespoon", "tablespoons"], to_base: 0.014_786_8 },
+    UnitDef { category: "Volume", canonical: "cup", aliases: &["cup", "cups"], to_base: 0.236_588 },
+    UnitDef { category: "Volume", canonical: "floz", aliases: &["floz", "fl oz", "fluid ounce", "fluid ounces"], to_base: 0.029_573_5 },
+    UnitDef { category: "Volume", canonical: "pt", aliases: &["pt", "pint", "pints"], to_base: 0.473_176 },
+    UnitDef { category: "Volume", canonical: "qt", aliases: &["qt", "quart", "quarts"], to_base: 0.946_353 },
+    UnitDef { category: "Volume", canonical: "gal", aliases: &["gal", "gallon", "gallons"], to_base: 3.785_411_784 },
+    // Area (base: m2)
+    UnitDef { category: "Area", canonical: "m2", aliases: &["m2", "sqm", "sq m", "square meter", "square meters"], to_base: 1.0 },
+    UnitDef { category: "Area", canonical: "km2", aliases: &["km2", "sqkm", "sq km", "square kilometer", "square kilometers"], to_base: 1_000_000.0 },
+    UnitDef { category: "Area", canonical: "ft2", aliases: &["ft2", "sqft", "sq ft", "square foot", "square feet"], to_base: 0.092_903_04 },
+    UnitDef { category: "Area", canonical: "mi2", aliases: &["mi2", "sqmi", "sq mi", "square mile", "square miles"], to_base: 2_589_988.11 },
+    UnitDef { category: "Area", canonical: "acre", aliases: &["acre", "acres"], to_base: 4_046.856_422_4 },
+    UnitDef { category: "Area", canonical: "ha", aliases: &["ha", "hectare", "hectares"], to_base: 10_000.0 },
+    // Speed (base: m/s)
+    UnitDef { category: "Speed", canonical: "m/s", aliases: &["m/s", "mps", "meters per second"], to_base: 1.0 },
+    UnitDef { category: "Speed", canonical: "km/h", aliases: &["km/h", "kmh", "kph", "kilometers per hour"], to_base: 1.0 / 3.6 },
+    UnitDef { category: "Speed", canonical: "mph", aliases: &["mph", "miles per hour"], to_base: 0.447_04 },
+    UnitDef { category: "Speed", canonical: "knot", aliases: &["kt", "kts", "knot", "knots"], to_base: 0.514_444 },
+    // Time (base: s)
+    UnitDef { category: "Time", canonical: "ms", aliases: &["ms", "millisecond", "milliseconds"], to_base: 0.001 },
+    UnitDef { category: "Time", canonical: "s", aliases: &["s", "sec", "secs", "second", "seconds"], to_base: 1.0 },
+    UnitDef { category: "Time", canonical: "min", aliases: &["min", "mins", "minute", "minutes"], to_base: 60.0 },
+    UnitDef { category: "Time", canonical: "h", aliases: &["h", "hr", "hrs", "hour", "hours"], to_base: 3600.0 },
+    UnitDef { category: "Time", canonical: "day", aliases: &["d", "day", "days"], to_base: 86_400.0 },
+    UnitDef { category: "Time", canonical: "week", aliases: &["wk", "wks", "week", "weeks"], to_base: 604_800.0 },
+    UnitDef { category: "Time", canonical: "year", aliases: &["yr", "yrs", "year", "years"], to_base: 31_557_600.0 },
+    // Data Storage (base: B)
+    UnitDef { category: "Data", canonical: "B", aliases: &["b", "byte", "bytes"], to_base: 1.0 },
+    UnitDef { category: "Data", canonical: "KB", aliases: &["kb", "kilobyte", "kilobytes"], to_base: 1e3 },
+    UnitDef { category: "Data", canonical: "MB", aliases: &["mb", "megabyte", "megabytes"], to_base: 1e6 },
+    UnitDef { category: "Data", canonical: "GB", aliases: &["gb", "gigabyte", "gigabytes"], to_base: 1e9 },
+    UnitDef { category: "Data", canonical: "TB", aliases: &["tb", "terabyte", "terabytes"], to_base: 1e12 },
+    UnitDef { category: "Data", canonical: "PB", aliases: &["pb", "petabyte", "petabytes"], to_base: 1e15 },
+    UnitDef { category: "Data", canonical: "KiB", aliases: &["kib", "kibibyte", "kibibytes"], to_base: 1024.0 },
+    UnitDef { category: "Data", canonical: "MiB", aliases: &["mib", "mebibyte", "mebibytes"], to_base: 1_048_576.0 },
+    UnitDef { category: "Data", canonical: "GiB", aliases: &["gib", "gibibyte", "gibibytes"], to_base: 1_073_741_824.0 },
+    UnitDef { category: "Data", canonical: "TiB", aliases: &["tib", "tebibyte", "tebibytes"], to_base: 1_099_511_627_776.0 },
+    // Pressure (base: Pa)
+    UnitDef { category: "Pressure", canonical: "Pa", aliases: &["pa", "pascal", "pascals"], to_base: 1.0 },
+    UnitDef { category: "Pressure", canonical: "kPa", aliases: &["kpa", "kilopascal", "kilopascals"], to_base: 1000.0 },
+    UnitDef { category: "Pressure", canonical: "bar", aliases: &["bar", "bars"], to_base: 100_000.0 },
+    UnitDef { category: "Pressure", canonical: "psi", aliases: &["psi"], to_base: 6_894.757 },
+    UnitDef { category: "Pressure", canonical: "atm", aliases: &["atm", "atmosphere", "atmospheres"], to_base: 101_325.0 },
+    // Energy (base: J)
+    UnitDef { category: "Energy", canonical: "J", aliases: &["j", "joule", "joules"], to_base: 1.0 },
+    UnitDef { category: "Energy", canonical: "kJ", aliases: &["kj", "kilojoule", "kilojoules"], to_base: 1000.0 },
+    UnitDef { category: "Energy", canonical: "cal", aliases: &["cal", "calorie", "calories"], to_base: 4.184 },
+    UnitDef { category: "Energy", canonical: "kcal", aliases: &["kcal", "kilocalorie", "kilocalories"], to_base: 4184.0 },
+    UnitDef { category: "Energy", canonical: "Wh", aliases: &["wh", "watt hour", "watt hours"], to_base: 3600.0 },
+    UnitDef { category: "Energy", canonical: "kWh", aliases: &["kwh", "kilowatt hour", "kilowatt hours"], to_base: 3_600_000.0 },
+];
+
+fn lookup_unit(raw: &str) -> Option<&'static UnitDef> {
+    let key = raw.trim().to_ascii_lowercase();
+    UNIT_DEFS
+        .iter()
+        .find(|u| u.aliases.iter().any(|a| *a == key))
+}
+
+fn temp_unit(raw: &str) -> Option<&'static str> {
+    match raw.trim().to_ascii_lowercase().trim_start_matches('°') {
+        "c" | "celsius" | "centigrade" | "degc" => Some("°C"),
+        "f" | "fahrenheit" | "degf" => Some("°F"),
+        "k" | "kelvin" => Some("K"),
+        _ => None,
+    }
+}
+
+pub fn eval_unit_conversion(raw: &str) -> Option<InstantAnswer> {
+    let lower = raw.trim().to_ascii_lowercase();
+    let (lhs, rhs) = lower
+        .split_once(" to ")
+        .or_else(|| lower.split_once(" in "))
+        .or_else(|| lower.split_once(" as "))?;
+    let lhs = lhs.trim();
+    let rhs = rhs.trim();
+
+    // Split leading numeric value from unit label (supports `100km`, `100 km`, `-40 c`).
+    let mut split = 0;
+    for (idx, c) in lhs.char_indices() {
+        if c.is_ascii_digit() || c == '.' || c == ',' || (idx == 0 && (c == '-' || c == '+')) {
+            split = idx + c.len_utf8();
+        } else {
+            break;
+        }
+    }
+    if split == 0 {
+        return None;
+    }
+    let val: f64 = lhs[..split].replace(',', "").parse().ok()?;
+    let from_raw = lhs[split..].trim();
+    if from_raw.is_empty() || rhs.is_empty() {
+        return None;
+    }
+
+    // Temperature special case.
+    if let (Some(fu), Some(tu)) = (temp_unit(from_raw), temp_unit(rhs)) {
+        let c_val = match fu {
+            "°C" => val,
+            "°F" => (val - 32.0) * 5.0 / 9.0,
+            _ => val - 273.15,
+        };
+        let res = match tu {
+            "°C" => c_val,
+            "°F" => c_val * 9.0 / 5.0 + 32.0,
+            _ => c_val + 273.15,
+        };
+        let formula = match (fu, tu) {
+            ("°C", "°F") => format!("({val} × 9/5) + 32"),
+            ("°F", "°C") => format!("({val} − 32) × 5/9"),
+            ("°C", "K") => format!("{val} + 273.15"),
+            ("K", "°C") => format!("{val} − 273.15"),
+            _ => format!("{fu} → {tu}"),
+        };
+        return Some(InstantAnswer::Unit {
+            category: "Temperature".to_string(),
+            value: val,
+            from_unit: fu.to_string(),
+            to_unit: tu.to_string(),
+            result: res,
+            result_text: fmt_number(res),
+            formula,
+        });
+    }
+
+    let from_def = lookup_unit(from_raw)?;
+    let to_def = lookup_unit(rhs)?;
+    if from_def.category != to_def.category {
+        return None;
+    }
+    let base = val * from_def.to_base;
+    let res = base / to_def.to_base;
+    let ratio = from_def.to_base / to_def.to_base;
+    Some(InstantAnswer::Unit {
+        category: from_def.category.to_string(),
+        value: val,
+        from_unit: from_def.canonical.to_string(),
+        to_unit: to_def.canonical.to_string(),
+        result: res,
+        result_text: fmt_number(res),
+        formula: format!("1 {} = {} {}", from_def.canonical, fmt_number(ratio), to_def.canonical),
+    })
+}
+
+// --- Color Inspector ---
+
+fn rgb_to_hsl(r: u8, g: u8, b: u8) -> (f64, f64, f64) {
+    let rf = r as f64 / 255.0;
+    let gf = g as f64 / 255.0;
+    let bf = b as f64 / 255.0;
+    let max = rf.max(gf).max(bf);
+    let min = rf.min(gf).min(bf);
+    let delta = max - min;
+    let l = (max + min) / 2.0;
+    if delta == 0.0 {
+        return (0.0, 0.0, (l * 1000.0).round() / 10.0);
+    }
+    let s = if l > 0.5 {
+        delta / (2.0 - max - min)
+    } else {
+        delta / (max + min)
+    };
+    let h = if (max - rf).abs() < 1e-9 {
+        ((gf - bf) / delta) + if gf < bf { 6.0 } else { 0.0 }
+    } else if (max - gf).abs() < 1e-9 {
+        ((bf - rf) / delta) + 2.0
+    } else {
+        ((rf - gf) / delta) + 4.0
+    };
+    (
+        ((h * 60.0) * 10.0).round() / 10.0,
+        (s * 1000.0).round() / 10.0,
+        (l * 1000.0).round() / 10.0,
+    )
+}
+
+fn hsl_to_rgb(h: f64, s: f64, l: f64) -> (u8, u8, u8) {
+    let h = ((h % 360.0) + 360.0) % 360.0;
+    let s = (s / 100.0).clamp(0.0, 1.0);
+    let l = (l / 100.0).clamp(0.0, 1.0);
+    let c = (1.0 - (2.0 * l - 1.0).abs()) * s;
+    let x = c * (1.0 - ((h / 60.0) % 2.0 - 1.0).abs());
+    let m = l - c / 2.0;
+    let (r, g, b) = match (h as i32) / 60 {
+        0 => (c, x, 0.0),
+        1 => (x, c, 0.0),
+        2 => (0.0, c, x),
+        3 => (0.0, x, c),
+        4 => (x, 0.0, c),
+        _ => (c, 0.0, x),
+    };
+    (
+        ((r + m) * 255.0).round().clamp(0.0, 255.0) as u8,
+        ((g + m) * 255.0).round().clamp(0.0, 255.0) as u8,
+        ((b + m) * 255.0).round().clamp(0.0, 255.0) as u8,
+    )
+}
+
+pub fn parse_color_query(raw: &str) -> Option<InstantAnswer> {
+    let trimmed = raw.trim();
+    let lower = trimmed.to_ascii_lowercase();
+    if matches!(lower.as_str(), "color picker" | "colour picker" | "hex color" | "rgb picker") {
+        let (r, g, b) = (223u8, 125u8, 68u8); // Grid Arcade amber
+        let (h, s, l) = rgb_to_hsl(r, g, b);
+        return Some(InstantAnswer::Color {
+            hex: "#DF7D44".to_string(),
+            r, g, b, h, s, l,
+        });
+    }
+    if let Some(hex_raw) = trimmed.strip_prefix('#') {
+        let bytes = if hex_raw.len() == 3 && hex_raw.bytes().all(|b| b.is_ascii_hexdigit()) {
+            let mut cs = hex_raw.chars();
+            let r = u8::from_str_radix(&format!("{0}{0}", cs.next()?), 16).ok()?;
+            let g = u8::from_str_radix(&format!("{0}{0}", cs.next()?), 16).ok()?;
+            let b = u8::from_str_radix(&format!("{0}{0}", cs.next()?), 16).ok()?;
+            (r, g, b)
+        } else if hex_raw.len() == 6 && hex_raw.bytes().all(|b| b.is_ascii_hexdigit()) {
+            let r = u8::from_str_radix(&hex_raw[0..2], 16).ok()?;
+            let g = u8::from_str_radix(&hex_raw[2..4], 16).ok()?;
+            let b = u8::from_str_radix(&hex_raw[4..6], 16).ok()?;
+            (r, g, b)
+        } else {
+            return None;
+        };
+        let (r, g, b) = bytes;
+        let (h, s, l) = rgb_to_hsl(r, g, b);
+        return Some(InstantAnswer::Color {
+            hex: format!("#{r:02X}{g:02X}{b:02X}"),
+            r, g, b, h, s, l,
+        });
+    }
+    if let Some(inner) = lower.strip_prefix("rgb(").and_then(|s| s.strip_suffix(')')) {
+        let parts: Vec<&str> = inner.split(',').map(|s| s.trim()).collect();
+        if parts.len() == 3 {
+            let r: u8 = parts[0].parse().ok()?;
+            let g: u8 = parts[1].parse().ok()?;
+            let b: u8 = parts[2].parse().ok()?;
+            let (h, s, l) = rgb_to_hsl(r, g, b);
+            return Some(InstantAnswer::Color {
+                hex: format!("#{r:02X}{g:02X}{b:02X}"),
+                r, g, b, h, s, l,
+            });
+        }
+    }
+    if let Some(inner) = lower.strip_prefix("hsl(").and_then(|s| s.strip_suffix(')')) {
+        let parts: Vec<&str> = inner.split(',').map(|s| s.trim().trim_end_matches('%')).collect();
+        if parts.len() == 3 {
+            let h: f64 = parts[0].parse().ok()?;
+            let s: f64 = parts[1].parse().ok()?;
+            let l: f64 = parts[2].parse().ok()?;
+            let (r, g, b) = hsl_to_rgb(h, s, l);
+            return Some(InstantAnswer::Color {
+                hex: format!("#{r:02X}{g:02X}{b:02X}"),
+                r, g, b, h, s, l,
+            });
+        }
+    }
+    None
+}
+
+// --- World Clock (80+ cities/timezones) ---
+
+const WORLD_CITIES: &[(&str, &str, i32, &str)] = &[
+    ("utc", "UTC", 0, "UTC+0"),
+    ("gmt", "GMT (London)", 0, "UTC+0"),
+    ("london", "London, UK", 0, "GMT / UTC+0"),
+    ("dublin", "Dublin, Ireland", 0, "GMT / UTC+0"),
+    ("lisbon", "Lisbon, Portugal", 0, "WET / UTC+0"),
+    ("reykjavik", "Reykjavik, Iceland", 0, "GMT / UTC+0"),
+    ("casablanca", "Casablanca, Morocco", 60, "UTC+1"),
+    ("paris", "Paris, France", 60, "CET / UTC+1"),
+    ("berlin", "Berlin, Germany", 60, "CET / UTC+1"),
+    ("amsterdam", "Amsterdam, Netherlands", 60, "CET / UTC+1"),
+    ("brussels", "Brussels, Belgium", 60, "CET / UTC+1"),
+    ("madrid", "Madrid, Spain", 60, "CET / UTC+1"),
+    ("barcelona", "Barcelona, Spain", 60, "CET / UTC+1"),
+    ("rome", "Rome, Italy", 60, "CET / UTC+1"),
+    ("milan", "Milan, Italy", 60, "CET / UTC+1"),
+    ("zurich", "Zurich, Switzerland", 60, "CET / UTC+1"),
+    ("vienna", "Vienna, Austria", 60, "CET / UTC+1"),
+    ("prague", "Prague, Czechia", 60, "CET / UTC+1"),
+    ("warsaw", "Warsaw, Poland", 60, "CET / UTC+1"),
+    ("stockholm", "Stockholm, Sweden", 60, "CET / UTC+1"),
+    ("oslo", "Oslo, Norway", 60, "CET / UTC+1"),
+    ("copenhagen", "Copenhagen, Denmark", 60, "CET / UTC+1"),
+    ("budapest", "Budapest, Hungary", 60, "CET / UTC+1"),
+    ("lagos", "Lagos, Nigeria", 60, "WAT / UTC+1"),
+    ("athens", "Athens, Greece", 120, "EET / UTC+2"),
+    ("helsinki", "Helsinki, Finland", 120, "EET / UTC+2"),
+    ("cairo", "Cairo, Egypt", 120, "EET / UTC+2"),
+    ("johannesburg", "Johannesburg, South Africa", 120, "SAST / UTC+2"),
+    ("cape town", "Cape Town, South Africa", 120, "SAST / UTC+2"),
+    ("jerusalem", "Jerusalem", 120, "IST / UTC+2"),
+    ("kyiv", "Kyiv, Ukraine", 120, "EET / UTC+2"),
+    ("bucharest", "Bucharest, Romania", 120, "EET / UTC+2"),
+    ("istanbul", "Istanbul, Turkey", 180, "TRT / UTC+3"),
+    ("moscow", "Moscow, Russia", 180, "MSK / UTC+3"),
+    ("riyadh", "Riyadh, Saudi Arabia", 180, "AST / UTC+3"),
+    ("nairobi", "Nairobi, Kenya", 180, "EAT / UTC+3"),
+    ("doha", "Doha, Qatar", 180, "AST / UTC+3"),
+    ("dubai", "Dubai, UAE", 240, "GST / UTC+4"),
+    ("abu dhabi", "Abu Dhabi, UAE", 240, "GST / UTC+4"),
+    ("karachi", "Karachi, Pakistan", 300, "PKT / UTC+5"),
+    ("mumbai", "Mumbai, India", 330, "IST / UTC+5:30"),
+    ("delhi", "New Delhi, India", 330, "IST / UTC+5:30"),
+    ("new delhi", "New Delhi, India", 330, "IST / UTC+5:30"),
+    ("bangalore", "Bengaluru, India", 330, "IST / UTC+5:30"),
+    ("bengaluru", "Bengaluru, India", 330, "IST / UTC+5:30"),
+    ("kolkata", "Kolkata, India", 330, "IST / UTC+5:30"),
+    ("dhaka", "Dhaka, Bangladesh", 360, "BST / UTC+6"),
+    ("bangkok", "Bangkok, Thailand", 420, "ICT / UTC+7"),
+    ("jakarta", "Jakarta, Indonesia", 420, "WIB / UTC+7"),
+    ("hanoi", "Hanoi, Vietnam", 420, "ICT / UTC+7"),
+    ("singapore", "Singapore", 480, "SGT / UTC+8"),
+    ("hong kong", "Hong Kong", 480, "HKT / UTC+8"),
+    ("beijing", "Beijing, China", 480, "CST / UTC+8"),
+    ("shanghai", "Shanghai, China", 480, "CST / UTC+8"),
+    ("taipei", "Taipei, Taiwan", 480, "CST / UTC+8"),
+    ("manila", "Manila, Philippines", 480, "PHT / UTC+8"),
+    ("kuala lumpur", "Kuala Lumpur, Malaysia", 480, "MYT / UTC+8"),
+    ("perth", "Perth, Australia", 480, "AWST / UTC+8"),
+    ("tokyo", "Tokyo, Japan", 540, "JST / UTC+9"),
+    ("osaka", "Osaka, Japan", 540, "JST / UTC+9"),
+    ("seoul", "Seoul, South Korea", 540, "KST / UTC+9"),
+    ("adelaide", "Adelaide, Australia", 570, "ACST / UTC+9:30"),
+    ("sydney", "Sydney, Australia", 660, "AEDT / UTC+11"),
+    ("melbourne", "Melbourne, Australia", 660, "AEDT / UTC+11"),
+    ("brisbane", "Brisbane, Australia", 600, "AEST / UTC+10"),
+    ("auckland", "Auckland, New Zealand", 780, "NZDT / UTC+13"),
+    ("wellington", "Wellington, New Zealand", 780, "NZDT / UTC+13"),
+    ("christchurch", "Christchurch, New Zealand", 780, "NZDT / UTC+13"),
+    ("new zealand", "New Zealand (Auckland)", 780, "NZDT / UTC+13"),
+    ("fiji", "Suva, Fiji", 720, "FJT / UTC+12"),
+    ("honolulu", "Honolulu, USA", -600, "HST / UTC-10"),
+    ("hawaii", "Hawaii, USA", -600, "HST / UTC-10"),
+    ("anchorage", "Anchorage, USA", -540, "AKST / UTC-9"),
+    ("los angeles", "Los Angeles, USA", -480, "PST / UTC-8"),
+    ("san francisco", "San Francisco, USA", -480, "PST / UTC-8"),
+    ("seattle", "Seattle, USA", -480, "PST / UTC-8"),
+    ("vancouver", "Vancouver, Canada", -480, "PST / UTC-8"),
+    ("las vegas", "Las Vegas, USA", -480, "PST / UTC-8"),
+    ("denver", "Denver, USA", -420, "MST / UTC-7"),
+    ("phoenix", "Phoenix, USA", -420, "MST / UTC-7"),
+    ("chicago", "Chicago, USA", -360, "CST / UTC-6"),
+    ("dallas", "Dallas, USA", -360, "CST / UTC-6"),
+    ("houston", "Houston, USA", -360, "CST / UTC-6"),
+    ("austin", "Austin, USA", -360, "CST / UTC-6"),
+    ("mexico city", "Mexico City, Mexico", -360, "CST / UTC-6"),
+    ("new york", "New York, USA", -300, "EST / UTC-5"),
+    ("nyc", "New York, USA", -300, "EST / UTC-5"),
+    ("boston", "Boston, USA", -300, "EST / UTC-5"),
+    ("miami", "Miami, USA", -300, "EST / UTC-5"),
+    ("toronto", "Toronto, Canada", -300, "EST / UTC-5"),
+    ("montreal", "Montreal, Canada", -300, "EST / UTC-5"),
+    ("washington", "Washington, D.C., USA", -300, "EST / UTC-5"),
+    ("atlanta", "Atlanta, USA", -300, "EST / UTC-5"),
+    ("bogota", "Bogota, Colombia", -300, "COT / UTC-5"),
+    ("lima", "Lima, Peru", -300, "PET / UTC-5"),
+    ("santiago", "Santiago, Chile", -180, "CLST / UTC-3"),
+    ("sao paulo", "São Paulo, Brazil", -180, "BRT / UTC-3"),
+    ("rio", "Rio de Janeiro, Brazil", -180, "BRT / UTC-3"),
+    ("buenos aires", "Buenos Aires, Argentina", -180, "ART / UTC-3"),
+];
+
+pub fn eval_world_time(raw: &str) -> Option<InstantAnswer> {
+    let lower = raw
+        .trim()
+        .to_ascii_lowercase()
+        .trim_end_matches('?')
+        .trim()
+        .to_string();
+    if lower == "time" || lower == "current time" || lower == "what time is it" {
+        let now = chrono::Local::now();
+        let offset_min = now.offset().local_minus_utc() / 60;
+        return Some(InstantAnswer::WorldTime {
+            label: "Local Time".to_string(),
+            offset_minutes: offset_min,
+            tz_label: format!("UTC{}{}", if offset_min >= 0 { "+" } else { "" }, offset_min as f64 / 60.0),
+        });
+    }
+    if lower == "utc time" || lower == "time utc" || lower == "what time is it in utc" {
+        return Some(InstantAnswer::WorldTime {
+            label: "UTC".to_string(),
+            offset_minutes: 0,
+            tz_label: "UTC+0".to_string(),
+        });
+    }
+    let city = lower
+        .strip_prefix("what time is it in ")
+        .or_else(|| lower.strip_prefix("current time in "))
+        .or_else(|| lower.strip_prefix("time in "))
+        .or_else(|| lower.strip_prefix("current time "))
+        .or_else(|| lower.strip_suffix(" time"))
+        .map(str::trim)?;
+    if city.is_empty() {
+        return None;
+    }
+    let &(.., label, offset_minutes, tz_label) = WORLD_CITIES.iter().find(|(k, ..)| *k == city)?;
+    Some(InstantAnswer::WorldTime {
+        label: label.to_string(),
+        offset_minutes,
+        tz_label: tz_label.to_string(),
+    })
+}
+
+// --- Utility Tools ---
+
+fn pseudo_random_u64() -> u64 {
+    use std::collections::hash_map::DefaultHasher;
+    use std::hash::{Hash, Hasher};
+    static SEQ: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let n = SEQ.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+    let mut h = DefaultHasher::new();
+    chrono::Utc::now().timestamp_nanos_opt().unwrap_or(0).hash(&mut h);
+    std::process::id().hash(&mut h);
+    n.hash(&mut h);
+    h.finish()
+}
+
+pub fn eval_utility_tool(raw: &str) -> Option<InstantAnswer> {
+    let trimmed = raw.trim();
+    let lower = trimmed.to_ascii_lowercase();
+
+    // Stopwatch
+    if matches!(lower.as_str(), "stopwatch" | "online stopwatch") {
+        return Some(InstantAnswer::Utility {
+            tool: "stopwatch".to_string(),
+            title: "Stopwatch".to_string(),
+            value: "00:00.0".to_string(),
+            detail: "Live precision stopwatch".to_string(),
+            params: serde_json::json!({}),
+        });
+    }
+
+    // Timer
+    if lower == "timer" || lower.starts_with("timer ") || lower.starts_with("set a timer for ") || lower.starts_with("set timer for ") {
+        let spec = lower
+            .strip_prefix("set a timer for ")
+            .or_else(|| lower.strip_prefix("set timer for "))
+            .or_else(|| lower.strip_prefix("timer "))
+            .unwrap_or("5m")
+            .trim();
+        let mut total_secs: u64 = 0;
+        let parts: Vec<&str> = spec.split_whitespace().collect();
+        let mut i = 0;
+        while i < parts.len() {
+            let p = parts[i];
+            let num_end = p
+                .find(|c: char| !c.is_ascii_digit() && c != '.')
+                .unwrap_or(p.len());
+            if let Ok(n) = p[..num_end].parse::<u64>() {
+                let unit = if num_end < p.len() {
+                    &p[num_end..]
+                } else if i + 1 < parts.len() {
+                    i += 1;
+                    parts[i]
+                } else {
+                    "m"
+                };
+                let mult = match unit.trim_end_matches('s') {
+                    "h" | "hr" | "hour" => 3600,
+                    "m" | "min" | "minute" => 60,
+                    _ => 1,
+                };
+                total_secs += n.saturating_mul(mult);
+            }
+            i += 1;
+        }
+        if total_secs == 0 {
+            total_secs = 300;
+        }
+        total_secs = total_secs.min(86_400);
+        let h = total_secs / 3600;
+        let m = (total_secs % 3600) / 60;
+        let s = total_secs % 60;
+        let label = if h > 0 {
+            format!("{h:02}:{m:02}:{s:02}")
+        } else {
+            format!("{m:02}:{s:02}")
+        };
+        return Some(InstantAnswer::Utility {
+            tool: "timer".to_string(),
+            title: "Countdown Timer".to_string(),
+            value: label,
+            detail: format!("{total_secs} seconds"),
+            params: serde_json::json!({ "seconds": total_secs }),
+        });
+    }
+
+    // Coin flip
+    if matches!(lower.as_str(), "coin flip" | "flip a coin" | "flip coin" | "heads or tails") {
+        let heads = (pseudo_random_u64() & 1) == 0;
+        return Some(InstantAnswer::Utility {
+            tool: "coin".to_string(),
+            title: "Coin Flip".to_string(),
+            value: if heads { "HEADS" } else { "TAILS" }.to_string(),
+            detail: "50 / 50 fair toss".to_string(),
+            params: serde_json::json!({}),
+        });
+    }
+
+    // Dice roll: `roll d20`, `roll 2d6`, `roll dice`
+    if lower == "roll dice" || lower == "roll a die" || lower == "dice roller" || lower.starts_with("roll ") {
+        let spec = lower.strip_prefix("roll ").unwrap_or("1d6").trim();
+        let (count, sides) = if spec == "dice" || spec == "a die" || spec == "die" {
+            (1u32, 6u32)
+        } else if let Some((c_s, s_s)) = spec.split_once('d') {
+            let c = if c_s.trim().is_empty() {
+                1
+            } else {
+                c_s.trim().parse::<u32>().ok()?
+            };
+            let s = s_s.trim().parse::<u32>().ok()?;
+            (c.clamp(1, 20), s.clamp(2, 1000))
+        } else {
+            return None;
+        };
+        let mut rolls = Vec::with_capacity(count as usize);
+        let mut sum = 0u64;
+        for _ in 0..count {
+            let r = (pseudo_random_u64() % sides as u64) + 1;
+            sum += r;
+            rolls.push(r);
+        }
+        let detail = if count > 1 {
+            format!(
+                "{count}d{sides} → [{}]",
+                rolls.iter().map(|r| r.to_string()).collect::<Vec<_>>().join(", ")
+            )
+        } else {
+            format!("d{sides} roll")
+        };
+        return Some(InstantAnswer::Utility {
+            tool: "dice".to_string(),
+            title: format!("Dice ({count}d{sides})"),
+            value: sum.to_string(),
+            detail,
+            params: serde_json::json!({ "count": count, "sides": sides }),
+        });
+    }
+
+    // Random number generator
+    if lower.starts_with("random ") || lower == "rng" || lower == "random number" {
+        let rest = lower
+            .strip_prefix("random number between ")
+            .or_else(|| lower.strip_prefix("random number "))
+            .or_else(|| lower.strip_prefix("random "))
+            .unwrap_or("1 100");
+        let nums: Vec<i64> = rest
+            .split([' ', '-', ',', 't', 'o', 'a', 'n', 'd'])
+            .filter_map(|p| p.trim().parse::<i64>().ok())
+            .collect();
+        let (min_v, max_v) = if nums.len() >= 2 {
+            (nums[0].min(nums[1]), nums[0].max(nums[1]))
+        } else if nums.len() == 1 {
+            (1, nums[0].max(1))
+        } else {
+            (1, 100)
+        };
+        let span = (max_v as i128 - min_v as i128 + 1).max(1) as u64;
+        let val = min_v + (pseudo_random_u64() % span) as i64;
+        return Some(InstantAnswer::Utility {
+            tool: "random".to_string(),
+            title: "Random Number".to_string(),
+            value: val.to_string(),
+            detail: format!("Range {min_v}–{max_v}"),
+            params: serde_json::json!({ "min": min_v, "max": max_v }),
+        });
+    }
+
+    // Password generator
+    if matches!(
+        lower.as_str(),
+        "password generator" | "generate password" | "random password" | "strong password"
+    ) {
+        const CHARSET: &[u8] = b"ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*-_";
+        let pw: String = (0..18)
+            .map(|_| CHARSET[(pseudo_random_u64() as usize) % CHARSET.len()] as char)
+            .collect();
+        return Some(InstantAnswer::Utility {
+            tool: "password".to_string(),
+            title: "Password Generator".to_string(),
+            value: pw,
+            detail: "18 characters · generated locally".to_string(),
+            params: serde_json::json!({ "length": 18 }),
+        });
+    }
+
+    // UUID v4 generator
+    if matches!(lower.as_str(), "uuid" | "generate uuid" | "uuid v4" | "random uuid" | "guid") {
+        let mut bytes = [0u8; 16];
+        for chunk in bytes.chunks_mut(8) {
+            chunk.copy_from_slice(&pseudo_random_u64().to_le_bytes());
+        }
+        bytes[6] = (bytes[6] & 0x0f) | 0x40;
+        bytes[8] = (bytes[8] & 0x3f) | 0x80;
+        let hex = bytes.iter().map(|b| format!("{b:02x}")).collect::<String>();
+        let uuid = format!(
+            "{}-{}-{}-{}-{}",
+            &hex[0..8], &hex[8..12], &hex[12..16], &hex[16..20], &hex[20..32]
+        );
+        return Some(InstantAnswer::Utility {
+            tool: "uuid".to_string(),
+            title: "UUID v4 Generator".to_string(),
+            value: uuid,
+            detail: "Generated locally — click to copy or regenerate".to_string(),
+            params: serde_json::json!({}),
+        });
+    }
+
+    // Base64 encode / decode
+    if let Some(payload) = trimmed.strip_prefix("base64 encode ").or_else(|| trimmed.strip_prefix("b64 encode ")) {
+        return Some(InstantAnswer::Utility {
+            tool: "base64".to_string(),
+            title: "Base64 Encoded".to_string(),
+            value: B64_STD.encode(payload.as_bytes()),
+            detail: format!("Input: {payload}"),
+            params: serde_json::json!({ "mode": "encode", "input": payload }),
+        });
+    }
+    if let Some(payload) = trimmed.strip_prefix("base64 decode ").or_else(|| trimmed.strip_prefix("b64 decode ")) {
+        let decoded = B64_STD
+            .decode(payload.trim().as_bytes())
+            .ok()
+            .and_then(|b| String::from_utf8(b).ok())?;
+        return Some(InstantAnswer::Utility {
+            tool: "base64".to_string(),
+            title: "Base64 Decoded".to_string(),
+            value: decoded,
+            detail: format!("Input: {}", payload.trim()),
+            params: serde_json::json!({ "mode": "decode", "input": payload.trim() }),
+        });
+    }
+
+    // URL encode
+    if let Some(payload) = trimmed.strip_prefix("url encode ") {
+        return Some(InstantAnswer::Utility {
+            tool: "urlencode".to_string(),
+            title: "URL Encoded".to_string(),
+            value: url_encode(payload),
+            detail: format!("Input: {payload}"),
+            params: serde_json::json!({ "input": payload }),
+        });
+    }
+
+    None
+}
+
+// ---------------------------------------------------------------------------
+// Intent detectors for live instant answers & inline verticals
+// ---------------------------------------------------------------------------
+
+fn detect_weather_city(raw: &str, default_city: &str) -> Option<String> {
+    let lower = raw
+        .trim()
+        .to_ascii_lowercase()
+        .trim_end_matches('?')
+        .trim()
+        .to_string();
+    if matches!(lower.as_str(), "weather" | "forecast" | "local weather" | "weather today") {
+        let city = default_city.trim();
+        return if city.is_empty() {
+            Some("Auckland".to_string())
+        } else {
+            Some(city.to_string())
+        };
+    }
+    for prefix in ["weather in ", "weather for ", "forecast in ", "forecast for ", "temperature in ", "temp in "] {
+        if let Some(c) = lower.strip_prefix(prefix) {
+            let city = c.trim();
+            if !city.is_empty() && city.len() <= 60 {
+                return Some(city.to_string());
+            }
+        }
+    }
+    if let Some(c) = lower.strip_suffix(" weather").or_else(|| lower.strip_suffix(" forecast")) {
+        let city = c.trim();
+        if !city.is_empty() && city.split_whitespace().count() <= 3 && !city.contains("how") {
+            return Some(city.to_string());
+        }
+    }
+    None
+}
+
+const CURRENCY_CODES: &[&str] = &[
+    "USD", "EUR", "GBP", "NZD", "AUD", "CAD", "JPY", "CNY", "CHF", "SEK", "NOK", "DKK",
+    "HKD", "SGD", "KRW", "INR", "BRL", "MXN", "ZAR", "TRY", "PLN", "THB", "MYR", "IDR",
+    "PHP", "CZK", "HUF", "ILS", "RON", "ISK", "BGN",
+];
+
+fn normalize_currency(raw: &str) -> Option<&'static str> {
+    let key = raw.trim().to_ascii_uppercase();
+    match key.as_str() {
+        "$" | "DOLLAR" | "DOLLARS" => return Some("USD"),
+        "€" | "EURO" | "EUROS" => return Some("EUR"),
+        "£" | "POUND" | "POUNDS" => return Some("GBP"),
+        "¥" | "YEN" => return Some("JPY"),
+        _ => {}
+    }
+    CURRENCY_CODES.iter().copied().find(|c| *c == key)
+}
+
+fn detect_currency_query(raw: &str) -> Option<(f64, &'static str, &'static str)> {
+    let lower = raw.trim().to_ascii_lowercase();
+    let (lhs, rhs) = lower
+        .split_once(" to ")
+        .or_else(|| lower.split_once(" in "))?;
+    let lhs = lhs.trim();
+    let rhs = rhs.trim();
+    let mut split = 0;
+    for (idx, c) in lhs.char_indices() {
+        if c.is_ascii_digit() || c == '.' || c == ',' {
+            split = idx + c.len_utf8();
+        } else {
+            break;
+        }
+    }
+    let (amt, from_raw) = if split > 0 {
+        let a = lhs[..split].replace(',', "").parse::<f64>().ok()?;
+        (a, lhs[split..].trim())
+    } else {
+        (1.0, lhs)
+    };
+    let from_c = normalize_currency(from_raw)?;
+    let to_c = normalize_currency(rhs)?;
+    if from_c == to_c || !amt.is_finite() || amt < 0.0 {
+        return None;
+    }
+    Some((amt, from_c, to_c))
+}
+
+fn detect_dictionary_word(raw: &str) -> Option<String> {
+    let lower = raw
+        .trim()
+        .to_ascii_lowercase()
+        .trim_end_matches('?')
+        .trim()
+        .to_string();
+    let candidate = lower
+        .strip_prefix("define ")
+        .or_else(|| lower.strip_prefix("definition of "))
+        .or_else(|| lower.strip_prefix("meaning of "))
+        .or_else(|| lower.strip_suffix(" definition"))
+        .or_else(|| lower.strip_suffix(" meaning"))
+        .map(str::trim)?;
+    if candidate.is_empty()
+        || candidate.contains(' ')
+        || candidate.len() > 40
+        || !candidate.chars().all(|c| c.is_ascii_alphabetic() || c == '-')
+    {
+        return None;
+    }
+    Some(candidate.to_string())
+}
+
+fn has_news_intent(q: &str) -> bool {
+    let l = q.to_ascii_lowercase();
+    ["news", "latest", "today", "breaking", "update", "announcement", "headline", "2026", "2027"]
+        .iter()
+        .any(|k| l.contains(k))
+}
+
+fn has_video_intent(q: &str) -> bool {
+    let l = q.to_ascii_lowercase();
+    ["tutorial", "video", "youtube", "review", "trailer", "gameplay", "how to", "walkthrough", "song", "music", "podcast", "guide"]
+        .iter()
+        .any(|k| l.contains(k))
+}
+
+fn has_image_intent(q: &str) -> bool {
+    let l = q.to_ascii_lowercase();
+    ["wallpaper", "photo", "image", "picture", "logo", "icon", "diagram", "map", "art", "drawing", "meme", "aesthetic"]
+        .iter()
+        .any(|k| l.contains(k))
+}
+
+fn has_code_intent(q: &str) -> bool {
+    let l = q.to_ascii_lowercase();
+    [
+        "rust", "python", "javascript", "typescript", "golang", "c++", "java", "kotlin",
+        "cargo", "npm", "pip", "github", "api", "error", "exception", "regex", "sql",
+        "docker", "kubernetes", "git ", "async", "linux", "bash", "powershell", "css", "html",
+        "react", "vue", "serde", "tokio", "axum",
+    ]
+    .iter()
+    .any(|k| l.contains(k))
+}
+
+fn is_question_query(q: &str) -> bool {
+    let l = q.trim().to_ascii_lowercase();
+    ["what is", "what are", "who is", "who was", "how to", "how does", "why is", "why do", "when was", "when did", "where is"]
+        .iter()
+        .any(|p| l.starts_with(p))
+}
+
+// ---------------------------------------------------------------------------
+// HTML / XML / URL helpers
+// ---------------------------------------------------------------------------
+
+pub fn url_encode(s: &str) -> String {
+    url::form_urlencoded::byte_serialize(s.as_bytes()).collect()
+}
+
+pub fn normalize_domain(raw: &str) -> String {
+    let t = raw.trim().to_ascii_lowercase();
+    let without = t
+        .strip_prefix("https://")
+        .or_else(|| t.strip_prefix("http://"))
+        .unwrap_or(&t);
+    let host = without
+        .split(['/', '?', '#'])
+        .next()
+        .unwrap_or("")
+        .split(':')
+        .next()
+        .unwrap_or("")
+        .trim_end_matches('.');
+    host.strip_prefix("www.").unwrap_or(host).to_string()
+}
+
+pub fn domain_from_url(raw: &str) -> String {
+    url::Url::parse(raw)
+        .ok()
+        .and_then(|u| u.host_str().map(|h| h.to_ascii_lowercase()))
+        .map(|h| h.strip_prefix("www.").unwrap_or(&h).to_string())
+        .unwrap_or_default()
+}
+
+pub fn display_breadcrumb(raw: &str) -> String {
+    let Ok(u) = url::Url::parse(raw) else {
+        return raw.to_string();
+    };
+    let host = u.host_str().unwrap_or("").trim_start_matches("www.");
+    let segs: Vec<&str> = u
+        .path()
+        .split('/')
+        .filter(|s| !s.is_empty())
+        .take(3)
+        .collect();
+    if segs.is_empty() {
+        host.to_string()
+    } else {
+        format!("{host} › {}", segs.join(" › "))
+    }
+}
+
+pub fn strip_tracking_params(raw: &str) -> String {
+    let Ok(mut u) = url::Url::parse(raw) else {
+        return raw.to_string();
+    };
+    if !matches!(u.scheme(), "http" | "https") {
+        return raw.to_string();
+    }
+    let pairs: Vec<(String, String)> = u
+        .query_pairs()
+        .filter(|(k, _)| {
+            let kl = k.to_ascii_lowercase();
+            !(kl.starts_with("utm_")
+                || matches!(
+                    kl.as_str(),
+                    "fbclid" | "gclid" | "dclid" | "msclkid" | "mc_cid" | "mc_eid" | "ref_src" | "igshid" | "si"
+                ))
+        })
+        .map(|(k, v)| (k.into_owned(), v.into_owned()))
+        .collect();
+    if pairs.is_empty() {
+        u.set_query(None);
+    } else {
+        let mut ser = url::form_urlencoded::Serializer::new(String::new());
+        for (k, v) in pairs {
+            ser.append_pair(&k, &v);
+        }
+        u.set_query(Some(&ser.finish()));
+    }
+    u.to_string()
+}
+
+pub fn canonical_dedup_key(raw: &str) -> String {
+    let cleaned = strip_tracking_params(raw);
+    let Ok(u) = url::Url::parse(&cleaned) else {
+        return cleaned.to_ascii_lowercase();
+    };
+    let host = u
+        .host_str()
+        .unwrap_or("")
+        .to_ascii_lowercase()
+        .strip_prefix("www.")
+        .unwrap_or_else(|| u.host_str().unwrap_or(""))
+        .to_string();
+    let path = u.path().trim_end_matches('/').to_ascii_lowercase();
+    match u.query() {
+        Some(q) if !q.is_empty() => format!("{host}{path}?{q}"),
+        _ => format!("{host}{path}"),
+    }
+}
+
+fn is_safe_http_url(u: &str) -> bool {
+    let t = u.trim();
+    t.starts_with("https://") || t.starts_with("http://")
+}
+
+pub fn unwrap_bing_url(href: &str) -> Option<String> {
+    let decoded = decode_html_entities(href);
+    let abs = if decoded.starts_with("//") {
+        format!("https:{decoded}")
+    } else {
+        decoded
+    };
+    if let Ok(u) = url::Url::parse(&abs) {
+        if u.host_str().is_some_and(|h| h.ends_with("bing.com"))
+            && u.path().starts_with("/ck/a")
+        {
+            for (k, v) in u.query_pairs() {
+                if k == "u" {
+                    let raw_b64 = v.strip_prefix("a1").unwrap_or(&v);
+                    let trimmed = raw_b64.trim_end_matches('=');
+                    if let Ok(bytes) = B64_URL_NOPAD.decode(trimmed.as_bytes())
+                        && let Ok(target) = String::from_utf8(bytes)
+                        && is_safe_http_url(&target)
+                    {
+                        return Some(strip_tracking_params(&target));
+                    }
+                }
+            }
+            return None;
+        }
+        if is_safe_http_url(&abs) {
+            return Some(strip_tracking_params(&abs));
+        }
+    }
+    None
+}
+
+pub fn unwrap_ddg_url(href: &str) -> Option<String> {
+    let decoded = decode_html_entities(href);
+    let abs = if decoded.starts_with("//") {
+        format!("https:{decoded}")
+    } else {
+        decoded
+    };
+    if let Ok(u) = url::Url::parse(&abs) {
+        if u.host_str().is_some_and(|h| h.ends_with("duckduckgo.com")) {
+            if u.path().starts_with("/y.js") || u.query().is_some_and(|q| q.contains("ad_domain=")) {
+                return None;
+            }
+            for (k, v) in u.query_pairs() {
+                if k == "uddg" && is_safe_http_url(&v) {
+                    return Some(strip_tracking_params(&v));
+                }
+            }
+            return None;
+        }
+        if is_safe_http_url(&abs) {
+            return Some(strip_tracking_params(&abs));
+        }
+    }
+    None
+}
+
+pub fn unwrap_bing_news_url(href: &str) -> String {
+    let decoded = decode_html_entities(href);
+    if let Ok(u) = url::Url::parse(&decoded)
+        && u.host_str().is_some_and(|h| h.ends_with("bing.com"))
+    {
+        for (k, v) in u.query_pairs() {
+            if k == "url" && is_safe_http_url(&v) {
+                return strip_tracking_params(&v);
+            }
+        }
+    }
+    strip_tracking_params(&decoded)
+}
+
+pub fn decode_html_entities(input: &str) -> String {
+    if !input.contains('&') {
+        return input.to_string();
+    }
+    let mut out = String::with_capacity(input.len());
+    let mut rest = input;
+    while let Some(amp) = rest.find('&') {
+        out.push_str(&rest[..amp]);
+        rest = &rest[amp..];
+        let Some(semi) = rest[1..].find(';').map(|i| i + 1) else {
+            out.push('&');
+            rest = &rest[1..];
+            continue;
+        };
+        if semi > 12 {
+            out.push('&');
+            rest = &rest[1..];
+            continue;
+        }
+        let ent = &rest[1..semi];
+        let decoded = match ent {
+            "amp" => Some("&".to_string()),
+            "lt" => Some("<".to_string()),
+            "gt" => Some(">".to_string()),
+            "quot" => Some("\"".to_string()),
+            "apos" => Some("'".to_string()),
+            "nbsp" => Some(" ".to_string()),
+            "mdash" => Some("—".to_string()),
+            "ndash" => Some("–".to_string()),
+            "hellip" => Some("…".to_string()),
+            "rsaquo" => Some("›".to_string()),
+            "lsaquo" => Some("‹".to_string()),
+            "middot" => Some("·".to_string()),
+            "bull" => Some("•".to_string()),
+            "copy" => Some("©".to_string()),
+            "reg" => Some("®".to_string()),
+            "rsquo" => Some("’".to_string()),
+            "lsquo" => Some("‘".to_string()),
+            "rdquo" => Some("”".to_string()),
+            "ldquo" => Some("“".to_string()),
+            _ if ent.starts_with("#x") || ent.starts_with("#X") => u32::from_str_radix(&ent[2..], 16)
+                .ok()
+                .and_then(char::from_u32)
+                .map(|c| c.to_string()),
+            _ if ent.starts_with('#') => ent[1..]
+                .parse::<u32>()
+                .ok()
+                .and_then(char::from_u32)
+                .map(|c| c.to_string()),
+            _ => None,
+        };
+        if let Some(ch) = decoded {
+            out.push_str(&ch);
+            rest = &rest[semi + 1..];
+        } else {
+            out.push('&');
+            rest = &rest[1..];
+        }
+    }
+    out.push_str(rest);
+    out
+}
+
+pub fn strip_html_tags(input: &str) -> String {
+    let mut out = String::with_capacity(input.len());
+    let mut in_tag = false;
+    let mut skip_script_style = false;
+    let mut i = 0;
+    let bytes = input.as_bytes();
+    while i < bytes.len() {
+        if bytes[i] == b'<' {
+            let tail = &input[i..];
+            let tl = tail.get(..10).unwrap_or(tail).to_ascii_lowercase();
+            if tl.starts_with("<script") || tl.starts_with("<style") {
+                skip_script_style = true;
+            } else if tl.starts_with("</script") || tl.starts_with("</style") {
+                skip_script_style = false;
+            }
+            in_tag = true;
+            i += 1;
+            continue;
+        }
+        if in_tag {
+            if bytes[i] == b'>' {
+                in_tag = false;
+                if !out.ends_with(' ') && !out.is_empty() {
+                    out.push(' ');
+                }
+            }
+            i += 1;
+            continue;
+        }
+        if skip_script_style {
+            i += 1;
+            continue;
+        }
+        let ch = input[i..].chars().next().unwrap();
+        out.push(ch);
+        i += ch.len_utf8();
+    }
+    decode_html_entities(&out)
+        .split_whitespace()
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+fn extract_attr<'a>(tag: &'a str, attr: &str) -> Option<&'a str> {
+    let needle = format!("{attr}=\"");
+    if let Some(idx) = tag.find(&needle) {
+        let rest = &tag[idx + needle.len()..];
+        let end = rest.find('"')?;
+        return Some(&rest[..end]);
+    }
+    let needle_sq = format!("{attr}='");
+    if let Some(idx) = tag.find(&needle_sq) {
+        let rest = &tag[idx + needle_sq.len()..];
+        let end = rest.find('\'')?;
+        return Some(&rest[..end]);
+    }
+    None
+}
+
+fn extract_xml_tag(block: &str, tag: &str) -> Option<String> {
+    let open_prefix = format!("<{tag}");
+    let start_idx = block.find(&open_prefix)?;
+    let after_open = &block[start_idx..];
+    let gt = after_open.find('>')?;
+    let content_start = &after_open[gt + 1..];
+    let close = format!("</{tag}>");
+    let end = content_start.find(&close)?;
+    let inner = content_start[..end].trim();
+    let cleaned = inner
+        .strip_prefix("<![CDATA[")
+        .and_then(|s| s.strip_suffix("]]>"))
+        .unwrap_or(inner);
+    Some(decode_html_entities(cleaned))
+}
+
+// ---------------------------------------------------------------------------
+// HTML / XML / JSON Provider Parsers (also unit-tested offline)
+// ---------------------------------------------------------------------------
+
+pub fn parse_bing_web_html(html: &str) -> (Vec<WebResult>, Option<String>, Vec<String>) {
+    let mut results = Vec::new();
+    let mut cursor = html;
+    while let Some(pos) = cursor.find("<li class=\"b_algo\"") {
+        let block_start = &cursor[pos..];
+        let block_end = block_start[1..]
+            .find("<li class=\"b_algo\"")
+            .map(|i| i + 1)
+            .or_else(|| block_start.find("</ol>"))
+            .unwrap_or(block_start.len().min(6000));
+        let block = &block_start[..block_end.min(8000)];
+        cursor = &block_start[block_end.min(block_start.len()).max(1)..];
+
+        let Some(h2_pos) = block.find("<h2>") else {
+            continue;
+        };
+        let h2_tail = &block[h2_pos + 4..];
+        let Some(h2_end) = h2_tail.find("</h2>") else {
+            continue;
+        };
+        let h2 = &h2_tail[..h2_end];
+        let Some(a_pos) = h2.find("<a ") else {
+            continue;
+        };
+        let a_tail = &h2[a_pos..];
+        let Some(a_gt) = a_tail.find('>') else {
+            continue;
+        };
+        let a_tag = &a_tail[..a_gt];
+        let Some(raw_href) = extract_attr(a_tag, "href") else {
+            continue;
+        };
+        let Some(url) = unwrap_bing_url(raw_href) else {
+            continue;
+        };
+        let title_inner = a_tail[a_gt + 1..].split("</a>").next().unwrap_or("");
+        let title = strip_html_tags(title_inner);
+        if title.is_empty() {
+            continue;
+        }
+
+        let domain = domain_from_url(&url);
+        let site_name = block
+            .find("class=\"tptt\"")
+            .and_then(|i| {
+                let s = &block[i..];
+                let gt = s.find('>')?;
+                let end = s[gt + 1..].find("</div>")?;
+                let name = strip_html_tags(&s[gt + 1..gt + 1 + end]);
+                if name.is_empty() { None } else { Some(name) }
+            })
+            .unwrap_or_else(|| domain.clone());
+
+        let mut snippet = String::new();
+        for marker in ["<p class=\"b_lineclamp", "class=\"b_caption\"", "class=\"b_paractl\""] {
+            if let Some(mpos) = block.find(marker) {
+                let seg = &block[mpos..];
+                if let Some(p_start) = seg.find('>') {
+                    let body = &seg[p_start + 1..];
+                    let end = body
+                        .find("</p>")
+                        .or_else(|| body.find("</div>"))
+                        .unwrap_or(body.len().min(600));
+                    let s = strip_html_tags(&body[..end]);
+                    if s.len() > snippet.len() {
+                        snippet = s;
+                    }
+                }
+            }
+        }
+
+        let date = block.find("class=\"news_dt\"").and_then(|i| {
+            let seg = &block[i..];
+            let gt = seg.find('>')?;
+            let end = seg[gt + 1..].find("</span>")?;
+            let d = strip_html_tags(&seg[gt + 1..gt + 1 + end]);
+            if d.is_empty() { None } else { Some(d) }
+        });
+
+        // Parse deep sitelinks if present.
+        let mut sitelinks = Vec::new();
+        if let Some(sl_pos) = block.find("class=\"b_deeplinks_block_container\"").or_else(|| block.find("class=\"b_vlist2col b_deep\"")) {
+            let mut sl_cur = &block[sl_pos..];
+            while let Some(ap) = sl_cur.find("<a ") {
+                if sitelinks.len() >= 4 {
+                    break;
+                }
+                let at = &sl_cur[ap..];
+                let Some(gt) = at.find('>') else { break };
+                let end = at[gt + 1..].find("</a>").unwrap_or(0);
+                if let Some(shref) = extract_attr(&at[..gt], "href")
+                    && let Some(surl) = unwrap_bing_url(shref)
+                {
+                    let stitle = strip_html_tags(&at[gt + 1..gt + 1 + end]);
+                    if !stitle.is_empty() && stitle.len() <= 36 {
+                        sitelinks.push(Sitelink { title: stitle, url: surl });
+                    }
+                }
+                sl_cur = &at[(gt + 1 + end).min(at.len())..];
+            }
+        }
+
+        let filetype = url
+            .split(['?', '#'])
+            .next()
+            .and_then(|p| p.rsplit('.').next())
+            .filter(|ext| matches!(ext.to_ascii_lowercase().as_str(), "pdf" | "doc" | "docx" | "ppt" | "pptx" | "xls" | "xlsx"))
+            .map(|e| e.to_ascii_uppercase());
+
+        results.push(WebResult {
+            title,
+            display_url: display_breadcrumb(&url),
+            site_name,
+            domain,
+            url,
+            snippet,
+            date,
+            sources: vec!["Bing".to_string()],
+            score: 0.0,
+            sitelinks,
+            boosted: false,
+            filetype,
+        });
+    }
+
+    // Spelling suggestion ("Did you mean...").
+    let did_you_mean = html.find("id=\"sp_requery\"").and_then(|i| {
+        let seg = &html[i..];
+        let a_pos = seg.find("<a ")?;
+        let gt = seg[a_pos..].find('>')?;
+        let end = seg[a_pos + gt + 1..].find("</a>")?;
+        let sug = strip_html_tags(&seg[a_pos + gt + 1..a_pos + gt + 1 + end]);
+        if sug.is_empty() { None } else { Some(sug) }
+    });
+
+    // Related searches (`b_rs`).
+    let mut related = Vec::new();
+    if let Some(rs_pos) = html.find("class=\"b_rs\"") {
+        let seg = &html[rs_pos..html.len().min(rs_pos + 12_000)];
+        let end_ul = seg.find("</ul>").unwrap_or(seg.len());
+        let mut rcur = &seg[..end_ul];
+        while let Some(ap) = rcur.find("<a ") {
+            if related.len() >= 8 {
+                break;
+            }
+            let at = &rcur[ap..];
+            let Some(gt) = at.find('>') else { break };
+            let Some(end) = at[gt + 1..].find("</a>") else { break };
+            let text = strip_html_tags(&at[gt + 1..gt + 1 + end]);
+            if text.len() >= 2 && text.len() <= 70 && !related.iter().any(|r| r == &text) {
+                related.push(text);
+            }
+            rcur = &at[gt + 1 + end + 4..];
+        }
+    }
+
+    (results, did_you_mean, related)
+}
+
+pub fn parse_ddg_html(html: &str) -> Vec<WebResult> {
+    let mut results = Vec::new();
+    let mut cursor = html;
+    while let Some(pos) = cursor.find("class=\"result results_links") {
+        let block_start = &cursor[pos..];
+        let header = &block_start[..block_start.len().min(120)];
+        let next_pos = block_start[20..]
+            .find("class=\"result results_links")
+            .map(|i| i + 20)
+            .unwrap_or(block_start.len().min(4500));
+        let block = &block_start[..next_pos];
+        cursor = &block_start[next_pos..];
+
+        // Strictly skip sponsored ad blocks.
+        if header.contains("result--ad") || block.contains("badge--ad") {
+            continue;
+        }
+        let Some(a_pos) = block.find("class=\"result__a\"") else {
+            continue;
+        };
+        let tag_start = block[..a_pos].rfind('<').unwrap_or(a_pos);
+        let at = &block[tag_start..];
+        let Some(gt) = at.find('>') else {
+            continue;
+        };
+        let Some(href) = extract_attr(&at[..gt], "href") else {
+            continue;
+        };
+        let Some(url) = unwrap_ddg_url(href) else {
+            continue;
+        };
+        let title_end = at[gt + 1..].find("</a>").unwrap_or(0);
+        let title = strip_html_tags(&at[gt + 1..gt + 1 + title_end]);
+        if title.is_empty() {
+            continue;
+        }
+
+        let snippet = block
+            .find("class=\"result__snippet\"")
+            .and_then(|sp| {
+                let sseg = &block[sp..];
+                let sgt = sseg.find('>')?;
+                let send = sseg[sgt + 1..]
+                    .find("</a>")
+                    .or_else(|| sseg[sgt + 1..].find("</div>"))?;
+                Some(strip_html_tags(&sseg[sgt + 1..sgt + 1 + send]))
+            })
+            .unwrap_or_default();
+
+        let domain = domain_from_url(&url);
+        let filetype = url
+            .split(['?', '#'])
+            .next()
+            .and_then(|p| p.rsplit('.').next())
+            .filter(|ext| matches!(ext.to_ascii_lowercase().as_str(), "pdf" | "doc" | "docx" | "ppt" | "pptx" | "xls" | "xlsx"))
+            .map(|e| e.to_ascii_uppercase());
+
+        results.push(WebResult {
+            title,
+            display_url: display_breadcrumb(&url),
+            site_name: domain.clone(),
+            domain,
+            url,
+            snippet,
+            date: None,
+            sources: vec!["DuckDuckGo".to_string()],
+            score: 0.0,
+            sitelinks: Vec::new(),
+            boosted: false,
+            filetype,
+        });
+    }
+    results
+}
+
+pub fn parse_bing_images_html(html: &str) -> Vec<ImageResult> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let mut cursor = html;
+    while let Some(pos) = cursor.find("class=\"iusc\"") {
+        let seg = &cursor[pos..cursor.len().min(pos + 3500)];
+        let gt = seg.find('>').unwrap_or(seg.len());
+        let tag = &seg[..gt];
+        cursor = &cursor[pos + gt.max(10)..];
+
+        let Some(raw_m) = extract_attr(tag, "m") else {
+            continue;
+        };
+        let json_str = decode_html_entities(raw_m);
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&json_str) else {
+            continue;
+        };
+        let murl = v.get("murl").and_then(|x| x.as_str()).unwrap_or("");
+        let turl = v.get("turl").and_then(|x| x.as_str()).unwrap_or(murl);
+        let purl = v.get("purl").and_then(|x| x.as_str()).unwrap_or(murl);
+        if !is_safe_http_url(murl) || !seen.insert(murl.to_string()) {
+            continue;
+        }
+        let title = v
+            .get("t")
+            .or_else(|| v.get("desc"))
+            .and_then(|x| x.as_str())
+            .map(strip_html_tags)
+            .unwrap_or_default();
+        out.push(ImageResult {
+            title,
+            image_url: murl.to_string(),
+            thumb_url: if is_safe_http_url(turl) { turl.to_string() } else { murl.to_string() },
+            page_url: if is_safe_http_url(purl) { purl.to_string() } else { murl.to_string() },
+            domain: domain_from_url(purl),
+            width: 0,
+            height: 0,
+            source: "Bing".to_string(),
+        });
+        if out.len() >= 36 {
+            break;
+        }
+    }
+    out
+}
+
+pub fn parse_youtube_videos_html(html: &str) -> Vec<VideoResult> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let mut cursor = html;
+    let needle = "\"videoRenderer\":{";
+    while let Some(pos) = cursor.find(needle) {
+        let obj_start = pos + "\"videoRenderer\":".len();
+        let slice = &cursor[obj_start..];
+        let Some(end_brace) = find_matching_brace(&slice[..slice.len().min(120_000)]) else {
+            cursor = &cursor[obj_start + 1..];
+            continue;
+        };
+        let json_slice = &slice[..=end_brace];
+        cursor = &slice[end_brace + 1..];
+
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(json_slice) else {
+            continue;
+        };
+        let Some(vid) = v.get("videoId").and_then(|x| x.as_str()) else {
+            continue;
+        };
+        if vid.len() != 11 || !seen.insert(vid.to_string()) {
+            continue;
+        }
+        let title = v
+            .pointer("/title/runs/0/text")
+            .or_else(|| v.pointer("/title/simpleText"))
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string();
+        if title.is_empty() {
+            continue;
+        }
+        let channel = v
+            .pointer("/longBylineText/runs/0/text")
+            .or_else(|| v.pointer("/ownerText/runs/0/text"))
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string();
+        let duration = v
+            .pointer("/lengthText/simpleText")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string();
+        let views = v
+            .pointer("/shortViewCountText/simpleText")
+            .or_else(|| v.pointer("/viewCountText/simpleText"))
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string();
+        let published = v
+            .pointer("/publishedTimeText/simpleText")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string();
+        let thumb_url = format!("https://i.ytimg.com/vi/{vid}/hqdefault.jpg");
+
+        out.push(VideoResult {
+            title,
+            url: format!("https://www.youtube.com/watch?v={vid}"),
+            thumb_url,
+            channel,
+            duration,
+            views,
+            published,
+            platform: "YouTube".to_string(),
+            youtube_id: Some(vid.to_string()),
+        });
+        if out.len() >= 20 {
+            break;
+        }
+    }
+    out
+}
+
+fn find_matching_brace(s: &str) -> Option<usize> {
+    let bytes = s.as_bytes();
+    if bytes.first() != Some(&b'{') {
+        return None;
+    }
+    let mut depth = 0i32;
+    let mut in_str = false;
+    let mut esc = false;
+    for (i, &b) in bytes.iter().enumerate() {
+        if in_str {
+            if esc {
+                esc = false;
+            } else if b == b'\\' {
+                esc = true;
+            } else if b == b'"' {
+                in_str = false;
+            }
+            continue;
+        }
+        match b {
+            b'"' => in_str = true,
+            b'{' => depth += 1,
+            b'}' => {
+                depth -= 1;
+                if depth == 0 {
+                    return Some(i);
+                }
+            }
+            _ => {}
+        }
+    }
+    None
+}
+
+pub fn parse_bing_videos_html(html: &str) -> Vec<VideoResult> {
+    let mut out = Vec::new();
+    let mut seen = HashSet::new();
+    let mut cursor = html;
+    // Prefer rich `vrhm` metadata (has exact title `vt`, duration `du`, thumbnail, channel).
+    while let Some(pos) = cursor.find("vrhm=\"") {
+        let after = &cursor[pos + 6..];
+        let Some(end_q) = after.find('"') else { break };
+        let raw_json = decode_html_entities(&after[..end_q]);
+        cursor = &after[end_q + 1..];
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw_json) else {
+            continue;
+        };
+        let url = v
+            .get("pgurl")
+            .or_else(|| v.get("murl"))
+            .and_then(|x| x.as_str())
+            .unwrap_or("");
+        if !is_safe_http_url(url) || !seen.insert(url.to_string()) {
+            continue;
+        }
+        let youtube_id = extract_youtube_id(url);
+        let thumb_url = youtube_id
+            .as_deref()
+            .map(|id| format!("https://i.ytimg.com/vi/{id}/hqdefault.jpg"))
+            .or_else(|| v.get("smturl").and_then(|x| x.as_str()).filter(|s| is_safe_http_url(s)).map(str::to_string))
+            .unwrap_or_default();
+        let domain = domain_from_url(url);
+        let platform = if youtube_id.is_some() {
+            "YouTube".to_string()
+        } else {
+            domain.clone()
+        };
+        let title = v
+            .get("vt")
+            .and_then(|x| x.as_str())
+            .map(strip_html_tags)
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| domain.clone());
+        let duration = v
+            .get("du")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string();
+        let channel = v
+            .pointer("/capt/crtnamemore")
+            .and_then(|x| x.as_str())
+            .map(|s| s.strip_prefix("More ").unwrap_or(s).strip_suffix(" videos").unwrap_or(s).trim().to_string())
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| domain.clone());
+        out.push(VideoResult {
+            title,
+            url: url.to_string(),
+            thumb_url,
+            channel,
+            duration,
+            views: String::new(),
+            published: String::new(),
+            platform,
+            youtube_id,
+        });
+        if out.len() >= 18 {
+            break;
+        }
+    }
+    if !out.is_empty() {
+        return out;
+    }
+    // Fallback to `mmeta` if `vrhm` markup changes.
+    cursor = html;
+    while let Some(pos) = cursor.find("mmeta=\"") {
+        let after = &cursor[pos + 7..];
+        let Some(end_q) = after.find('"') else { break };
+        let raw_json = decode_html_entities(&after[..end_q]);
+        cursor = &after[end_q + 1..];
+        let Ok(v) = serde_json::from_str::<serde_json::Value>(&raw_json) else {
+            continue;
+        };
+        let url = v
+            .get("pgurl")
+            .or_else(|| v.get("murl"))
+            .and_then(|x| x.as_str())
+            .unwrap_or("");
+        if !is_safe_http_url(url) || !seen.insert(url.to_string()) {
+            continue;
+        }
+        let thumb_url = v
+            .get("turl")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string();
+        let youtube_id = extract_youtube_id(url);
+        let domain = domain_from_url(url);
+        let platform = if youtube_id.is_some() {
+            "YouTube".to_string()
+        } else {
+            domain.clone()
+        };
+        out.push(VideoResult {
+            title: domain.clone(),
+            url: url.to_string(),
+            thumb_url,
+            channel: domain,
+            duration: String::new(),
+            views: String::new(),
+            published: String::new(),
+            platform,
+            youtube_id,
+        });
+        if out.len() >= 12 {
+            break;
+        }
+    }
+    out
+}
+
+fn extract_youtube_id(u: &str) -> Option<String> {
+    let parsed = url::Url::parse(u).ok()?;
+    let host = parsed.host_str()?.to_ascii_lowercase();
+    if host.contains("youtube.com") {
+        for (k, v) in parsed.query_pairs() {
+            if k == "v" && v.len() == 11 {
+                return Some(v.into_owned());
+            }
+        }
+    } else if host == "youtu.be" {
+        let seg = parsed.path().trim_matches('/');
+        if seg.len() == 11 {
+            return Some(seg.to_string());
+        }
+    }
+    None
+}
+
+pub fn parse_news_rss(xml: &str, is_bing: bool) -> Vec<NewsResult> {
+    let mut out = Vec::new();
+    let mut cursor = xml;
+    while let Some(pos) = cursor.find("<item>") {
+        let seg = &cursor[pos + 6..];
+        let Some(end) = seg.find("</item>") else { break };
+        let item = &seg[..end];
+        cursor = &seg[end + 7..];
+
+        let Some(raw_title) = extract_xml_tag(item, "title") else {
+            continue;
+        };
+        let title = strip_html_tags(&raw_title);
+        if title.is_empty() {
+            continue;
+        }
+        let Some(raw_link) = extract_xml_tag(item, "link") else {
+            continue;
+        };
+        let url = if is_bing {
+            unwrap_bing_news_url(&raw_link)
+        } else {
+            strip_tracking_params(&raw_link)
+        };
+        if !is_safe_http_url(&url) {
+            continue;
+        }
+        let source = extract_xml_tag(item, "News:Source")
+            .or_else(|| extract_xml_tag(item, "source"))
+            .map(|s| strip_html_tags(&s))
+            .filter(|s| !s.is_empty())
+            .unwrap_or_else(|| domain_from_url(&url));
+        let snippet = extract_xml_tag(item, "description")
+            .map(|s| strip_html_tags(&s))
+            .unwrap_or_default();
+        let published = extract_xml_tag(item, "pubDate").unwrap_or_default();
+        let image_url = extract_xml_tag(item, "News:Image").and_then(|u| {
+            let clean = u.replace("http://www.bing.com/th?", "https://www.bing.com/th?");
+            if is_safe_http_url(&clean) {
+                Some(clean)
+            } else {
+                None
+            }
+        });
+        let domain = domain_from_url(&url);
+
+        out.push(NewsResult {
+            title,
+            url,
+            source,
+            published,
+            snippet,
+            image_url,
+            domain,
+        });
+        if out.len() >= 20 {
+            break;
+        }
+    }
+    out
+}
+
+fn title_tokens(s: &str) -> HashSet<String> {
+    s.to_ascii_lowercase()
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|w| w.len() >= 3)
+        .map(|w| w.to_string())
+        .collect()
+}
+
+fn jaccard_similarity(a: &HashSet<String>, b: &HashSet<String>) -> f64 {
+    if a.is_empty() || b.is_empty() {
+        return 0.0;
+    }
+    let inter = a.intersection(b).count() as f64;
+    let union = a.union(b).count() as f64;
+    if union == 0.0 { 0.0 } else { inter / union }
+}
+
+pub fn dedupe_news(items: Vec<NewsResult>) -> Vec<NewsResult> {
+    let mut kept: Vec<(NewsResult, HashSet<String>)> = Vec::new();
+    for item in items {
+        let toks = title_tokens(&item.title);
+        let dup = kept
+            .iter()
+            .any(|(existing, etoks)| {
+                canonical_dedup_key(&existing.url) == canonical_dedup_key(&item.url)
+                    || jaccard_similarity(etoks, &toks) >= 0.60
+            });
+        if !dup {
+            kept.push((item, toks));
+        }
+    }
+    kept.into_iter().map(|(item, _)| item).collect()
+}
+
+// ---------------------------------------------------------------------------
+// Local Grid matcher (bookmarks, history, internal pages)
+// ---------------------------------------------------------------------------
+
+const GRID_PAGES: &[(&str, &str)] = &[
+    ("Grid Arcade — Pac-Man, Invaders & Chess", "grid://arcade"),
+    ("Play Pac-Man Championship Edition DX+", "grid://arcade?play=1&game=pacman"),
+    ("Play Neon Invaders", "grid://arcade?play=1&game=invaders"),
+    ("Play Grid Chess", "grid://arcade?play=1&game=chess"),
+    ("Couch Streamer Mode", "grid://couch"),
+    ("Grid Settings & AdBlock", "grid://settings"),
+    ("Grid Bookmarks", "grid://bookmarks"),
+    ("Grid History", "grid://history"),
+    ("Grid Downloads", "grid://downloads"),
+];
+
+pub fn search_local_grid(
+    query: &str,
+    bookmarks: &[LocalItem],
+    history: &[LocalItem],
+) -> Vec<LocalResult> {
+    let ql = query.trim().to_ascii_lowercase();
+    if ql.len() < 2 {
+        return Vec::new();
+    }
+    let tokens: Vec<&str> = ql.split_whitespace().filter(|t| t.len() >= 2).collect();
+    let mut scored: Vec<LocalResult> = Vec::new();
+    let mut seen = HashSet::new();
+
+    let eval = |title: &str, url: &str, kind: &str, base: f64| -> Option<LocalResult> {
+        let tl = title.to_ascii_lowercase();
+        let ul = url.to_ascii_lowercase();
+        let mut s = 0.0;
+        if tl.contains(&ql) || ul.contains(&ql) {
+            s += base + 2.0;
+        } else if !tokens.is_empty() && tokens.iter().all(|t| tl.contains(t) || ul.contains(t)) {
+            s += base + 1.0;
+        } else {
+            return None;
+        }
+        if tl.starts_with(&ql) {
+            s += 0.8;
+        }
+        Some(LocalResult {
+            title: title.to_string(),
+            url: url.to_string(),
+            display_url: display_breadcrumb(url),
+            kind: kind.to_string(),
+            score: s,
+        })
+    };
+
+    for &(title, url) in GRID_PAGES {
+        if let Some(hit) = eval(title, url, "grid", 1.2)
+            && seen.insert(canonical_dedup_key(&hit.url))
+        {
+            scored.push(hit);
+        }
+    }
+    for b in bookmarks {
+        if let Some(hit) = eval(&b.title, &b.url, "bookmark", 1.5)
+            && seen.insert(canonical_dedup_key(&hit.url))
+        {
+            scored.push(hit);
+        }
+    }
+    for h in history.iter().take(150) {
+        if h.url.starts_with("grid://") {
+            continue;
+        }
+        if let Some(hit) = eval(&h.title, &h.url, "history", 0.8)
+            && seen.insert(canonical_dedup_key(&hit.url))
+        {
+            scored.push(hit);
+        }
+    }
+
+    scored.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+    scored.truncate(6);
+    scored
+}
+
+// ---------------------------------------------------------------------------
+// RRF Fusion, Consensus Reranking, Filtering & Anti-Spam
+// ---------------------------------------------------------------------------
+
+const AUTHORITATIVE_DOMAINS: &[&str] = &[
+    "rust-lang.org", "docs.rs", "crates.io", "developer.mozilla.org", "github.com",
+    "stackoverflow.com", "en.wikipedia.org", "wikipedia.org", "docs.python.org",
+    "docs.microsoft.com", "learn.microsoft.com", "wiki.archlinux.org", "pkg.go.dev",
+    "nodejs.org", "react.dev", "vuejs.org", "kubernetes.io", "ietf.org", "w3.org",
+    "reuters.com", "apnews.com", "bbc.com", "bbc.co.uk", "nature.com", "arxiv.org",
+];
+
+const SPAM_FARM_DOMAINS: &[&str] = &[
+    "pinterest.com", "w3schools.com", "geeksforgeeks.org",
+];
+
+pub fn fuse_and_rank_web(
+    lists: Vec<(&str, f64, Vec<WebResult>)>,
+    parsed: &ParsedQuery,
+    boosted_domains: &[String],
+    blocked_domains: &[String],
+) -> Vec<WebResult> {
+    let ql = parsed.core.to_ascii_lowercase();
+    let q_tokens: Vec<&str> = ql
+        .split(|c: char| !c.is_ascii_alphanumeric())
+        .filter(|t| t.len() >= 2)
+        .collect();
+    let compact_q: String = ql.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+
+    let boosted_set: HashSet<String> = boosted_domains.iter().map(|d| normalize_domain(d)).collect();
+    let blocked_set: HashSet<String> = blocked_domains.iter().map(|d| normalize_domain(d)).collect();
+
+    let mut merged: HashMap<String, WebResult> = HashMap::new();
+
+    for (provider, weight, items) in lists {
+        for (rank, item) in items.into_iter().enumerate() {
+            let key = canonical_dedup_key(&item.url);
+            let rrf = weight / (12.0 + rank as f64);
+            merged
+                .entry(key)
+                .and_modify(|existing| {
+                    existing.score += rrf;
+                    if !existing.sources.iter().any(|s| s == provider) {
+                        existing.sources.push(provider.to_string());
+                    }
+                    if item.snippet.len() > existing.snippet.len() {
+                        existing.snippet = item.snippet.clone();
+                    }
+                    if existing.sitelinks.is_empty() && !item.sitelinks.is_empty() {
+                        existing.sitelinks = item.sitelinks.clone();
+                    }
+                    if existing.date.is_none() && item.date.is_some() {
+                        existing.date = item.date.clone();
+                    }
+                })
+                .or_insert_with(|| {
+                    let mut it = item;
+                    it.score = rrf;
+                    if !it.sources.iter().any(|s| s == provider) {
+                        it.sources.push(provider.to_string());
+                    }
+                    it
+                });
+        }
+    }
+
+    let mut out: Vec<WebResult> = merged
+        .into_values()
+        .filter(|item| {
+            let dom = &item.domain;
+            if blocked_set.iter().any(|b| !b.is_empty() && (dom == b || dom.ends_with(&format!(".{b}")))) {
+                return false;
+            }
+            if let Some(ref site) = parsed.site_filter
+                && !(dom == site || dom.ends_with(&format!(".{site}")))
+            {
+                return false;
+            }
+            if let Some(ref ft) = parsed.filetype_filter {
+                let path_lower = item.url.split(['?', '#']).next().unwrap_or("").to_ascii_lowercase();
+                if !path_lower.ends_with(&format!(".{ft}")) {
+                    return false;
+                }
+            }
+            let hay = format!("{} {} {}", item.title, item.snippet, item.url).to_ascii_lowercase();
+            for ex in &parsed.exclusions {
+                if hay.contains(ex) {
+                    return false;
+                }
+            }
+            for it in &parsed.intitle_terms {
+                if !item.title.to_ascii_lowercase().contains(it) {
+                    return false;
+                }
+            }
+            true
+        })
+        .collect();
+
+    for item in &mut out {
+        // Multi-engine consensus bonus.
+        if item.sources.len() >= 2 {
+            item.score += 0.35 * (item.sources.len() - 1) as f64;
+        }
+        let tl = item.title.to_ascii_lowercase();
+        let sl = item.snippet.to_ascii_lowercase();
+        let dom = &item.domain;
+
+        // Exact phrase boost.
+        for phrase in &parsed.exact_phrases {
+            let pl = phrase.to_ascii_lowercase();
+            if tl.contains(&pl) {
+                item.score += 0.40;
+            } else if sl.contains(&pl) {
+                item.score += 0.20;
+            }
+        }
+        if !ql.is_empty() {
+            if tl.contains(&ql) {
+                item.score += 0.32;
+            } else if sl.contains(&ql) {
+                item.score += 0.12;
+            }
+        }
+
+        // Token coverage score.
+        if !q_tokens.is_empty() {
+            let matched = q_tokens
+                .iter()
+                .filter(|t| tl.contains(**t) || sl.contains(**t) || dom.contains(**t))
+                .count();
+            item.score += (matched as f64 / q_tokens.len() as f64) * 0.25;
+        }
+
+        // Navigational exact domain boost.
+        let dom_label = dom.split('.').next().unwrap_or("");
+        if !compact_q.is_empty()
+            && compact_q.len() >= 3
+            && (dom_label == compact_q || dom.replace('.', "") == compact_q)
+        {
+            item.score += 0.65;
+        }
+
+        // Authoritative docs bonus & soft spam-farm demotion.
+        if AUTHORITATIVE_DOMAINS
+            .iter()
+            .any(|a| dom == *a || dom.ends_with(&format!(".{a}")))
+        {
+            item.score += 0.14;
+        }
+        if SPAM_FARM_DOMAINS.iter().any(|s| dom == *s) {
+            item.score -= 0.18;
+        }
+
+        // User domain boost.
+        if boosted_set
+            .iter()
+            .any(|b| !b.is_empty() && (dom == b || dom.ends_with(&format!(".{b}"))))
+        {
+            item.score += 0.55;
+            item.boosted = true;
+        }
+    }
+
+    out.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
+
+    // Domain diversity cap (max 2 results per domain unless user asked site:).
+    if parsed.site_filter.is_none() {
+        let mut counts: HashMap<String, usize> = HashMap::new();
+        let mut primary = Vec::new();
+        let mut overflow = Vec::new();
+        for item in out {
+            let c = counts.entry(item.domain.clone()).or_insert(0);
+            if *c < 2 {
+                *c += 1;
+                primary.push(item);
+            } else {
+                overflow.push(item);
+            }
+        }
+        primary.extend(overflow);
+        primary.truncate(18);
+        primary
+    } else {
+        out.truncate(18);
+        out
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Circuit Breaker & In-Memory Cache
+// ---------------------------------------------------------------------------
+
+struct CircuitState {
+    failures: u32,
+    open_until: Option<Instant>,
+}
+
+#[derive(Default)]
+struct HealthRegistry {
+    map: Mutex<HashMap<String, CircuitState>>,
+}
+
+impl HealthRegistry {
+    fn is_available(&self, provider: &str) -> bool {
+        let Ok(mut m) = self.map.lock() else {
+            return true;
+        };
+        if let Some(st) = m.get_mut(provider) {
+            if let Some(until) = st.open_until {
+                if Instant::now() < until {
+                    return false;
+                }
+                st.open_until = None;
+                st.failures = CIRCUIT_FAIL_THRESHOLD.saturating_sub(1);
+            }
+        }
+        true
+    }
+    fn record_ok(&self, provider: &str) {
+        if let Ok(mut m) = self.map.lock() {
+            m.insert(
+                provider.to_string(),
+                CircuitState {
+                    failures: 0,
+                    open_until: None,
+                },
+            );
+        }
+    }
+    fn record_fail(&self, provider: &str) {
+        if let Ok(mut m) = self.map.lock() {
+            let st = m.entry(provider.to_string()).or_insert(CircuitState {
+                failures: 0,
+                open_until: None,
+            });
+            st.failures += 1;
+            if st.failures >= CIRCUIT_FAIL_THRESHOLD {
+                st.open_until = Some(Instant::now() + CIRCUIT_OPEN_DURATION);
+            }
+        }
+    }
+}
+
+struct CacheEntry {
+    inserted: Instant,
+    ttl: Duration,
+    payload: SearchResponsePayload,
+}
+
+#[derive(Default)]
+struct TtlCache {
+    map: Mutex<HashMap<String, CacheEntry>>,
+    fx: Mutex<HashMap<String, (Instant, String, HashMap<String, f64>)>>,
+    headlines: Mutex<Option<(Instant, Vec<NewsResult>)>>,
+}
+
+impl TtlCache {
+    fn get(&self, key: &str) -> Option<SearchResponsePayload> {
+        let mut m = self.map.lock().ok()?;
+        if let Some(entry) = m.get(key) {
+            if entry.inserted.elapsed() < entry.ttl {
+                let mut cloned = entry.payload.clone();
+                cloned.cached = true;
+                return Some(cloned);
+            }
+            m.remove(key);
+        }
+        None
+    }
+    fn put(&self, key: String, ttl: Duration, payload: SearchResponsePayload) {
+        let Ok(mut m) = self.map.lock() else { return };
+        if m.len() >= MAX_CACHE_ENTRIES {
+            let oldest = m
+                .iter()
+                .min_by_key(|(_, e)| e.inserted)
+                .map(|(k, _)| k.clone());
+            if let Some(k) = oldest {
+                m.remove(&k);
+            }
+        }
+        m.insert(
+            key,
+            CacheEntry {
+                inserted: Instant::now(),
+                ttl,
+                payload,
+            },
+        );
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Search Engine Singleton
+// ---------------------------------------------------------------------------
+
+pub struct SearchEngine {
+    rt: Runtime,
+    client: Client,
+    api_client: Client,
+    health: HealthRegistry,
+    cache: TtlCache,
+}
+
+static ENGINE: OnceLock<SearchEngine> = OnceLock::new();
+
+pub fn engine() -> &'static SearchEngine {
+    ENGINE.get_or_init(|| {
+        let rt = RtBuilder::new_multi_thread()
+            .worker_threads(4)
+            .thread_name("grid-search")
+            .enable_all()
+            .build()
+            .expect("Failed to start Grid Search runtime");
+        let client = Client::builder()
+            .user_agent(STD_UA)
+            .timeout(Duration::from_millis(3600))
+            .redirect(reqwest::redirect::Policy::limited(5))
+            .build()
+            .expect("Failed to build Grid Search HTTP client");
+        let api_client = Client::builder()
+            .user_agent(API_UA)
+            .timeout(Duration::from_millis(3200))
+            .redirect(reqwest::redirect::Policy::limited(5))
+            .build()
+            .expect("Failed to build Grid Search API client");
+        SearchEngine {
+            rt,
+            client,
+            api_client,
+            health: HealthRegistry::default(),
+            cache: TtlCache::default(),
+        }
+    })
+}
+
+impl SearchEngine {
+    pub fn spawn_search<F>(&self, req: SearchRequest, on_done: F)
+    where
+        F: FnOnce(SearchResponsePayload) + Send + 'static,
+    {
+        self.rt.spawn(async move {
+            let res = engine().execute(req).await;
+            on_done(res);
+        });
+    }
+
+    pub fn spawn_suggest<F>(&self, req: SuggestRequest, on_done: F)
+    where
+        F: FnOnce(SuggestResponsePayload) + Send + 'static,
+    {
+        self.rt.spawn(async move {
+            let res = engine().suggest(req).await;
+            on_done(res);
+        });
+    }
+
+    pub fn spawn_headlines<F>(&self, on_done: F)
+    where
+        F: FnOnce(Vec<NewsResult>) + Send + 'static,
+    {
+        self.rt.spawn(async move {
+            let res = engine().fetch_headlines().await;
+            on_done(res);
+        });
+    }
+
+    pub async fn execute(&self, req: SearchRequest) -> SearchResponsePayload {
+        let start = Instant::now();
+        let vertical = match req.vertical.trim().to_ascii_lowercase().as_str() {
+            "images" | "videos" | "news" | "code" | "discussions" => {
+                req.vertical.trim().to_ascii_lowercase()
+            }
+            _ => "all".to_string(),
+        };
+        let page = req.page.clamp(1, 5);
+        let parsed = parse_query(&req.query);
+
+        let mut payload = SearchResponsePayload {
+            query: req.query.trim().to_string(),
+            normalized_query: parsed.core.clone(),
+            vertical: vertical.clone(),
+            page,
+            elapsed_ms: 0,
+            total_estimated: 0,
+            did_you_mean: None,
+            bang: parsed.bang.clone(),
+            instant_answer: None,
+            featured_snippet: None,
+            knowledge_panel: None,
+            local_results: Vec::new(),
+            web_results: Vec::new(),
+            image_results: Vec::new(),
+            video_results: Vec::new(),
+            news_results: Vec::new(),
+            code_results: Vec::new(),
+            discussion_results: Vec::new(),
+            related_searches: Vec::new(),
+            providers: Vec::new(),
+            has_more: false,
+            cached: false,
+        };
+
+        // Bangs redirect immediately without hitting upstream search providers.
+        if payload.bang.is_some() {
+            payload.elapsed_ms = start.elapsed().as_millis() as u64;
+            return payload;
+        }
+
+        // Empty query on News tab serves top headlines; otherwise return empty.
+        if parsed.raw.is_empty() {
+            if vertical == "news" {
+                payload.news_results = self.fetch_headlines().await;
+                payload.total_estimated = payload.news_results.len();
+            }
+            payload.elapsed_ms = start.elapsed().as_millis() as u64;
+            return payload;
+        }
+
+        let search_q = if parsed.core.is_empty() {
+            parsed.raw.clone()
+        } else {
+            parsed.core.clone()
+        };
+
+        // Local Grid matches always run instantly.
+        payload.local_results = search_local_grid(&search_q, &req.bookmarks, &req.history);
+
+        // Zero-latency local instant answer.
+        if page == 1 && vertical == "all" {
+            payload.instant_answer = try_local_instant_answer(&parsed.raw);
+        }
+
+        // Check in-memory cache (key excludes personal bookmarks/history).
+        let cache_key = format!(
+            "{}|{}|{}|{}|{}|{}|{}",
+            vertical,
+            parsed.raw.to_ascii_lowercase(),
+            req.timeframe,
+            req.safesearch,
+            page,
+            req.boosted_domains.join(","),
+            req.blocked_domains.join(","),
+        );
+        if let Some(mut cached) = self.cache.get(&cache_key) {
+            cached.local_results = payload.local_results;
+            if payload.instant_answer.is_some() {
+                cached.instant_answer = payload.instant_answer;
+            }
+            cached.elapsed_ms = start.elapsed().as_millis() as u64;
+            return cached;
+        }
+
+        // Upstream query string preserving site:/filetype:/quoted phrases.
+        let mut upstream_q = search_q.clone();
+        if let Some(ref site) = parsed.site_filter {
+            upstream_q = format!("{upstream_q} site:{site}");
+        }
+        if let Some(ref ft) = parsed.filetype_filter {
+            upstream_q = format!("{upstream_q} filetype:{ft}");
+        }
+
+        match vertical.as_str() {
+            "images" => {
+                let (bing_res, ov_res) = tokio::join!(
+                    self.fetch_bing_images(&upstream_q, &req.safesearch, page),
+                    self.fetch_openverse_images(&search_q, page),
+                );
+                let mut imgs = Vec::new();
+                let mut seen = HashSet::new();
+                for list in [&bing_res.0, &ov_res.0] {
+                    for it in list {
+                        if seen.insert(it.image_url.clone()) {
+                            imgs.push(it.clone());
+                        }
+                    }
+                }
+                payload.image_results = imgs;
+                payload.total_estimated = payload.image_results.len();
+                payload.has_more = payload.image_results.len() >= 12;
+                payload.providers = vec![bing_res.1, ov_res.1];
+            }
+            "videos" => {
+                let (yt_res, bv_res) = tokio::join!(
+                    self.fetch_youtube_videos(&upstream_q),
+                    self.fetch_bing_videos(&upstream_q, &req.safesearch),
+                );
+                let mut vids = Vec::new();
+                let mut seen = HashSet::new();
+                for list in [&yt_res.0, &bv_res.0] {
+                    for it in list {
+                        let key = it.youtube_id.clone().unwrap_or_else(|| canonical_dedup_key(&it.url));
+                        if seen.insert(key) {
+                            vids.push(it.clone());
+                        }
+                    }
+                }
+                payload.video_results = vids;
+                payload.total_estimated = payload.video_results.len();
+                payload.has_more = false;
+                payload.providers = vec![yt_res.1, bv_res.1];
+            }
+            "news" => {
+                let (bn_res, gn_res) = tokio::join!(
+                    self.fetch_bing_news(&search_q),
+                    self.fetch_google_news(&search_q),
+                );
+                let mut combined = bn_res.0;
+                combined.extend(gn_res.0);
+                payload.news_results = dedupe_news(combined);
+                payload.total_estimated = payload.news_results.len();
+                payload.providers = vec![bn_res.1, gn_res.1];
+            }
+            "code" => {
+                let docs_q = format!("{upstream_q} documentation OR tutorial OR reference");
+                let (gh_res, so_res, docs_res) = tokio::join!(
+                    self.fetch_github_repos(&search_q),
+                    self.fetch_stackoverflow(&search_q),
+                    self.fetch_bing_web(&docs_q, &req.timeframe, &req.safesearch, page),
+                );
+                let mut code = Vec::new();
+                code.extend(gh_res.0);
+                code.extend(so_res.0);
+                for w in docs_res.0.into_iter().take(6) {
+                    code.push(CodeResult {
+                        kind: "docs".to_string(),
+                        title: w.title,
+                        url: w.url,
+                        description: w.snippet,
+                        language: None,
+                        stars: None,
+                        score: None,
+                        answers: None,
+                        answered: false,
+                        tags: vec![w.domain],
+                        updated: w.date,
+                    });
+                }
+                payload.code_results = code;
+                payload.total_estimated = payload.code_results.len();
+                payload.providers = vec![gh_res.1, so_res.1, docs_res.3];
+            }
+            "discussions" => {
+                let forum_q = format!("{search_q} (site:reddit.com OR site:lobste.rs OR site:news.ycombinator.com OR site:lemmy.world)");
+                let (hn_res, web_res) = tokio::join!(
+                    self.fetch_hn_stories(&search_q),
+                    self.fetch_bing_web(&forum_q, &req.timeframe, &req.safesearch, page),
+                );
+                let mut disc = hn_res.0;
+                for w in web_res.0.into_iter().take(10) {
+                    disc.push(DiscussionResult {
+                        kind: "forum".to_string(),
+                        title: w.title,
+                        url: w.url,
+                        comments_url: None,
+                        author: None,
+                        points: None,
+                        comments: None,
+                        published: w.date,
+                        domain: w.domain,
+                        snippet: w.snippet,
+                    });
+                }
+                payload.discussion_results = disc;
+                payload.total_estimated = payload.discussion_results.len();
+                payload.has_more = payload.discussion_results.len() >= 10;
+                payload.providers = vec![hn_res.1, web_res.3];
+            }
+            _ => {
+                // Live instant answers only run on page 1 when no local answer already matched.
+                let weather_city = if page == 1 && payload.instant_answer.is_none() {
+                    detect_weather_city(&parsed.raw, &req.default_weather_city)
+                } else {
+                    None
+                };
+                let currency_req = if page == 1 && payload.instant_answer.is_none() {
+                    detect_currency_query(&parsed.raw)
+                } else {
+                    None
+                };
+                let dict_word = if page == 1 && payload.instant_answer.is_none() {
+                    detect_dictionary_word(&parsed.raw)
+                } else {
+                    None
+                };
+
+                let want_inline_news = page == 1 && has_news_intent(&search_q);
+                let want_inline_videos = page == 1 && has_video_intent(&search_q);
+                let want_inline_images = page == 1 && has_image_intent(&search_q);
+                let want_inline_code = page == 1 && has_code_intent(&search_q);
+
+                let (
+                    bing_res,
+                    ddg_res,
+                    wiki_res,
+                    ddg_ia_opt,
+                    live_ia,
+                    inline_news,
+                    inline_videos,
+                    inline_images,
+                    inline_code,
+                ) = tokio::join!(
+                    self.fetch_bing_web(&upstream_q, &req.timeframe, &req.safesearch, page),
+                    self.fetch_ddg_web(&upstream_q, &req.timeframe, &req.safesearch),
+                    async {
+                        if page == 1 {
+                            self.fetch_wikipedia_search(&search_q).await
+                        } else {
+                            (Vec::new(), None, ProviderStatus { name: "Wikipedia".to_string(), ok: true, count: 0, ms: 0 })
+                        }
+                    },
+                    async {
+                        if page == 1 {
+                            self.fetch_ddg_instant_answer(&search_q).await
+                        } else {
+                            None
+                        }
+                    },
+                    async {
+                        if let Some(city) = weather_city {
+                            self.fetch_weather(&city).await
+                        } else if let Some((amt, from_c, to_c)) = currency_req {
+                            self.fetch_currency(amt, from_c, to_c).await
+                        } else if let Some(word) = dict_word {
+                            self.fetch_dictionary(&word).await
+                        } else {
+                            None
+                        }
+                    },
+                    async {
+                        if want_inline_news {
+                            let (n, _) = self.fetch_bing_news(&search_q).await;
+                            n.into_iter().take(4).collect::<Vec<_>>()
+                        } else {
+                            Vec::new()
+                        }
+                    },
+                    async {
+                        if want_inline_videos {
+                            let (v, _) = self.fetch_youtube_videos(&search_q).await;
+                            v.into_iter().take(4).collect::<Vec<_>>()
+                        } else {
+                            Vec::new()
+                        }
+                    },
+                    async {
+                        if want_inline_images {
+                            let (im, _) = self.fetch_bing_images(&search_q, &req.safesearch, 1).await;
+                            im.into_iter().take(6).collect::<Vec<_>>()
+                        } else {
+                            Vec::new()
+                        }
+                    },
+                    async {
+                        if want_inline_code {
+                            let (gh, so) = tokio::join!(
+                                self.fetch_github_repos(&search_q),
+                                self.fetch_stackoverflow(&search_q),
+                            );
+                            let mut c = Vec::new();
+                            c.extend(gh.0.into_iter().take(2));
+                            c.extend(so.0.into_iter().take(2));
+                            c
+                        } else {
+                            Vec::new()
+                        }
+                    },
+                );
+
+                let (bing_items, bing_dym, bing_related, bing_status) = bing_res;
+                let (ddg_items, ddg_status) = ddg_res;
+                let (wiki_items, wiki_dym, wiki_status) = wiki_res;
+
+                if payload.instant_answer.is_none() {
+                    payload.instant_answer = live_ia;
+                }
+
+                // Fetch rich Wikipedia REST summary if top wiki result strongly matches query.
+                let wiki_summary = if page == 1 && !wiki_items.is_empty() {
+                    let top = &wiki_items[0];
+                    let ql = search_q.to_ascii_lowercase();
+                    let tl = top.title.to_ascii_lowercase();
+                    let title_clean = tl.split(" (").next().unwrap_or(&tl);
+                    let tokens = title_tokens(&search_q);
+                    let t_tokens = title_tokens(title_clean);
+                    let sim = jaccard_similarity(&tokens, &t_tokens);
+                    if title_clean == ql || title_clean.contains(&ql) || sim >= 0.5 {
+                        self.fetch_wikipedia_summary(&top.title).await
+                    } else {
+                        None
+                    }
+                } else {
+                    None
+                };
+
+                payload.knowledge_panel = merge_knowledge_panel(ddg_ia_opt, wiki_summary);
+                payload.did_you_mean = bing_dym.or(wiki_dym).filter(|s| {
+                    !s.eq_ignore_ascii_case(&search_q) && !s.eq_ignore_ascii_case(&parsed.raw)
+                });
+                payload.related_searches = bing_related;
+
+                let lists = vec![
+                    ("Bing", 1.15, bing_items),
+                    ("DuckDuckGo", 1.05, ddg_items),
+                    ("Wikipedia", 0.90, wiki_items),
+                ];
+                payload.web_results = fuse_and_rank_web(
+                    lists,
+                    &parsed,
+                    &req.boosted_domains,
+                    &req.blocked_domains,
+                );
+
+                // Featured snippet for question queries.
+                if page == 1 && is_question_query(&search_q) {
+                    if let Some(ref kp) = payload.knowledge_panel
+                        && !kp.description.is_empty()
+                    {
+                        payload.featured_snippet = Some(FeaturedSnippet {
+                            title: kp.title.clone(),
+                            url: kp.wiki_url.clone().or_else(|| kp.official_url.clone()).unwrap_or_default(),
+                            domain: "wikipedia.org".to_string(),
+                            text: kp.description.clone(),
+                        });
+                    } else if let Some(first) = payload.web_results.first()
+                        && first.snippet.len() >= 80
+                    {
+                        payload.featured_snippet = Some(FeaturedSnippet {
+                            title: first.title.clone(),
+                            url: first.url.clone(),
+                            domain: first.domain.clone(),
+                            text: first.snippet.clone(),
+                        });
+                    }
+                }
+
+                payload.news_results = inline_news;
+                payload.video_results = inline_videos;
+                payload.image_results = inline_images;
+                payload.code_results = inline_code;
+                payload.total_estimated = payload.web_results.len();
+                payload.has_more = payload.web_results.len() >= 8 && page < 5;
+                payload.providers = vec![bing_status, ddg_status, wiki_status];
+            }
+        }
+
+        payload.elapsed_ms = start.elapsed().as_millis() as u64;
+        let ttl = if vertical == "news" {
+            NEWS_CACHE_TTL
+        } else {
+            WEB_CACHE_TTL
+        };
+        if !payload.providers.iter().all(|p| !p.ok) {
+            self.cache.put(cache_key, ttl, payload.clone());
+        }
+        payload
+    }
+
+    // -----------------------------------------------------------------------
+    // Upstream fetchers
+    // -----------------------------------------------------------------------
+
+    async fn fetch_bing_web(
+        &self,
+        q: &str,
+        timeframe: &str,
+        safesearch: &str,
+        page: u32,
+    ) -> (Vec<WebResult>, Option<String>, Vec<String>, ProviderStatus) {
+        let name = "Bing";
+        if !self.health.is_available(name) {
+            return (
+                Vec::new(),
+                None,
+                Vec::new(),
+                ProviderStatus { name: name.to_string(), ok: false, count: 0, ms: 0 },
+            );
+        }
+        let t0 = Instant::now();
+        let first = (page.saturating_sub(1) * 10) + 1;
+        let adlt = match safesearch.to_ascii_lowercase().as_str() {
+            "strict" => "strict",
+            "off" => "off",
+            _ => "moderate",
+        };
+        let mut url = format!(
+            "https://www.bing.com/search?q={}&setlang=en-US&first={first}&adlt={adlt}",
+            url_encode(q)
+        );
+        match timeframe {
+            "day" => url.push_str("&filters=ex1%3a%22ez1%22"),
+            "week" => url.push_str("&filters=ex1%3a%22ez2%22"),
+            "month" => url.push_str("&filters=ex1%3a%22ez3%22"),
+            _ => {}
+        }
+        let res = self
+            .client
+            .get(&url)
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .send()
+            .await;
+        let ms = t0.elapsed().as_millis() as u64;
+        match res {
+            Ok(resp) if resp.status().is_success() => match resp.text().await {
+                Ok(html) => {
+                    let (items, dym, related) = parse_bing_web_html(&html);
+                    let ok = !items.is_empty();
+                    if ok {
+                        self.health.record_ok(name);
+                    } else {
+                        self.health.record_fail(name);
+                    }
+                    let count = items.len();
+                    (
+                        items,
+                        dym,
+                        related,
+                        ProviderStatus { name: name.to_string(), ok, count, ms },
+                    )
+                }
+                Err(_) => {
+                    self.health.record_fail(name);
+                    (Vec::new(), None, Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms })
+                }
+            },
+            _ => {
+                self.health.record_fail(name);
+                (Vec::new(), None, Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms })
+            }
+        }
+    }
+
+    async fn fetch_ddg_web(
+        &self,
+        q: &str,
+        timeframe: &str,
+        safesearch: &str,
+    ) -> (Vec<WebResult>, ProviderStatus) {
+        let name = "DuckDuckGo";
+        if !self.health.is_available(name) {
+            return (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms: 0 });
+        }
+        let t0 = Instant::now();
+        let kp = match safesearch.to_ascii_lowercase().as_str() {
+            "strict" => "1",
+            "off" => "-2",
+            _ => "-1",
+        };
+        let mut url = format!(
+            "https://html.duckduckgo.com/html/?q={}&kp={kp}",
+            url_encode(q)
+        );
+        match timeframe {
+            "day" => url.push_str("&df=d"),
+            "week" => url.push_str("&df=w"),
+            "month" => url.push_str("&df=m"),
+            "year" => url.push_str("&df=y"),
+            _ => {}
+        }
+        let res = self
+            .client
+            .get(&url)
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .send()
+            .await;
+        let ms = t0.elapsed().as_millis() as u64;
+        match res {
+            Ok(resp) if resp.status().is_success() => match resp.text().await {
+                Ok(html) => {
+                    let items = parse_ddg_html(&html);
+                    let ok = !items.is_empty();
+                    if ok {
+                        self.health.record_ok(name);
+                    } else {
+                        self.health.record_fail(name);
+                    }
+                    let count = items.len();
+                    (items, ProviderStatus { name: name.to_string(), ok, count, ms })
+                }
+                Err(_) => {
+                    self.health.record_fail(name);
+                    (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms })
+                }
+            },
+            _ => {
+                self.health.record_fail(name);
+                (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms })
+            }
+        }
+    }
+
+    async fn fetch_wikipedia_search(
+        &self,
+        q: &str,
+    ) -> (Vec<WebResult>, Option<String>, ProviderStatus) {
+        let name = "Wikipedia";
+        if !self.health.is_available(name) {
+            return (Vec::new(), None, ProviderStatus { name: name.to_string(), ok: false, count: 0, ms: 0 });
+        }
+        let t0 = Instant::now();
+        let url = format!(
+            "https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch={}&format=json&srlimit=4",
+            url_encode(q)
+        );
+        let res = self.api_client.get(&url).send().await;
+        let ms = t0.elapsed().as_millis() as u64;
+        match res {
+            Ok(resp) if resp.status().is_success() => match resp.text().await {
+                Ok(text) => {
+                    let Ok(v) = serde_json::from_str::<serde_json::Value>(&text) else {
+                        self.health.record_fail(name);
+                        return (Vec::new(), None, ProviderStatus { name: name.to_string(), ok: false, count: 0, ms });
+                    };
+                    self.health.record_ok(name);
+                    let dym = v
+                        .pointer("/query/searchinfo/suggestion")
+                        .and_then(|x| x.as_str())
+                        .map(str::to_string);
+                    let mut items = Vec::new();
+                    if let Some(arr) = v.pointer("/query/search").and_then(|x| x.as_array()) {
+                        for entry in arr {
+                            let title = entry.get("title").and_then(|x| x.as_str()).unwrap_or("");
+                            if title.is_empty() {
+                                continue;
+                            }
+                            let snippet = entry
+                                .get("snippet")
+                                .and_then(|x| x.as_str())
+                                .map(strip_html_tags)
+                                .unwrap_or_default();
+                            let slug = url_encode(&title.replace(' ', "_"));
+                            let wiki_url = format!("https://en.wikipedia.org/wiki/{slug}");
+                            items.push(WebResult {
+                                title: title.to_string(),
+                                display_url: display_breadcrumb(&wiki_url),
+                                site_name: "Wikipedia".to_string(),
+                                domain: "en.wikipedia.org".to_string(),
+                                url: wiki_url,
+                                snippet,
+                                date: None,
+                                sources: vec!["Wikipedia".to_string()],
+                                score: 0.0,
+                                sitelinks: Vec::new(),
+                                boosted: false,
+                                filetype: None,
+                            });
+                        }
+                    }
+                    let count = items.len();
+                    (items, dym, ProviderStatus { name: name.to_string(), ok: true, count, ms })
+                }
+                Err(_) => {
+                    self.health.record_fail(name);
+                    (Vec::new(), None, ProviderStatus { name: name.to_string(), ok: false, count: 0, ms })
+                }
+            },
+            _ => {
+                self.health.record_fail(name);
+                (Vec::new(), None, ProviderStatus { name: name.to_string(), ok: false, count: 0, ms })
+            }
+        }
+    }
+
+    async fn fetch_ddg_instant_answer(&self, q: &str) -> Option<KnowledgePanel> {
+        let url = format!(
+            "https://api.duckduckgo.com/?q={}&format=json&no_html=1&skip_disambig=1",
+            url_encode(q)
+        );
+        let text = self.api_client.get(&url).send().await.ok()?.text().await.ok()?;
+        let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+        let heading = v.get("Heading").and_then(|x| x.as_str()).unwrap_or("").trim();
+        let abs = v.get("AbstractText").and_then(|x| x.as_str()).unwrap_or("").trim();
+        if heading.is_empty() || abs.is_empty() {
+            return None;
+        }
+        let img = v
+            .get("Image")
+            .and_then(|x| x.as_str())
+            .filter(|s| !s.is_empty())
+            .map(|s| {
+                if s.starts_with('/') {
+                    format!("https://duckduckgo.com{s}")
+                } else {
+                    s.to_string()
+                }
+            })
+            .filter(|s| is_safe_http_url(s));
+        let wiki_url = v
+            .get("AbstractURL")
+            .and_then(|x| x.as_str())
+            .filter(|s| is_safe_http_url(s))
+            .map(str::to_string);
+        let mut official_url = None;
+        let mut facts = Vec::new();
+        if let Some(content) = v.pointer("/Infobox/content").and_then(|x| x.as_array()) {
+            for row in content {
+                let label = row.get("label").and_then(|x| x.as_str()).unwrap_or("").trim();
+                let val_str = row.get("value").and_then(|x| x.as_str()).unwrap_or("").trim();
+                if label.is_empty() || val_str.is_empty() {
+                    continue;
+                }
+                if label.eq_ignore_ascii_case("Website") && official_url.is_none() {
+                    let cand = if val_str.starts_with("http") {
+                        val_str.to_string()
+                    } else {
+                        format!("https://{val_str}")
+                    };
+                    if is_safe_http_url(&cand) {
+                        official_url = Some(cand);
+                    }
+                }
+                if facts.len() < 7 {
+                    facts.push((label.to_string(), val_str.to_string()));
+                }
+            }
+        }
+        let mut related = Vec::new();
+        if let Some(arr) = v.get("RelatedTopics").and_then(|x| x.as_array()) {
+            for rt in arr {
+                if related.len() >= 6 {
+                    break;
+                }
+                if let Some(txt) = rt.get("Text").and_then(|x| x.as_str()) {
+                    let short = txt.split(" - ").next().unwrap_or(txt).trim();
+                    if short.len() >= 2 && short.len() <= 45 {
+                        related.push(short.to_string());
+                    }
+                }
+            }
+        }
+        Some(KnowledgePanel {
+            title: heading.to_string(),
+            subtitle: v
+                .get("AbstractSource")
+                .and_then(|x| x.as_str())
+                .unwrap_or("")
+                .to_string(),
+            description: abs.to_string(),
+            image_url: img,
+            wiki_url,
+            official_url,
+            facts,
+            related,
+        })
+    }
+
+    async fn fetch_wikipedia_summary(&self, title: &str) -> Option<KnowledgePanel> {
+        let slug = url_encode(&title.replace(' ', "_"));
+        let url = format!("https://en.wikipedia.org/api/rest_v1/page/summary/{slug}");
+        let text = self.api_client.get(&url).send().await.ok()?.text().await.ok()?;
+        let v: serde_json::Value = serde_json::from_str(&text).ok()?;
+        if v.get("type").and_then(|x| x.as_str()) == Some("disambiguation") {
+            return None;
+        }
+        let extract = v.get("extract").and_then(|x| x.as_str()).unwrap_or("").trim();
+        if extract.is_empty() {
+            return None;
+        }
+        let img = v
+            .pointer("/thumbnail/source")
+            .and_then(|x| x.as_str())
+            .filter(|s| is_safe_http_url(s))
+            .map(str::to_string);
+        let wiki_url = v
+            .pointer("/content_urls/desktop/page")
+            .and_then(|x| x.as_str())
+            .filter(|s| is_safe_http_url(s))
+            .map(str::to_string);
+        Some(KnowledgePanel {
+            title: v.get("title").and_then(|x| x.as_str()).unwrap_or(title).to_string(),
+            subtitle: v.get("description").and_then(|x| x.as_str()).unwrap_or("Wikipedia").to_string(),
+            description: extract.to_string(),
+            image_url: img,
+            wiki_url,
+            official_url: None,
+            facts: Vec::new(),
+            related: Vec::new(),
+        })
+    }
+
+    async fn fetch_weather(&self, city: &str) -> Option<InstantAnswer> {
+        let geo_url = format!(
+            "https://geocoding-api.open-meteo.com/v1/search?name={}&count=1&format=json",
+            url_encode(city)
+        );
+        let geo_txt = self.api_client.get(&geo_url).send().await.ok()?.text().await.ok()?;
+        let geo: serde_json::Value = serde_json::from_str(&geo_txt).ok()?;
+        let place = geo.pointer("/results/0")?;
+        let lat = place.get("latitude")?.as_f64()?;
+        let lon = place.get("longitude")?.as_f64()?;
+        let name = place.get("name").and_then(|x| x.as_str()).unwrap_or(city).to_string();
+        let country = place.get("country").and_then(|x| x.as_str()).unwrap_or("").to_string();
+
+        let fc_url = format!(
+            "https://api.open-meteo.com/v1/forecast?latitude={lat}&longitude={lon}&current=temperature_2m,relative_humidity_2m,apparent_temperature,weather_code,wind_speed_10m&daily=weather_code,temperature_2m_max,temperature_2m_min&timezone=auto&forecast_days=5"
+        );
+        let fc_txt = self.api_client.get(&fc_url).send().await.ok()?.text().await.ok()?;
+        let fc: serde_json::Value = serde_json::from_str(&fc_txt).ok()?;
+        let cur = fc.get("current")?;
+        let code = cur.get("weather_code").and_then(|x| x.as_i64()).unwrap_or(0) as i32;
+        let (condition, icon) = wmo_weather_desc(code);
+
+        let mut forecast = Vec::new();
+        if let (Some(dates), Some(codes), Some(maxs), Some(mins)) = (
+            fc.pointer("/daily/time").and_then(|x| x.as_array()),
+            fc.pointer("/daily/weather_code").and_then(|x| x.as_array()),
+            fc.pointer("/daily/temperature_2m_max").and_then(|x| x.as_array()),
+            fc.pointer("/daily/temperature_2m_min").and_then(|x| x.as_array()),
+        ) {
+            for i in 0..dates.len().min(5) {
+                let dcode = codes.get(i).and_then(|x| x.as_i64()).unwrap_or(0) as i32;
+                let (dcond, dicon) = wmo_weather_desc(dcode);
+                forecast.push(ForecastDay {
+                    date: dates[i].as_str().unwrap_or("").to_string(),
+                    code: dcode,
+                    condition: dcond.to_string(),
+                    icon: dicon.to_string(),
+                    temp_max_c: maxs.get(i).and_then(|x| x.as_f64()).unwrap_or(0.0),
+                    temp_min_c: mins.get(i).and_then(|x| x.as_f64()).unwrap_or(0.0),
+                });
+            }
+        }
+
+        Some(InstantAnswer::Weather {
+            city: name,
+            country,
+            temp_c: cur.get("temperature_2m").and_then(|x| x.as_f64()).unwrap_or(0.0),
+            feels_like_c: cur.get("apparent_temperature").and_then(|x| x.as_f64()).unwrap_or(0.0),
+            humidity: cur.get("relative_humidity_2m").and_then(|x| x.as_f64()).unwrap_or(0.0),
+            wind_kmh: cur.get("wind_speed_10m").and_then(|x| x.as_f64()).unwrap_or(0.0),
+            code,
+            condition: condition.to_string(),
+            icon: icon.to_string(),
+            forecast,
+        })
+    }
+
+    async fn fetch_currency(
+        &self,
+        amount: f64,
+        from_code: &str,
+        to_code: &str,
+    ) -> Option<InstantAnswer> {
+        let cached = self.cache.fx.lock().ok().and_then(|m| {
+            m.get(from_code)
+                .filter(|(ts, _, _)| ts.elapsed() < FX_CACHE_TTL)
+                .map(|(_, d, r)| (d.clone(), r.clone()))
+        });
+        let (date, mut rates) = if let Some(pair) = cached {
+            pair
+        } else {
+            let url = format!("https://api.frankfurter.app/latest?from={from_code}");
+            let txt = self.api_client.get(&url).send().await.ok()?.text().await.ok()?;
+            let v: serde_json::Value = serde_json::from_str(&txt).ok()?;
+            let date = v.get("date").and_then(|x| x.as_str()).unwrap_or("").to_string();
+            let mut map = HashMap::new();
+            map.insert(from_code.to_string(), 1.0);
+            if let Some(obj) = v.get("rates").and_then(|x| x.as_object()) {
+                for (k, val) in obj {
+                    if let Some(f) = val.as_f64() {
+                        map.insert(k.clone(), f);
+                    }
+                }
+            }
+            if let Ok(mut fx) = self.cache.fx.lock() {
+                fx.insert(from_code.to_string(), (Instant::now(), date.clone(), map.clone()));
+            }
+            (date, map)
+        };
+        let rate = *rates.get(to_code)?;
+        rates.entry(from_code.to_string()).or_insert(1.0);
+        Some(InstantAnswer::Currency {
+            amount,
+            from_code: from_code.to_string(),
+            to_code: to_code.to_string(),
+            rate,
+            result: amount * rate,
+            date,
+            rates,
+        })
+    }
+
+    async fn fetch_dictionary(&self, word: &str) -> Option<InstantAnswer> {
+        let url = format!(
+            "https://api.dictionaryapi.dev/api/v2/entries/en/{}",
+            url_encode(word)
+        );
+        let txt = self.api_client.get(&url).send().await.ok()?.text().await.ok()?;
+        let arr: serde_json::Value = serde_json::from_str(&txt).ok()?;
+        let entry = arr.get(0)?;
+        let display_word = entry.get("word").and_then(|x| x.as_str()).unwrap_or(word).to_string();
+        let mut phonetic = entry
+            .get("phonetic")
+            .and_then(|x| x.as_str())
+            .unwrap_or("")
+            .to_string();
+        let mut audio_url = None;
+        if let Some(phs) = entry.get("phonetics").and_then(|x| x.as_array()) {
+            for p in phs {
+                if phonetic.is_empty()
+                    && let Some(t) = p.get("text").and_then(|x| x.as_str())
+                    && !t.is_empty()
+                {
+                    phonetic = t.to_string();
+                }
+                if audio_url.is_none()
+                    && let Some(a) = p.get("audio").and_then(|x| x.as_str())
+                    && is_safe_http_url(a)
+                {
+                    audio_url = Some(a.to_string());
+                }
+            }
+        }
+        let mut meanings = Vec::new();
+        if let Some(ms) = entry.get("meanings").and_then(|x| x.as_array()) {
+            for m in ms.iter().take(3) {
+                let pos = m.get("partOfSpeech").and_then(|x| x.as_str()).unwrap_or("").to_string();
+                let mut defs = Vec::new();
+                if let Some(ds) = m.get("definitions").and_then(|x| x.as_array()) {
+                    for d in ds.iter().take(3) {
+                        if let Some(txt) = d.get("definition").and_then(|x| x.as_str()) {
+                            defs.push(DictionaryDefinition {
+                                definition: txt.to_string(),
+                                example: d.get("example").and_then(|x| x.as_str()).map(str::to_string),
+                            });
+                        }
+                    }
+                }
+                let synonyms: Vec<String> = m
+                    .get("synonyms")
+                    .and_then(|x| x.as_array())
+                    .map(|a| {
+                        a.iter()
+                            .filter_map(|x| x.as_str().map(str::to_string))
+                            .take(6)
+                            .collect()
+                    })
+                    .unwrap_or_default();
+                if !defs.is_empty() {
+                    meanings.push(DictionaryMeaning {
+                        part_of_speech: pos,
+                        definitions: defs,
+                        synonyms,
+                    });
+                }
+            }
+        }
+        if meanings.is_empty() {
+            return None;
+        }
+        Some(InstantAnswer::Dictionary {
+            word: display_word,
+            phonetic,
+            audio_url,
+            meanings,
+        })
+    }
+
+    async fn fetch_bing_images(
+        &self,
+        q: &str,
+        safesearch: &str,
+        page: u32,
+    ) -> (Vec<ImageResult>, ProviderStatus) {
+        let name = "Bing Images";
+        let t0 = Instant::now();
+        let first = (page.saturating_sub(1) * 28) + 1;
+        let adlt = match safesearch.to_ascii_lowercase().as_str() {
+            "strict" => "strict",
+            "off" => "off",
+            _ => "moderate",
+        };
+        let url = format!(
+            "https://www.bing.com/images/search?q={}&first={first}&adlt={adlt}&form=HDRSC3",
+            url_encode(q)
+        );
+        let res = self.client.get(&url).send().await;
+        let ms = t0.elapsed().as_millis() as u64;
+        match res {
+            Ok(resp) if resp.status().is_success() => match resp.text().await {
+                Ok(html) => {
+                    let items = parse_bing_images_html(&html);
+                    let count = items.len();
+                    (items, ProviderStatus { name: name.to_string(), ok: count > 0, count, ms })
+                }
+                Err(_) => (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms }),
+            },
+            _ => (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms }),
+        }
+    }
+
+    async fn fetch_openverse_images(&self, q: &str, page: u32) -> (Vec<ImageResult>, ProviderStatus) {
+        let name = "Openverse";
+        let t0 = Instant::now();
+        let url = format!(
+            "https://api.openverse.org/v1/images/?q={}&page={page}&page_size=18",
+            url_encode(q)
+        );
+        let res = self.api_client.get(&url).send().await;
+        let ms = t0.elapsed().as_millis() as u64;
+        match res {
+            Ok(resp) if resp.status().is_success() => match resp.text().await {
+                Ok(txt) => {
+                    let Ok(v) = serde_json::from_str::<serde_json::Value>(&txt) else {
+                        return (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms });
+                    };
+                    let mut out = Vec::new();
+                    if let Some(arr) = v.get("results").and_then(|x| x.as_array()) {
+                        for it in arr {
+                            let img = it.get("url").and_then(|x| x.as_str()).unwrap_or("");
+                            if !is_safe_http_url(img) {
+                                continue;
+                            }
+                            let thumb = it.get("thumbnail").and_then(|x| x.as_str()).unwrap_or(img);
+                            let page_url = it.get("foreign_landing_url").and_then(|x| x.as_str()).unwrap_or(img);
+                            out.push(ImageResult {
+                                title: it.get("title").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                                image_url: img.to_string(),
+                                thumb_url: if is_safe_http_url(thumb) { thumb.to_string() } else { img.to_string() },
+                                page_url: if is_safe_http_url(page_url) { page_url.to_string() } else { img.to_string() },
+                                domain: domain_from_url(page_url),
+                                width: it.get("width").and_then(|x| x.as_u64()).unwrap_or(0) as u32,
+                                height: it.get("height").and_then(|x| x.as_u64()).unwrap_or(0) as u32,
+                                source: "Openverse".to_string(),
+                            });
+                        }
+                    }
+                    let count = out.len();
+                    (out, ProviderStatus { name: name.to_string(), ok: count > 0, count, ms })
+                }
+                Err(_) => (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms }),
+            },
+            _ => (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms }),
+        }
+    }
+
+    async fn fetch_youtube_videos(&self, q: &str) -> (Vec<VideoResult>, ProviderStatus) {
+        let name = "YouTube";
+        let t0 = Instant::now();
+        let url = format!(
+            "https://www.youtube.com/results?search_query={}",
+            url_encode(q)
+        );
+        let res = self
+            .client
+            .get(&url)
+            .header("Accept-Language", "en-US,en;q=0.9")
+            .send()
+            .await;
+        let ms = t0.elapsed().as_millis() as u64;
+        match res {
+            Ok(resp) if resp.status().is_success() => match resp.text().await {
+                Ok(html) => {
+                    let items = parse_youtube_videos_html(&html);
+                    let count = items.len();
+                    (items, ProviderStatus { name: name.to_string(), ok: count > 0, count, ms })
+                }
+                Err(_) => (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms }),
+            },
+            _ => (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms }),
+        }
+    }
+
+    async fn fetch_bing_videos(&self, q: &str, safesearch: &str) -> (Vec<VideoResult>, ProviderStatus) {
+        let name = "Bing Videos";
+        let t0 = Instant::now();
+        let adlt = match safesearch.to_ascii_lowercase().as_str() {
+            "strict" => "strict",
+            "off" => "off",
+            _ => "moderate",
+        };
+        let url = format!(
+            "https://www.bing.com/videos/search?q={}&adlt={adlt}&form=HDRSC4",
+            url_encode(q)
+        );
+        let res = self.client.get(&url).send().await;
+        let ms = t0.elapsed().as_millis() as u64;
+        match res {
+            Ok(resp) if resp.status().is_success() => match resp.text().await {
+                Ok(html) => {
+                    let items = parse_bing_videos_html(&html);
+                    let count = items.len();
+                    (items, ProviderStatus { name: name.to_string(), ok: count > 0, count, ms })
+                }
+                Err(_) => (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms }),
+            },
+            _ => (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms }),
+        }
+    }
+
+    async fn fetch_bing_news(&self, q: &str) -> (Vec<NewsResult>, ProviderStatus) {
+        let name = "Bing News";
+        let t0 = Instant::now();
+        let url = if q.trim().is_empty() {
+            "https://www.bing.com/news/search?q=top+stories&format=rss".to_string()
+        } else {
+            format!("https://www.bing.com/news/search?q={}&format=rss", url_encode(q))
+        };
+        let res = self.client.get(&url).send().await;
+        let ms = t0.elapsed().as_millis() as u64;
+        match res {
+            Ok(resp) if resp.status().is_success() => match resp.text().await {
+                Ok(xml) => {
+                    let items = parse_news_rss(&xml, true);
+                    let count = items.len();
+                    (items, ProviderStatus { name: name.to_string(), ok: count > 0, count, ms })
+                }
+                Err(_) => (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms }),
+            },
+            _ => (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms }),
+        }
+    }
+
+    async fn fetch_google_news(&self, q: &str) -> (Vec<NewsResult>, ProviderStatus) {
+        let name = "Google News";
+        let t0 = Instant::now();
+        let url = if q.trim().is_empty() {
+            "https://news.google.com/rss?hl=en-US&gl=US&ceid=US:en".to_string()
+        } else {
+            format!(
+                "https://news.google.com/rss/search?q={}&hl=en-US&gl=US&ceid=US:en",
+                url_encode(q)
+            )
+        };
+        let res = self.api_client.get(&url).send().await;
+        let ms = t0.elapsed().as_millis() as u64;
+        match res {
+            Ok(resp) if resp.status().is_success() => match resp.text().await {
+                Ok(xml) => {
+                    let items = parse_news_rss(&xml, false);
+                    let count = items.len();
+                    (items, ProviderStatus { name: name.to_string(), ok: count > 0, count, ms })
+                }
+                Err(_) => (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms }),
+            },
+            _ => (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms }),
+        }
+    }
+
+    async fn fetch_github_repos(&self, q: &str) -> (Vec<CodeResult>, ProviderStatus) {
+        let name = "GitHub";
+        let t0 = Instant::now();
+        let url = format!(
+            "https://api.github.com/search/repositories?q={}&per_page=8",
+            url_encode(q)
+        );
+        let res = self
+            .api_client
+            .get(&url)
+            .header("Accept", "application/vnd.github+json")
+            .send()
+            .await;
+        let ms = t0.elapsed().as_millis() as u64;
+        match res {
+            Ok(resp) if resp.status().is_success() => match resp.text().await {
+                Ok(txt) => {
+                    let Ok(v) = serde_json::from_str::<serde_json::Value>(&txt) else {
+                        return (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms });
+                    };
+                    let mut out = Vec::new();
+                    if let Some(arr) = v.get("items").and_then(|x| x.as_array()) {
+                        for it in arr {
+                            let Some(html_url) = it.get("html_url").and_then(|x| x.as_str()) else {
+                                continue;
+                            };
+                            let tags = it
+                                .get("topics")
+                                .and_then(|x| x.as_array())
+                                .map(|a| a.iter().filter_map(|t| t.as_str().map(str::to_string)).take(4).collect())
+                                .unwrap_or_default();
+                            out.push(CodeResult {
+                                kind: "github".to_string(),
+                                title: it.get("full_name").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                                url: html_url.to_string(),
+                                description: it.get("description").and_then(|x| x.as_str()).unwrap_or("").to_string(),
+                                language: it.get("language").and_then(|x| x.as_str()).map(str::to_string),
+                                stars: it.get("stargazers_count").and_then(|x| x.as_u64()),
+                                score: None,
+                                answers: None,
+                                answered: false,
+                                tags,
+                                updated: it.get("pushed_at").and_then(|x| x.as_str()).map(|s| s.chars().take(10).collect()),
+                            });
+                        }
+                    }
+                    let count = out.len();
+                    (out, ProviderStatus { name: name.to_string(), ok: count > 0, count, ms })
+                }
+                Err(_) => (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms }),
+            },
+            _ => (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms }),
+        }
+    }
+
+    async fn fetch_stackoverflow(&self, q: &str) -> (Vec<CodeResult>, ProviderStatus) {
+        let name = "Stack Overflow";
+        let t0 = Instant::now();
+        let url = format!(
+            "https://api.stackexchange.com/2.3/search/advanced?order=desc&sort=relevance&q={}&site=stackoverflow&pagesize=8",
+            url_encode(q)
+        );
+        let res = self.api_client.get(&url).send().await;
+        let ms = t0.elapsed().as_millis() as u64;
+        match res {
+            Ok(resp) if resp.status().is_success() => match resp.text().await {
+                Ok(txt) => {
+                    let Ok(v) = serde_json::from_str::<serde_json::Value>(&txt) else {
+                        return (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms });
+                    };
+                    let mut out = Vec::new();
+                    if let Some(arr) = v.get("items").and_then(|x| x.as_array()) {
+                        for it in arr {
+                            let Some(link) = it.get("link").and_then(|x| x.as_str()) else {
+                                continue;
+                            };
+                            let tags = it
+                                .get("tags")
+                                .and_then(|x| x.as_array())
+                                .map(|a| a.iter().filter_map(|t| t.as_str().map(str::to_string)).take(4).collect())
+                                .unwrap_or_default();
+                            out.push(CodeResult {
+                                kind: "stackoverflow".to_string(),
+                                title: decode_html_entities(it.get("title").and_then(|x| x.as_str()).unwrap_or("")),
+                                url: link.to_string(),
+                                description: String::new(),
+                                language: None,
+                                stars: None,
+                                score: it.get("score").and_then(|x| x.as_i64()),
+                                answers: it.get("answer_count").and_then(|x| x.as_u64()),
+                                answered: it.get("is_answered").and_then(|x| x.as_bool()).unwrap_or(false),
+                                tags,
+                                updated: None,
+                            });
+                        }
+                    }
+                    let count = out.len();
+                    (out, ProviderStatus { name: name.to_string(), ok: count > 0, count, ms })
+                }
+                Err(_) => (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms }),
+            },
+            _ => (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms }),
+        }
+    }
+
+    async fn fetch_hn_stories(&self, q: &str) -> (Vec<DiscussionResult>, ProviderStatus) {
+        let name = "Hacker News";
+        let t0 = Instant::now();
+        let url = format!(
+            "https://hn.algolia.com/api/v1/search?query={}&hitsPerPage=10",
+            url_encode(q)
+        );
+        let res = self.api_client.get(&url).send().await;
+        let ms = t0.elapsed().as_millis() as u64;
+        match res {
+            Ok(resp) if resp.status().is_success() => match resp.text().await {
+                Ok(txt) => {
+                    let Ok(v) = serde_json::from_str::<serde_json::Value>(&txt) else {
+                        return (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms });
+                    };
+                    let mut out = Vec::new();
+                    if let Some(arr) = v.get("hits").and_then(|x| x.as_array()) {
+                        for it in arr {
+                            let oid = it.get("objectID").and_then(|x| x.as_str()).unwrap_or("");
+                            let title = it
+                                .get("title")
+                                .or_else(|| it.get("story_title"))
+                                .and_then(|x| x.as_str())
+                                .unwrap_or("");
+                            if title.is_empty() {
+                                continue;
+                            }
+                            let hn_url = format!("https://news.ycombinator.com/item?id={oid}");
+                            let ext_url = it
+                                .get("url")
+                                .and_then(|x| x.as_str())
+                                .filter(|s| is_safe_http_url(s))
+                                .unwrap_or(&hn_url);
+                            out.push(DiscussionResult {
+                                kind: "hn".to_string(),
+                                title: title.to_string(),
+                                domain: domain_from_url(ext_url),
+                                url: ext_url.to_string(),
+                                comments_url: if oid.is_empty() { None } else { Some(hn_url) },
+                                author: it.get("author").and_then(|x| x.as_str()).map(str::to_string),
+                                points: it.get("points").and_then(|x| x.as_i64()),
+                                comments: it.get("num_comments").and_then(|x| x.as_u64()),
+                                published: it.get("created_at").and_then(|x| x.as_str()).map(|s| s.chars().take(10).collect()),
+                                snippet: String::new(),
+                            });
+                        }
+                    }
+                    let count = out.len();
+                    (out, ProviderStatus { name: name.to_string(), ok: count > 0, count, ms })
+                }
+                Err(_) => (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms }),
+            },
+            _ => (Vec::new(), ProviderStatus { name: name.to_string(), ok: false, count: 0, ms }),
+        }
+    }
+
+    pub async fn fetch_headlines(&self) -> Vec<NewsResult> {
+        if let Ok(g) = self.cache.headlines.lock()
+            && let Some((ts, ref items)) = *g
+            && ts.elapsed() < HEADLINES_CACHE_TTL
+        {
+            return items.clone();
+        }
+        let (bn, _) = self.fetch_bing_news("").await;
+        let items = if !bn.is_empty() {
+            bn
+        } else {
+            let (gn, _) = self.fetch_google_news("").await;
+            gn
+        };
+        let top: Vec<NewsResult> = dedupe_news(items).into_iter().take(6).collect();
+        if !top.is_empty()
+            && let Ok(mut g) = self.cache.headlines.lock()
+        {
+            *g = Some((Instant::now(), top.clone()));
+        }
+        top
+    }
+
+    pub async fn suggest(&self, req: SuggestRequest) -> SuggestResponsePayload {
+        let q = req.query.trim().to_string();
+        let ql = q.to_ascii_lowercase();
+        let mut items: Vec<SuggestionItem> = Vec::new();
+        let mut seen: HashSet<String> = HashSet::new();
+
+        if q.is_empty() {
+            for rq in req.recent_queries.iter().take(6) {
+                items.push(SuggestionItem {
+                    kind: "recent".to_string(),
+                    text: rq.clone(),
+                    subtitle: "Recent search".to_string(),
+                    url: None,
+                });
+            }
+            return SuggestResponsePayload { query: q, items };
+        }
+
+        // Instant calculator / unit preview right in autocomplete.
+        match try_local_instant_answer(&q) {
+            Some(InstantAnswer::Calculator { result, note, .. }) => {
+                items.push(SuggestionItem {
+                    kind: "calc".to_string(),
+                    text: format!("= {result}"),
+                    subtitle: note,
+                    url: None,
+                });
+            }
+            Some(InstantAnswer::Unit {
+                result_text,
+                to_unit,
+                category,
+                ..
+            }) => {
+                items.push(SuggestionItem {
+                    kind: "unit".to_string(),
+                    text: format!("= {result_text} {to_unit}"),
+                    subtitle: category,
+                    url: None,
+                });
+            }
+            Some(InstantAnswer::Color { hex, r, g, b, .. }) => {
+                items.push(SuggestionItem {
+                    kind: "calc".to_string(),
+                    text: format!("{hex}  ·  rgb({r}, {g}, {b})"),
+                    subtitle: "Color".to_string(),
+                    url: None,
+                });
+            }
+            _ => {}
+        }
+
+        // Bang completions when typing `!`.
+        if let Some(prefix) = ql.strip_prefix('!') {
+            let bp = prefix.split_whitespace().next().unwrap_or("");
+            for b in BANG_TABLE {
+                if bp.is_empty() || b.trigger.starts_with(bp) || b.name.to_ascii_lowercase().starts_with(bp) {
+                    items.push(SuggestionItem {
+                        kind: "bang".to_string(),
+                        text: format!("!{} ", b.trigger),
+                        subtitle: b.name.to_string(),
+                        url: Some(b.home.to_string()),
+                    });
+                    if items.len() >= 8 {
+                        break;
+                    }
+                }
+            }
+            return SuggestResponsePayload { query: q, items };
+        }
+
+        // Matching recent queries.
+        for rq in &req.recent_queries {
+            if items.len() >= 8 {
+                break;
+            }
+            if rq.to_ascii_lowercase().contains(&ql) && seen.insert(format!("q:{}", rq.to_ascii_lowercase())) {
+                items.push(SuggestionItem {
+                    kind: "recent".to_string(),
+                    text: rq.clone(),
+                    subtitle: "Recent".to_string(),
+                    url: None,
+                });
+            }
+        }
+
+        // Local bookmarks & history matches.
+        for b in &req.bookmarks {
+            if items.len() >= 9 {
+                break;
+            }
+            if b.title.to_ascii_lowercase().contains(&ql) || b.url.to_ascii_lowercase().contains(&ql) {
+                let k = canonical_dedup_key(&b.url);
+                if seen.insert(k) {
+                    items.push(SuggestionItem {
+                        kind: "bookmark".to_string(),
+                        text: if b.title.is_empty() { b.url.clone() } else { b.title.clone() },
+                        subtitle: display_breadcrumb(&b.url),
+                        url: Some(b.url.clone()),
+                    });
+                }
+            }
+        }
+        for h in req.history.iter().take(100) {
+            if items.len() >= 9 {
+                break;
+            }
+            if !h.url.starts_with("grid://")
+                && (h.title.to_ascii_lowercase().contains(&ql) || h.url.to_ascii_lowercase().contains(&ql))
+            {
+                let k = canonical_dedup_key(&h.url);
+                if seen.insert(k) {
+                    items.push(SuggestionItem {
+                        kind: "history".to_string(),
+                        text: if h.title.is_empty() { h.url.clone() } else { h.title.clone() },
+                        subtitle: display_breadcrumb(&h.url),
+                        url: Some(h.url.clone()),
+                    });
+                }
+            }
+        }
+
+        // Remote DuckDuckGo autocomplete (zero tracking, fast JSON list).
+        if !q.starts_with("http://") && !q.starts_with("https://") && !q.starts_with("grid://") {
+            let ac_url = format!(
+                "https://duckduckgo.com/ac/?q={}&type=list",
+                url_encode(&q)
+            );
+            if let Ok(resp) = self.api_client.get(&ac_url).timeout(Duration::from_millis(1200)).send().await
+                && resp.status().is_success()
+                && let Ok(txt) = resp.text().await
+                && let Ok(arr) = serde_json::from_str::<serde_json::Value>(&txt)
+                && let Some(suggs) = arr.get(1).and_then(|x| x.as_array())
+            {
+                for s in suggs {
+                    if items.len() >= 10 {
+                        break;
+                    }
+                    if let Some(st) = s.as_str() {
+                        let key = format!("q:{}", st.to_ascii_lowercase());
+                        if !st.eq_ignore_ascii_case(&q) && seen.insert(key) {
+                            items.push(SuggestionItem {
+                                kind: "query".to_string(),
+                                text: st.to_string(),
+                                subtitle: String::new(),
+                                url: None,
+                            });
+                        }
+                    }
+                }
+            }
+        }
+
+        SuggestResponsePayload { query: q, items }
+    }
+}
+
+fn merge_knowledge_panel(
+    ddg: Option<KnowledgePanel>,
+    wiki: Option<KnowledgePanel>,
+) -> Option<KnowledgePanel> {
+    match (ddg, wiki) {
+        (Some(mut d), Some(w)) => {
+            if d.description.len() < w.description.len() && w.description.len() >= 60 {
+                d.description = w.description;
+            }
+            if d.image_url.is_none() {
+                d.image_url = w.image_url;
+            }
+            if d.wiki_url.is_none() {
+                d.wiki_url = w.wiki_url;
+            }
+            if d.subtitle.is_empty() || d.subtitle == "Wikipedia" {
+                d.subtitle = w.subtitle;
+            }
+            Some(d)
+        }
+        (Some(d), None) => Some(d),
+        (None, Some(w)) => Some(w),
+        (None, None) => None,
+    }
+}
+
+fn wmo_weather_desc(code: i32) -> (&'static str, &'static str) {
+    match code {
+        0 => ("Clear sky", "sun"),
+        1 => ("Mainly clear", "sun"),
+        2 => ("Partly cloudy", "partly"),
+        3 => ("Overcast", "cloud"),
+        45 | 48 => ("Fog", "fog"),
+        51 | 53 | 55 => ("Drizzle", "rain"),
+        56 | 57 => ("Freezing drizzle", "sleet"),
+        61 | 63 | 65 => ("Rain", "rain"),
+        66 | 67 => ("Freezing rain", "sleet"),
+        71 | 73 | 75 => ("Snow", "snow"),
+        77 => ("Snow grains", "snow"),
+        80 | 81 | 82 => ("Rain showers", "rain"),
+        85 | 86 => ("Snow showers", "snow"),
+        95 => ("Thunderstorm", "storm"),
+        96 | 99 => ("Thunderstorm w/ hail", "storm"),
+        _ => ("Fair", "cloud"),
+    }
+}
+
+// ---------------------------------------------------------------------------
+// Tests
+// ---------------------------------------------------------------------------
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_query_and_bangs() {
+        let p = parse_query("!yt rust async");
+        assert_eq!(p.bang.as_ref().unwrap().bang, "!yt");
+        assert_eq!(
+            p.bang.as_ref().unwrap().url,
+            "https://www.youtube.com/results?search_query=rust+async"
+        );
+
+        let p2 = parse_query("grid browser !gh");
+        assert_eq!(p2.bang.as_ref().unwrap().bang, "!gh");
+        assert!(p2.bang.as_ref().unwrap().url.contains("github.com/search?q=grid+browser"));
+
+        let p3 = parse_query("!pacman");
+        assert_eq!(p3.bang.as_ref().unwrap().url, "grid://arcade?play=1&game=pacman");
+
+        let p4 = parse_query("\"memory safety\" site:rust-lang.org filetype:pdf -java intitle:book async");
+        assert_eq!(p4.exact_phrases, vec!["memory safety"]);
+        assert_eq!(p4.site_filter.as_deref(), Some("rust-lang.org"));
+        assert_eq!(p4.filetype_filter.as_deref(), Some("pdf"));
+        assert_eq!(p4.exclusions, vec!["java"]);
+        assert_eq!(p4.intitle_terms, vec!["book"]);
+        assert_eq!(p4.core, "memory safety async");
+    }
+
+    #[test]
+    fn test_calculator_accuracy_and_guards() {
+        match eval_calculator("2 + 3 * 4") {
+            Some(InstantAnswer::Calculator { result, .. }) => assert_eq!(result, "14"),
+            other => panic!("expected 14, got {other:?}"),
+        }
+        match eval_calculator("sqrt(144) + 2^5") {
+            Some(InstantAnswer::Calculator { result, .. }) => assert_eq!(result, "44"),
+            other => panic!("expected 44, got {other:?}"),
+        }
+        match eval_calculator("15% of 240") {
+            Some(InstantAnswer::Calculator { result, .. }) => assert_eq!(result, "36"),
+            other => panic!("expected 36, got {other:?}"),
+        }
+        match eval_calculator("200 + 15%") {
+            Some(InstantAnswer::Calculator { result, .. }) => assert_eq!(result, "230"),
+            other => panic!("expected 230, got {other:?}"),
+        }
+        match eval_calculator("5!") {
+            Some(InstantAnswer::Calculator { result, .. }) => assert_eq!(result, "120"),
+            other => panic!("expected 120, got {other:?}"),
+        }
+        match eval_calculator("0xff to dec") {
+            Some(InstantAnswer::Calculator { result, .. }) => assert_eq!(result, "255"),
+            other => panic!("expected 255, got {other:?}"),
+        }
+        match eval_calculator("42 to bin") {
+            Some(InstantAnswer::Calculator { result, .. }) => assert_eq!(result, "0b101010"),
+            other => panic!("expected 0b101010, got {other:?}"),
+        }
+
+        // Plain queries containing numbers must NEVER trigger calculator.
+        for q in ["windows 11", "rust 2024", "iphone 16 pro", "2026 movies", "e", "12/25/2026"] {
+            assert!(eval_calculator(q).is_none(), "{q} must not trigger calculator");
+        }
+    }
+
+    #[test]
+    fn test_units_color_time_and_utilities() {
+        match eval_unit_conversion("100 km to miles") {
+            Some(InstantAnswer::Unit { result, to_unit, .. }) => {
+                assert_eq!(to_unit, "mi");
+                assert!((result - 62.1371).abs() < 0.01);
+            }
+            other => panic!("expected miles, got {other:?}"),
+        }
+        match eval_unit_conversion("32 f to c") {
+            Some(InstantAnswer::Unit { result, .. }) => assert!(result.abs() < 1e-6),
+            other => panic!("expected 0°C, got {other:?}"),
+        }
+        match eval_unit_conversion("2 GiB to MiB") {
+            Some(InstantAnswer::Unit { result, .. }) => assert!((result - 2048.0).abs() < 1e-6),
+            other => panic!("expected 2048 MiB, got {other:?}"),
+        }
+        match parse_color_query("#df7d44") {
+            Some(InstantAnswer::Color { hex, r, g, b, .. }) => {
+                assert_eq!(hex, "#DF7D44");
+                assert_eq!((r, g, b), (223, 125, 68));
+            }
+            other => panic!("expected color, got {other:?}"),
+        }
+        match eval_world_time("time in tokyo") {
+            Some(InstantAnswer::WorldTime { label, offset_minutes, .. }) => {
+                assert!(label.contains("Tokyo"));
+                assert_eq!(offset_minutes, 540);
+            }
+            other => panic!("expected Tokyo time, got {other:?}"),
+        }
+        assert!(matches!(eval_utility_tool("flip a coin"), Some(InstantAnswer::Utility { tool, .. }) if tool == "coin"));
+        assert!(matches!(eval_utility_tool("roll 2d6"), Some(InstantAnswer::Utility { tool, .. }) if tool == "dice"));
+        assert!(matches!(eval_utility_tool("uuid"), Some(InstantAnswer::Utility { tool, .. }) if tool == "uuid"));
+        match eval_utility_tool("base64 encode hello") {
+            Some(InstantAnswer::Utility { value, .. }) => assert_eq!(value, "aGVsbG8="),
+            other => panic!("expected base64, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn test_url_unwrapping_and_tracking_strip() {
+        let bing_u = B64_URL_NOPAD.encode(b"https://rust-lang.org/learn?utm_source=bing&page=1");
+        let bing_href = format!("https://www.bing.com/ck/a?!&amp;&amp;u=a1{bing_u}&amp;ntb=1");
+        assert_eq!(
+            unwrap_bing_url(&bing_href).as_deref(),
+            Some("https://rust-lang.org/learn?page=1")
+        );
+
+        let ddg_href = "//duckduckgo.com/l/?uddg=https%3A%2F%2Fexample.com%2Fdoc%3Ffbclid%3Dabc%26id%3D42&amp;rut=123";
+        assert_eq!(
+            unwrap_ddg_url(ddg_href).as_deref(),
+            Some("https://example.com/doc?id=42")
+        );
+
+        let news_href = "http://www.bing.com/news/apiclick.aspx?ref=FexRss&amp;url=https%3a%2f%2fbbc.com%2fnews%2f1%3futm_medium%3drss";
+        assert_eq!(unwrap_bing_news_url(news_href), "https://bbc.com/news/1");
+    }
+
+    #[test]
+    fn test_parsers_bing_ddg_images_youtube_rss() {
+        let b_u = B64_URL_NOPAD.encode(b"https://rust-lang.org/");
+        let bing_html = format!(
+            r#"<ol><li class="b_algo"><div class="tptt">rust-lang.org</div><h2><a href="https://www.bing.com/ck/a?!&amp;u=a1{b_u}"><strong>Rust</strong> Language</a></h2><div class="b_caption"><p class="b_lineclamp2">A fast systems language.</p></div></li></ol><div class="b_rs"><ul><li><a href="/search?q=rust+book">rust book</a></li></ul></div>"#
+        );
+        let (items, _, rel) = parse_bing_web_html(&bing_html);
+        assert_eq!(items.len(), 1);
+        assert_eq!(items[0].url, "https://rust-lang.org/");
+        assert_eq!(items[0].title, "Rust Language");
+        assert_eq!(rel, vec!["rust book"]);
+
+        let ddg_html = r#"
+          <div class="result results_links result--ad"><a class="result__a" href="//duckduckgo.com/y.js?ad_domain=spam">Ad</a></div>
+          <div class="result results_links"><h2 class="result__title"><a class="result__a" href="//duckduckgo.com/l/?uddg=https%3A%2F%2Frust-lang.org%2F">Rust Lang</a></h2><a class="result__snippet">Empowering everyone.</a></div>
+        "#;
+        let ddg_items = parse_ddg_html(ddg_html);
+        assert_eq!(ddg_items.len(), 1);
+        assert_eq!(ddg_items[0].url, "https://rust-lang.org/");
+
+        let img_html = r#"<a class="iusc" m="{&quot;murl&quot;:&quot;https://img.example.com/a.jpg&quot;,&quot;turl&quot;:&quot;https://th.example.com/t.jpg&quot;,&quot;purl&quot;:&quot;https://example.com/page&quot;,&quot;t&quot;:&quot;Sunset&quot;}"></a>"#;
+        let imgs = parse_bing_images_html(img_html);
+        assert_eq!(imgs.len(), 1);
+        assert_eq!(imgs[0].image_url, "https://img.example.com/a.jpg");
+
+        let yt_html = r#"{"videoRenderer":{"videoId":"BpPEoZW5IiY","title":{"runs":[{"text":"Learn Rust"}]},"longBylineText":{"runs":[{"text":"freeCodeCamp"}]},"lengthText":{"simpleText":"13:59:10"},"shortViewCountText":{"simpleText":"1.4M views"},"publishedTimeText":{"simpleText":"3y ago"}}}"#;
+        let vids = parse_youtube_videos_html(yt_html);
+        assert_eq!(vids.len(), 1);
+        assert_eq!(vids[0].youtube_id.as_deref(), Some("BpPEoZW5IiY"));
+        assert_eq!(vids[0].channel, "freeCodeCamp");
+
+        let rss = r#"<rss><channel><item><title>Rust 2.0 Released</title><link>http://www.bing.com/news/apiclick.aspx?url=https%3A%2F%2Fnews.example.com%2Frust</link><description>Big release.</description><News:Source>Example News</News:Source></item><item><title>Rust 2.0 Released today</title><link>https://other.example.com/rust2</link><description>Duplicate headline.</description><source>Other</source></item></channel></rss>"#;
+        let news = dedupe_news(parse_news_rss(rss, true));
+        assert_eq!(news.len(), 1);
+        assert_eq!(news[0].url, "https://news.example.com/rust");
+    }
+
+    #[test]
+    fn test_fusion_consensus_and_domain_rules() {
+        let mk = |url: &str, title: &str| WebResult {
+            title: title.to_string(),
+            url: url.to_string(),
+            display_url: display_breadcrumb(url),
+            site_name: domain_from_url(url),
+            domain: domain_from_url(url),
+            snippet: "rust programming language".to_string(),
+            date: None,
+            sources: Vec::new(),
+            score: 0.0,
+            sitelinks: Vec::new(),
+            boosted: false,
+            filetype: None,
+        };
+        let parsed = parse_query("rust");
+        let bing = vec![
+            mk("https://spam.example.com/", "Spam"),
+            mk("https://rust-lang.org/", "Rust Programming Language"),
+        ];
+        let ddg = vec![
+            mk("https://rust-lang.org/", "Rust Programming Language"),
+            mk("https://blocked.example.com/", "Blocked"),
+        ];
+        let fused = fuse_and_rank_web(
+            vec![("Bing", 1.1, bing), ("DuckDuckGo", 1.0, ddg)],
+            &parsed,
+            &["docs.example.com".to_string()],
+            &["blocked.example.com".to_string()],
+        );
+        assert_eq!(fused[0].domain, "rust-lang.org");
+        assert_eq!(fused[0].sources.len(), 2);
+        assert!(!fused.iter().any(|r| r.domain == "blocked.example.com"));
+    }
+
+    #[test]
+    fn test_local_grid_search() {
+        let bms = vec![LocalItem {
+            title: "Rust Docs".to_string(),
+            url: "https://doc.rust-lang.org".to_string(),
+            kind: "bookmark".to_string(),
+        }];
+        let hits = search_local_grid("pacman", &bms, &[]);
+        assert!(hits.iter().any(|h| h.url.contains("pacman")));
+        let bm_hits = search_local_grid("rust", &bms, &[]);
+        assert_eq!(bm_hits[0].kind, "bookmark");
+    }
+
+    #[test]
+    #[ignore]
+    fn live_search_engine_smoke() {
+        let eng = engine();
+        let web = eng.rt.block_on(eng.execute(SearchRequest {
+            query: "rust programming language".to_string(),
+            vertical: "all".to_string(),
+            page: 1,
+            ..Default::default()
+        }));
+        println!("WEB: results={} kp={} providers={:?} ms={}", web.web_results.len(), web.knowledge_panel.is_some(), web.providers, web.elapsed_ms);
+        assert!(!web.web_results.is_empty(), "web search must return live results");
+
+        let weather = eng.rt.block_on(eng.execute(SearchRequest {
+            query: "weather in auckland".to_string(),
+            vertical: "all".to_string(),
+            page: 1,
+            ..Default::default()
+        }));
+        println!("WEATHER: {:?}", weather.instant_answer);
+        assert!(matches!(weather.instant_answer, Some(InstantAnswer::Weather { .. })));
+
+        let fx = eng.rt.block_on(eng.execute(SearchRequest {
+            query: "100 usd to nzd".to_string(),
+            vertical: "all".to_string(),
+            page: 1,
+            ..Default::default()
+        }));
+        println!("FX: {:?}", fx.instant_answer);
+        assert!(matches!(fx.instant_answer, Some(InstantAnswer::Currency { .. })));
+
+        let dict = eng.rt.block_on(eng.execute(SearchRequest {
+            query: "define ephemeral".to_string(),
+            vertical: "all".to_string(),
+            page: 1,
+            ..Default::default()
+        }));
+        println!("DICT: {:?}", dict.instant_answer.is_some());
+        assert!(matches!(dict.instant_answer, Some(InstantAnswer::Dictionary { .. })));
+
+        let imgs = eng.rt.block_on(eng.execute(SearchRequest {
+            query: "mountain sunset".to_string(),
+            vertical: "images".to_string(),
+            page: 1,
+            ..Default::default()
+        }));
+        println!("IMAGES: {} providers={:?}", imgs.image_results.len(), imgs.providers);
+        assert!(!imgs.image_results.is_empty());
+
+        let vids = eng.rt.block_on(eng.execute(SearchRequest {
+            query: "rust tutorial".to_string(),
+            vertical: "videos".to_string(),
+            page: 1,
+            ..Default::default()
+        }));
+        println!("VIDEOS: {} providers={:?}", vids.video_results.len(), vids.providers);
+        assert!(vids.video_results.len() >= 10, "expected >=10 live videos, got {}", vids.video_results.len());
+
+        let news = eng.rt.block_on(eng.execute(SearchRequest {
+            query: "rust programming".to_string(),
+            vertical: "news".to_string(),
+            page: 1,
+            ..Default::default()
+        }));
+        println!("NEWS: {} providers={:?}", news.news_results.len(), news.providers);
+        assert!(!news.news_results.is_empty());
+
+        let code = eng.rt.block_on(eng.execute(SearchRequest {
+            query: "rust async".to_string(),
+            vertical: "code".to_string(),
+            page: 1,
+            ..Default::default()
+        }));
+        println!("CODE: {} providers={:?}", code.code_results.len(), code.providers);
+        assert!(!code.code_results.is_empty());
+
+        let disc = eng.rt.block_on(eng.execute(SearchRequest {
+            query: "rust browser".to_string(),
+            vertical: "discussions".to_string(),
+            page: 1,
+            ..Default::default()
+        }));
+        println!("DISC: {} providers={:?}", disc.discussion_results.len(), disc.providers);
+        assert!(!disc.discussion_results.is_empty());
+
+        let sugg = eng.rt.block_on(eng.suggest(SuggestRequest {
+            query: "rust prog".to_string(),
+            ..Default::default()
+        }));
+        println!("SUGGEST: {} items", sugg.items.len());
+        assert!(!sugg.items.is_empty());
+    }
+}

@@ -2215,7 +2215,7 @@
         <button class="icon-btn" id="btn-reload" title="Reload (Ctrl+R)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/></svg>
         </button>
-        <button class="icon-btn" id="btn-home" title="Home (Grid Arcade New Tab)">
+        <button class="icon-btn" id="btn-home" title="Home (Grid Search)">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.1" stroke-linecap="round" stroke-linejoin="round"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/><polyline points="9 22 9 12 15 12 15 22"/></svg>
         </button>
 
@@ -2456,14 +2456,16 @@
                 <div class="pm-item">
                     <span class="pm-label">Search Engine</span>
                     <select class="sd-select" id="sd-engine" style="display:none">
+                        <option value="grid">Grid Search</option>
                         <option value="google">Google</option>
                         <option value="duckduckgo">DuckDuckGo</option>
                         <option value="bing">Bing</option>
                         <option value="brave">Brave</option>
                     </select>
                     <div class="pb-sd-select" id="sd-engine-custom">
-                        <button type="button" class="pb-sd-btn" id="sd-engine-btn"><span id="sd-engine-lbl">Google</span><span>▾</span></button>
+                        <button type="button" class="pb-sd-btn" id="sd-engine-btn"><span id="sd-engine-lbl">Grid Search</span><span>▾</span></button>
                         <div class="pb-sd-menu" id="sd-engine-menu">
+                            <div class="pb-sd-opt" data-val="grid">Grid Search</div>
                             <div class="pb-sd-opt" data-val="google">Google</div>
                             <div class="pb-sd-opt" data-val="duckduckgo">DuckDuckGo</div>
                             <div class="pb-sd-opt" data-val="bing">Bing</div>
@@ -3511,7 +3513,7 @@
     });
     function openPacCustomizer() {
         closeSettingsDropdown();
-        sendIpc({ type: 'navigate', url: 'grid://newtab?customize=pac' });
+        sendIpc({ type: 'navigate', url: 'grid://arcade?customize=pac' });
     }
     document.getElementById('pm-claim-tag').addEventListener('click', async () => {
         closeSettingsDropdown();
@@ -3592,7 +3594,7 @@
     });
     document.getElementById('pm-pacman').addEventListener('click', () => {
         closeSettingsDropdown();
-        sendIpc({ type: 'navigate', url: 'grid://newtab' });
+        sendIpc({ type: 'navigate', url: 'grid://arcade' });
     });
     document.getElementById('pm-exit').addEventListener('click', () => {
         closeSettingsDropdown();
@@ -3674,6 +3676,7 @@
 
     function activeSearchEngineName(overrideEngine) {
         const map = {
+            grid: 'Grid Search',
             google: 'Google',
             duckduckgo: 'DuckDuckGo',
             bing: 'Bing',
@@ -3744,9 +3747,31 @@
     }
 
     let omniFetchTimer = null;
+    let omniReqSeq = 0;
+    let activeOmniReqId = '';
+    let omniExtraInstant = [];
+    window.__onChromeSearchSuggestions = (reqId, query, payload) => {
+        if (reqId !== activeOmniReqId || omnibox.value.trim() !== String(query || '').trim()) return;
+        const items = (payload && Array.isArray(payload.items)) ? payload.items : [];
+        omniExtraInstant = items
+            .filter(it => it.kind === 'calc' || it.kind === 'unit' || it.kind === 'bang')
+            .slice(0, 2)
+            .map(it => ({
+                icon: it.kind === 'bang' ? '!' : '=',
+                title: it.subtitle ? `${it.text}  (${it.subtitle})` : it.text,
+                url: it.kind === 'bang' ? (it.url || it.text) : String(query || '').trim(),
+            }));
+        const remoteQueries = items
+            .filter(it => it.kind === 'query' || it.kind === 'recent')
+            .map(it => it.text)
+            .slice(0, 4);
+        renderOmniDropdown(remoteQueries);
+    };
+
     function renderOmniDropdown(remoteQueries = []) {
         const val = omnibox.value;
-        omniSuggItems = buildOmniSuggestions(val, remoteQueries);
+        const base = buildOmniSuggestions(val, remoteQueries);
+        omniSuggItems = omniExtraInstant.length > 0 ? [...omniExtraInstant, ...base].slice(0, 8) : base;
         omniSuggIdx = -1;
         omniDrop.innerHTML = '';
         if (omniSuggItems.length === 0) {
@@ -3756,7 +3781,7 @@
         omniSuggItems.forEach(item => {
             const div = document.createElement('div');
             div.className = 'omni-sugg-item';
-            const fav = item.icon !== '🔍' ? faviconUrl(item.url) : null;
+            const fav = (item.icon !== '🔍' && item.icon !== '=' && item.icon !== '!') ? faviconUrl(item.url) : null;
             const iconHtml = fav
                 ? `<img src="${fav}" width="15" height="15" style="border-radius:3px;flex-shrink:0" onerror="this.replaceWith(document.createTextNode('${item.icon}'))">`
                 : `<span>${item.icon}</span>`;
@@ -3776,10 +3801,20 @@
     }
 
     function onOmniInput() {
+        omniExtraInstant = [];
         renderOmniDropdown([]);
         clearTimeout(omniFetchTimer);
         const q = omnibox.value.trim();
-        if (!q || q.startsWith('http://') || q.startsWith('https://') || q.startsWith('grid://') || q.startsWith('grid://')) return;
+        if (!q || q.startsWith('http://') || q.startsWith('https://') || q.startsWith('grid://')) return;
+        const eng = String((cachedSettings && cachedSettings.search_engine) || 'grid').toLowerCase();
+        if (eng === 'grid') {
+            omniFetchTimer = setTimeout(() => {
+                omniReqSeq += 1;
+                activeOmniReqId = `omni-${omniReqSeq}-${Date.now()}`;
+                sendIpc({ type: 'search_suggest', req_id: activeOmniReqId, query: q });
+            }, 95);
+            return;
+        }
         omniFetchTimer = setTimeout(() => {
             const old = document.getElementById('pac-omni-jsonp');
             if (old) old.remove();
@@ -4959,7 +4994,8 @@
                     });
                 }},
                 { icon: '🛋️', label: 'Couch Streamer', run: () => sendIpc({ type: 'open_couch_mode' }) },
-                { icon: '🎮', label: 'Arcade Hub', run: () => sendIpc({ type: 'navigate', url: 'grid://newtab' }) },
+                { icon: '🔍', label: 'Grid Search', run: () => sendIpc({ type: 'navigate', url: 'grid://newtab' }) },
+                { icon: '🎮', label: 'Arcade Hub', run: () => sendIpc({ type: 'navigate', url: 'grid://arcade' }) },
                 { icon: '🔍', label: 'Find in Page', run: () => toggleFindBar(true) },
             ];
         }
