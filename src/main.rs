@@ -40,6 +40,7 @@ use wry::{Rect, WebContext, WebView, WebViewBuilder};
 const CHROME_HTML: &str = include_str!("../assets/chrome.html");
 const COUCH_HTML: &str = include_str!("../assets/couch.html");
 const SEARCH_HTML: &str = include_str!("../assets/search.html");
+const AGENT_HTML: &str = include_str!("../assets/agent.html");
 
 /// The split-view divider strip (Windows and other non-Linux
 /// platforms; Linux draws a native GTK divider instead). A thin
@@ -1258,7 +1259,31 @@ fn render_custom_page(
                 .replace("/*IS_DEFAULT_BROWSER_JSON*/false", is_default_json)
                 .replace("/*EXTENSIONS_JSON*/[]", &ext_json)
         }
-        "newtab" | "home" | "search" | "agent"
+        "agent" => {
+            let search_json = json_for_script(&data.search);
+            let theme_json = json_for_script(&serde_json::json!({
+                "theme_accent": data.settings.theme_accent,
+                "theme_mode": data.settings.theme_mode,
+                "crt_enabled": data.settings.crt_enabled,
+                "work_mode": data.settings.work_mode,
+            }));
+            let initial_q = query_param_value(query_str, "q").unwrap_or_default();
+            let page_ctx_json = match query_param_value(query_str, "src_url") {
+                Some(u) if u.starts_with("http://") || u.starts_with("https://") => {
+                    let t = query_param_value(query_str, "src_title").unwrap_or_default();
+                    json_for_script(&serde_json::json!({ "url": u, "title": t }))
+                }
+                _ => "null".to_string(),
+            };
+            let init_q_json = json_for_script(&initial_q);
+            AGENT_HTML
+                .replace("/*ICON_DATA_URI*/", icon_data_uri())
+                .replace("/*THEME_JSON*/{}", &theme_json)
+                .replace("/*SEARCH_STATE_JSON*/{}", &search_json)
+                .replace("/*INITIAL_QUERY_JSON*/\"\"", &init_q_json)
+                .replace("/*INITIAL_PAGE_CTX_JSON*/null", &page_ctx_json)
+        }
+        "newtab" | "home" | "search"
             if !(page == "newtab"
                 && query_str.is_some_and(|qs| qs.contains("customize=pac") || qs.contains("play="))) =>
         {
@@ -1296,17 +1321,8 @@ fn render_custom_page(
             };
             let initial_q = query_param_value(query_str, "q").unwrap_or_default();
             let initial_t = query_param_value(query_str, "t").unwrap_or_else(|| "all".to_string());
-            let initial_mode = if page == "agent" { "agent" } else { "home" };
-            let page_ctx_json = match query_param_value(query_str, "src_url") {
-                Some(u) if u.starts_with("http://") || u.starts_with("https://") => {
-                    let t = query_param_value(query_str, "src_title").unwrap_or_default();
-                    json_for_script(&serde_json::json!({ "url": u, "title": t }))
-                }
-                _ => "null".to_string(),
-            };
             let init_q_json = json_for_script(&initial_q);
             let init_t_json = json_for_script(&initial_t);
-            let init_mode_json = json_for_script(&initial_mode);
             SEARCH_HTML
                 .replace("/*ICON_DATA_URI*/", icon_data_uri())
                 .replace("/*THEME_JSON*/{}", &theme_json)
@@ -1318,8 +1334,6 @@ fn render_custom_page(
                 .replace("/*RESTORE_SESSION_JSON*/[]", &restore_json)
                 .replace("/*INITIAL_QUERY_JSON*/\"\"", &init_q_json)
                 .replace("/*INITIAL_VERTICAL_JSON*/\"all\"", &init_t_json)
-                .replace("/*INITIAL_MODE_JSON*/\"home\"", &init_mode_json)
-                .replace("/*INITIAL_PAGE_CTX_JSON*/null", &page_ctx_json)
         }
         _ => {
             let bms_json = serde_json::to_string(&data.bookmarks).unwrap_or_else(|_| "[]".to_string());
@@ -7824,6 +7838,14 @@ mod tests {
         assert!(sr_html.contains("\"grid browser\""));
         assert!(sr_html.contains("\"code\""));
 
+        let ag = render_custom_page("agent", Some("q=test+research&src_url=https://example.com/a&src_title=Doc"), &data, "https://example.com", &[], &disp);
+        let ag_html = String::from_utf8(ag.body().to_vec()).unwrap();
+        assert!(ag_html.contains("ag-sidebar"));
+        assert!(ag_html.contains("\"test research\""));
+        assert!(ag_html.contains("https://example.com/a"));
+        assert!(!ag_html.contains("id=\"home-view\""));
+        assert!(!ag_html.contains("id=\"results-view\""));
+
         let arc = render_custom_page("arcade", None, &data, "https://example.com", &[], &disp);
         let arc_html = String::from_utf8(arc.body().to_vec()).unwrap();
         assert!(arc_html.contains("pacman-canvas"));
@@ -7861,14 +7883,12 @@ mod tests {
             "/*RESTORE_SESSION_JSON*/[]",
             "/*INITIAL_QUERY_JSON*/\"\"",
             "/*INITIAL_VERTICAL_JSON*/\"all\"",
-            "/*INITIAL_MODE_JSON*/\"home\"",
-            "/*INITIAL_PAGE_CTX_JSON*/null",
             "__onGridAgentEvent",
-            "agent-view",
             "agent-overview",
         ] {
             assert!(SEARCH_HTML.contains(required), "SEARCH_HTML missing `{required}`");
         }
+        assert!(!SEARCH_HTML.contains("id=\"agent-view\""), "SEARCH_HTML must not embed standalone agent-view");
         assert!(!SEARCH_HTML.contains("Segoe UI"), "SEARCH_HTML must not reference legacy `Segoe UI`");
         assert!(!SEARCH_HTML.to_ascii_lowercase().contains("#fefce8"), "SEARCH_HTML must not reference legacy `#fefce8`");
         assert!(!SEARCH_HTML.contains("tools-providers"), "SEARCH_HTML must not expose upstream provider badges");
@@ -7877,6 +7897,26 @@ mod tests {
         assert!(!SEARCH_HTML.contains("data-nav=\"grid://arcade\""), "SEARCH_HTML must not include Arcade nav button");
         assert!(!SEARCH_HTML.contains("data-nav=\"grid://couch\""), "SEARCH_HTML must not include Couch nav button");
         assert!(!SEARCH_HTML.contains("Special:Random"), "SEARCH_HTML Lucky button must not jump to Wikipedia Special:Random");
+    }
+
+    #[test]
+    fn test_agent_html_contracts() {
+        for required in [
+            "__onGridAgentEvent",
+            "__onGridSearchStateUpdated",
+            "__applyTheme",
+            "ag-sidebar",
+            "ag-stream",
+            "/*ICON_DATA_URI*/",
+            "/*THEME_JSON*/{}",
+            "/*SEARCH_STATE_JSON*/{}",
+            "/*INITIAL_QUERY_JSON*/\"\"",
+            "/*INITIAL_PAGE_CTX_JSON*/null",
+        ] {
+            assert!(AGENT_HTML.contains(required), "AGENT_HTML missing `{required}`");
+        }
+        assert!(!AGENT_HTML.contains("Segoe UI"), "AGENT_HTML must not reference legacy `Segoe UI`");
+        assert!(!AGENT_HTML.to_ascii_lowercase().contains("#fefce8"), "AGENT_HTML must not reference legacy `#fefce8`");
     }
 
     #[test]

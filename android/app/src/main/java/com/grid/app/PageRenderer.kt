@@ -195,7 +195,25 @@ object PageRenderer {
                     .replace("/*IS_DEFAULT_BROWSER_JSON*/false", if (isDefaultBrowser) "true" else "false")
                     .replace("/*EXTENSIONS_JSON*/[]", "[]")
             }
-            (page == "newtab" || page == "home" || page == "search" || page == "agent") && !isArcadeOverride -> {
+            page == "agent" -> {
+                val searchJson = jsonForScript(data.toSearchStateJson())
+                val themeJson = jsonForScript(data.toThemeJson(arcadeOnly = false))
+                val initialQ = BrowserData.extractQueryParam(rawQuery, "q").orEmpty()
+                val srcUrl = BrowserData.extractQueryParam(rawQuery, "src_url").orEmpty()
+                val srcTitle = BrowserData.extractQueryParam(rawQuery, "src_title").orEmpty()
+                val pageCtxJson = if (srcUrl.startsWith("http://") || srcUrl.startsWith("https://")) {
+                    jsonForScript(JSONObject().put("url", srcUrl).put("title", srcTitle).toString())
+                } else "null"
+                val initQJson = jsonForScript(JSONObject.quote(initialQ))
+
+                readAsset("agent.html")
+                    .replace("/*ICON_DATA_URI*/", "/icon.png")
+                    .replace("/*THEME_JSON*/{}", themeJson)
+                    .replace("/*SEARCH_STATE_JSON*/{}", searchJson)
+                    .replace("/*INITIAL_QUERY_JSON*/\"\"", initQJson)
+                    .replace("/*INITIAL_PAGE_CTX_JSON*/null", pageCtxJson)
+            }
+            (page == "newtab" || page == "home" || page == "search") && !isArcadeOverride -> {
                 val bmsJson = jsonForScript(JSONArray().apply {
                     data.bookmarks.forEach { put(it.toJson()) }
                 }.toString())
@@ -216,15 +234,8 @@ object PageRenderer {
                 val themeJson = jsonForScript(data.toThemeJson(arcadeOnly = false))
                 val initialQ = BrowserData.extractQueryParam(rawQuery, "q").orEmpty()
                 val initialT = BrowserData.extractQueryParam(rawQuery, "t")?.ifBlank { "all" } ?: "all"
-                val initialMode = if (page == "agent") "agent" else "home"
-                val srcUrl = BrowserData.extractQueryParam(rawQuery, "src_url").orEmpty()
-                val srcTitle = BrowserData.extractQueryParam(rawQuery, "src_title").orEmpty()
-                val pageCtxJson = if (srcUrl.startsWith("http://") || srcUrl.startsWith("https://")) {
-                    jsonForScript(JSONObject().put("url", srcUrl).put("title", srcTitle).toString())
-                } else "null"
                 val initQJson = jsonForScript(JSONObject.quote(initialQ))
                 val initTJson = jsonForScript(JSONObject.quote(initialT))
-                val initModeJson = jsonForScript(JSONObject.quote(initialMode))
 
                 readAsset("search.html")
                     .replace("/*ICON_DATA_URI*/", "/icon.png")
@@ -237,8 +248,6 @@ object PageRenderer {
                     .replace("/*RESTORE_SESSION_JSON*/[]", "[]")
                     .replace("/*INITIAL_QUERY_JSON*/\"\"", initQJson)
                     .replace("/*INITIAL_VERTICAL_JSON*/\"all\"", initTJson)
-                    .replace("/*INITIAL_MODE_JSON*/\"home\"", initModeJson)
-                    .replace("/*INITIAL_PAGE_CTX_JSON*/null", pageCtxJson)
             }
             else -> {
                 val arcadeOnly = page == "arcade" || page == "pacman" || page == "invaders" || page == "chess"
