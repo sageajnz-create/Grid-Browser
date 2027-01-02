@@ -1152,11 +1152,15 @@
                             <option value="writing" ${(DATA.search && DATA.search.agent_focus === 'writing') ? 'selected' : ''}>Focus: Writing</option>
                         </select>
                         <select id="set-agent-provider">
-                            <option value="auto" ${(!DATA.search || !DATA.search.agent_provider || DATA.search.agent_provider === 'auto') ? 'selected' : ''}>Engine: Auto (Key if set, else Native)</option>
+                            <option value="auto" ${(!DATA.search || !DATA.search.agent_provider || DATA.search.agent_provider === 'auto') ? 'selected' : ''}>Engine: Auto (Connected / Key / Native)</option>
+                            <option value="web:gemini" ${(DATA.search && DATA.search.agent_provider === 'web:gemini') ? 'selected' : ''}>Google Gemini (Signed-in Web)</option>
+                            <option value="web:perplexity" ${(DATA.search && DATA.search.agent_provider === 'web:perplexity') ? 'selected' : ''}>Perplexity (Signed-in Web)</option>
+                            <option value="web:chatgpt" ${(DATA.search && DATA.search.agent_provider === 'web:chatgpt') ? 'selected' : ''}>ChatGPT (Signed-in Web)</option>
+                            <option value="web:claude" ${(DATA.search && DATA.search.agent_provider === 'web:claude') ? 'selected' : ''}>Claude (Signed-in Web)</option>
                             <option value="native" ${(DATA.search && DATA.search.agent_provider === 'native') ? 'selected' : ''}>Engine: Grid Native (No Key)</option>
-                            <option value="gemini" ${(DATA.search && DATA.search.agent_provider === 'gemini') ? 'selected' : ''}>Engine: Google Gemini</option>
-                            <option value="openai" ${(DATA.search && DATA.search.agent_provider === 'openai') ? 'selected' : ''}>Engine: OpenAI / Compatible</option>
-                            <option value="anthropic" ${(DATA.search && DATA.search.agent_provider === 'anthropic') ? 'selected' : ''}>Engine: Anthropic Claude</option>
+                            <option value="gemini" ${(DATA.search && DATA.search.agent_provider === 'gemini') ? 'selected' : ''}>Engine: Google Gemini (API Key)</option>
+                            <option value="openai" ${(DATA.search && DATA.search.agent_provider === 'openai') ? 'selected' : ''}>Engine: OpenAI / Compatible (API Key)</option>
+                            <option value="anthropic" ${(DATA.search && DATA.search.agent_provider === 'anthropic') ? 'selected' : ''}>Engine: Anthropic Claude (API Key)</option>
                             <option value="ollama" ${(DATA.search && DATA.search.agent_provider === 'ollama') ? 'selected' : ''}>Engine: Ollama (Local)</option>
                         </select>
                         <input type="password" class="settings-text-input" id="set-agent-key" autocomplete="off" value="${esc((DATA.search && DATA.search.agent_api_key) || '')}" placeholder="Optional API Key (AIza... / sk-...)">

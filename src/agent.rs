@@ -57,6 +57,16 @@ pub enum AgentStreamEvent {
     Sources {
         sources: Vec<AgentCitation>,
     },
+    Delta {
+        answer_md: String,
+        citations: Vec<AgentCitation>,
+    },
+    AuthRequired {
+        provider: String,
+        label: String,
+        login_url: String,
+        message: String,
+    },
     Done {
         answer_md: String,
         citations: Vec<AgentCitation>,
@@ -165,6 +175,49 @@ fn is_pure_writing_prompt(lower: &str) -> bool {
     .any(|p| lower.starts_with(p))
 }
 
+pub fn is_creative_or_conversational(query: &str) -> bool {
+    let low = query.trim().to_ascii_lowercase();
+    if low.is_empty() {
+        return false;
+    }
+    let clean = low.trim_matches(|c: char| !c.is_ascii_alphanumeric() && !c.is_whitespace()).trim();
+    if matches!(
+        clean,
+        "hi" | "hello" | "hey" | "yo" | "good morning" | "good afternoon" | "good evening"
+            | "who are you" | "what can you do" | "help" | "thanks" | "thank you"
+    ) {
+        return true;
+    }
+    [
+        "write a poem",
+        "write me a",
+        "write a story",
+        "write a song",
+        "write a script",
+        "write an essay",
+        "write a letter",
+        "write an email",
+        "write a speech",
+        "write a joke",
+        "poem about",
+        "haiku",
+        "limerick",
+        "sonnet",
+        "draft a ",
+        "draft an ",
+        "compose a ",
+        "tell me a joke",
+        "rewrite ",
+        "rephrase ",
+        "proofread ",
+        "translate this",
+        "brainstorm ",
+        "come up with ",
+    ]
+    .iter()
+    .any(|p| low.contains(p) || low.starts_with(p))
+}
+
 pub fn plan_research_queries(
     query: &str,
     mode: &str,
@@ -179,7 +232,7 @@ pub fn plan_research_queries(
     let mode = normalize_mode(mode);
     let focus = normalize_focus(focus);
 
-    if focus == "writing" && is_pure_writing_prompt(&lower) {
+    if is_creative_or_conversational(trimmed) || (focus == "writing" && is_pure_writing_prompt(&lower)) {
         return Vec::new();
     }
 
@@ -480,9 +533,18 @@ pub fn synthesize_native_answer(
     let q_toks = query_tokens(query);
 
     if sources.is_empty() && kp_desc.is_none() && instant_text.is_none() {
-        if focus == "writing" {
+        let low = query.trim().to_ascii_lowercase();
+        let clean = low.trim_matches(|c: char| !c.is_ascii_alphanumeric() && !c.is_whitespace()).trim();
+        if matches!(
+            clean,
+            "hi" | "hello" | "hey" | "yo" | "good morning" | "good afternoon" | "good evening"
+                | "who are you" | "what can you do" | "help" | "thanks" | "thank you"
+        ) {
+            return "### Hi — I'm Grid Agent\n\nI can run fast cited web research right out of the box with zero setup. For creative writing (poems, stories, drafting) and full chat reasoning, connect your existing **Google Gemini**, **Perplexity**, **ChatGPT**, or **Claude** account — or add an API key / Ollama endpoint — in **⚙ Engine**.".to_string();
+        }
+        if focus == "writing" || is_creative_or_conversational(query) {
             return format!(
-                "### Drafting Assistant\n\nI can draft and refine directly using a connected model (Gemini, OpenAI, Anthropic, or local Ollama). Configure an API key or local Ollama endpoint in **Engine ⚙** for full free-form writing — or switch to **All** / **Deep Research** to synthesize live web sources for *\"{}\"*.",
+                "### Connect an AI Account for Creative Generation\n\nGrid's built-in Native mode is a live web-research synthesizer and cannot compose original creative pieces like poems or stories on its own.\n\nOpen **⚙ Engine** above to sign in to your existing **Google Gemini**, **Perplexity**, **ChatGPT**, or **Claude** account (no API key needed) — or configure a Gemini / OpenAI / Anthropic key or local Ollama endpoint — and try *\"{}\"* again.",
                 query.trim()
             );
         }
@@ -723,11 +785,19 @@ fn build_grounded_prompt(
         "deep" => "Write a comprehensive Perplexity-style Deep Research report using Markdown headings (Executive Summary, Key Findings, Analysis & Trade-offs, Recommendations).",
         _ => "Write a clear, direct answer in Markdown with concise bullet points where helpful.",
     };
-    let system = format!(
-        "You are Grid Agent, a fast, accurate, citation-first research assistant built into Grid Browser. Focus: {focus}. {mode_inst} \
+    let system = if sources.is_empty() {
+        format!(
+            "You are Grid Agent, a creative, articulate, and helpful AI assistant built into Grid Browser. Focus: {focus}. \
+Answer the user's request directly and naturally in clean Markdown. Do not invent web citations. \
+End your reply with a line `FOLLOW_UPS:` followed by 3 short, relevant follow-up ideas (one per line)."
+        )
+    } else {
+        format!(
+            "You are Grid Agent, a fast, accurate, citation-first research assistant built into Grid Browser. Focus: {focus}. {mode_inst} \
 Cite factual claims inline with bracket numbers like [1] or [2] matching the provided sources. Never invent sources or citations. \
 End your reply with a line `FOLLOW_UPS:` followed by 3 short, specific follow-up questions (one per line)."
-    );
+        )
+    };
     let mut user = String::new();
     if !history.is_empty() {
         user.push_str("Previous conversation context:\n");
@@ -782,6 +852,7 @@ async fn call_llm_if_configured(
     }
 
     let (system, user) = build_grounded_prompt(&req.query, &req.mode, &req.focus, sources, &req.history);
+    let temp = if sources.is_empty() { 0.75 } else { 0.3 };
     let client = llm_client();
 
     match effective {
@@ -798,7 +869,7 @@ async fn call_llm_if_configured(
             let body = serde_json::json!({
                 "system_instruction": { "parts": [{ "text": system }] },
                 "contents": [{ "role": "user", "parts": [{ "text": user }] }],
-                "generationConfig": { "temperature": 0.3 }
+                "generationConfig": { "temperature": temp }
             });
             let resp = client.post(&url).json(&body).send().await.ok()?;
             if !resp.status().is_success() {
@@ -823,6 +894,7 @@ async fn call_llm_if_configured(
             let body = serde_json::json!({
                 "model": model,
                 "max_tokens": 1400,
+                "temperature": temp,
                 "system": system,
                 "messages": [{ "role": "user", "content": user }]
             });
@@ -865,7 +937,7 @@ async fn call_llm_if_configured(
             };
             let body = serde_json::json!({
                 "model": model,
-                "temperature": 0.3,
+                "temperature": temp,
                 "messages": [
                     { "role": "system", "content": system },
                     { "role": "user", "content": user }
@@ -1299,5 +1371,22 @@ mod tests {
         assert!(fus.contains(&"rust borrow checker".to_string()));
         assert!(!fus.iter().any(|f| f.eq_ignore_ascii_case("rust memory safety")));
         assert!(fus.len() >= 3);
+    }
+
+    #[test]
+    fn test_creative_and_conversational_intent() {
+        assert!(is_creative_or_conversational("write me a poem about the ocean"));
+        assert!(is_creative_or_conversational("hello"));
+        assert!(!is_creative_or_conversational("rust async runtime benchmark"));
+
+        assert!(plan_research_queries("write me a poem about the ocean", "quick", "all", &[]).is_empty());
+        assert!(plan_research_queries("hi", "quick", "all", &[]).is_empty());
+
+        let poem_ans = synthesize_native_answer("write me a poem about the ocean", "quick", "all", &[], None, None);
+        assert!(poem_ans.contains("Google Gemini"));
+        assert!(poem_ans.contains("Perplexity"));
+
+        let hi_ans = synthesize_native_answer("hello", "quick", "all", &[], None, None);
+        assert!(hi_ans.contains("Grid Agent"));
     }
 }

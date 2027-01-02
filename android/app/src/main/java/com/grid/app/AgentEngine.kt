@@ -115,6 +115,24 @@ object GridAgentEngine {
         "shorten this", "make this more"
     ).any { lower.startsWith(it) }
 
+    fun isCreativeOrConversational(query: String): Boolean {
+        val low = query.trim().lowercase(Locale.US)
+        if (low.isEmpty()) return false
+        val clean = low.replace(Regex("[^a-z0-9\\s]"), "").trim()
+        if (clean in setOf(
+                "hi", "hello", "hey", "yo", "good morning", "good afternoon", "good evening",
+                "who are you", "what can you do", "help", "thanks", "thank you"
+            )
+        ) return true
+        return listOf(
+            "write a poem", "write me a", "write a story", "write a song", "write a script",
+            "write an essay", "write a letter", "write an email", "write a speech", "write a joke",
+            "poem about", "haiku", "limerick", "sonnet", "draft a ", "draft an ", "compose a ",
+            "tell me a joke", "rewrite ", "rephrase ", "proofread ", "translate this",
+            "brainstorm ", "come up with "
+        ).any { low.contains(it) || low.startsWith(it) }
+    }
+
     fun planResearchQueries(
         query: String,
         mode: String,
@@ -126,7 +144,7 @@ object GridAgentEngine {
         val lower = trimmed.lowercase(Locale.US)
         val normMode = normalizeMode(mode)
         val normFocus = normalizeFocus(focus)
-        if (normFocus == "writing" && isPureWritingPrompt(lower)) return emptyList()
+        if (isCreativeOrConversational(trimmed) || (normFocus == "writing" && isPureWritingPrompt(lower))) return emptyList()
 
         val wordCount = trimmed.split(Regex("\\s+")).count { it.isNotEmpty() }
         val followupPrefixes = listOf(
@@ -231,8 +249,16 @@ object GridAgentEngine {
         val normFocus = normalizeFocus(focus)
         val qToks = queryTokens(query)
         if (sources.isEmpty() && kpDesc.isNullOrBlank() && instantText.isNullOrBlank()) {
-            return if (normFocus == "writing") {
-                "### Drafting Assistant\n\nConfigure a Gemini, OpenAI, Anthropic, or Ollama endpoint in **Engine ⚙** for free-form drafting — or switch Focus to **All** / **Deep Research** to synthesize live web sources for *\"${query.trim()}\"*."
+            val clean = query.trim().lowercase(Locale.US).replace(Regex("[^a-z0-9\\s]"), "").trim()
+            if (clean in setOf(
+                    "hi", "hello", "hey", "yo", "good morning", "good afternoon", "good evening",
+                    "who are you", "what can you do", "help", "thanks", "thank you"
+                )
+            ) {
+                return "### Hi — I'm Grid Agent\n\nI can run fast cited web research right out of the box with zero setup. For creative writing (poems, stories, drafting) and full chat reasoning, connect your existing **Google Gemini**, **Perplexity**, **ChatGPT**, or **Claude** account — or add an API key / Ollama endpoint — in **⚙ Engine**."
+            }
+            return if (normFocus == "writing" || isCreativeOrConversational(query)) {
+                "### Connect an AI Account for Creative Generation\n\nGrid's built-in Native mode is a live web-research synthesizer and cannot compose original creative pieces like poems or stories on its own.\n\nOpen **⚙ Engine** above to sign in to your existing **Google Gemini**, **Perplexity**, **ChatGPT**, or **Claude** account (no API key needed) — or configure a Gemini / OpenAI / Anthropic key or local Ollama endpoint — and try *\"${query.trim()}\"* again."
             } else {
                 "No readable web sources were returned for *\"${query.trim()}\"*. Try rephrasing the query or switching Focus to **All**."
             }
@@ -435,7 +461,12 @@ object GridAgentEngine {
             "deep" -> "Write a comprehensive Perplexity-style Deep Research report using Markdown headings (Executive Summary, Key Findings, Analysis & Trade-offs, Recommendations)."
             else -> "Write a clear, direct answer in Markdown with concise bullet points where helpful."
         }
-        val system = "You are Grid Agent, a fast, accurate, citation-first research assistant built into Grid Browser. Focus: ${req.focus}. $modeInst Cite factual claims inline with bracket numbers like [1] or [2] matching the provided sources. Never invent sources. End with `FOLLOW_UPS:` followed by 3 short follow-up questions (one per line)."
+        val system = if (sources.isEmpty()) {
+            "You are Grid Agent, a creative, articulate, and helpful AI assistant built into Grid Browser. Focus: ${req.focus}. Answer directly and naturally in clean Markdown. Do not invent web citations. End with `FOLLOW_UPS:` followed by 3 short follow-up ideas (one per line)."
+        } else {
+            "You are Grid Agent, a fast, accurate, citation-first research assistant built into Grid Browser. Focus: ${req.focus}. $modeInst Cite factual claims inline with bracket numbers like [1] or [2] matching the provided sources. Never invent sources. End with `FOLLOW_UPS:` followed by 3 short follow-up questions (one per line)."
+        }
+        val temp = if (sources.isEmpty()) 0.75 else 0.3
         val userSb = StringBuilder()
         if (req.history.isNotEmpty()) {
             userSb.append("Previous conversation context:\n")
@@ -458,7 +489,7 @@ object GridAgentEngine {
                     val body = JSONObject()
                         .put("system_instruction", JSONObject().put("parts", JSONArray().put(JSONObject().put("text", system))))
                         .put("contents", JSONArray().put(JSONObject().put("role", "user").put("parts", JSONArray().put(JSONObject().put("text", user)))))
-                        .put("generationConfig", JSONObject().put("temperature", 0.3))
+                        .put("generationConfig", JSONObject().put("temperature", temp))
                     val raw = httpPostJson(url, body) ?: return null
                     val text = JSONObject(raw).optJSONArray("candidates")?.optJSONObject(0)
                         ?.optJSONObject("content")?.optJSONArray("parts")?.optJSONObject(0)?.optString("text")
@@ -469,7 +500,7 @@ object GridAgentEngine {
                 "anthropic" -> {
                     val model = req.agentModel.trim().ifEmpty { "claude-3-5-haiku-latest" }
                     val url = req.agentEndpoint.trim().ifEmpty { "https://api.anthropic.com/v1/messages" }
-                    val body = JSONObject().put("model", model).put("max_tokens", 1400).put("system", system)
+                    val body = JSONObject().put("model", model).put("max_tokens", 1400).put("temperature", temp).put("system", system)
                         .put("messages", JSONArray().put(JSONObject().put("role", "user").put("content", user)))
                     val raw = httpPostJson(url, body, mapOf("x-api-key" to key, "anthropic-version" to "2023-06-01")) ?: return null
                     val text = JSONObject(raw).optJSONArray("content")?.optJSONObject(0)?.optString("text")
@@ -487,7 +518,7 @@ object GridAgentEngine {
                         ep.endsWith("/chat/completions") -> ep
                         else -> "$ep/v1/chat/completions"
                     }
-                    val body = JSONObject().put("model", model).put("temperature", 0.3)
+                    val body = JSONObject().put("model", model).put("temperature", temp)
                         .put("messages", JSONArray()
                             .put(JSONObject().put("role", "system").put("content", system))
                             .put(JSONObject().put("role", "user").put("content", user)))

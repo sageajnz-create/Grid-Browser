@@ -166,6 +166,7 @@ class MainActivity : AppCompatActivity() {
 
     private var fileUploadCallback: ValueCallback<Array<Uri>>? = null
     private var arcadeWebView: WebView? = null
+    private var agentWebBridge: AgentWebBridge? = null
     private var lastCutoutInsets: Insets = Insets.NONE
     private var downloadsSheetDialog: BottomSheetDialog? = null
     private var pendingUpdateApk: File? = null
@@ -516,6 +517,8 @@ class MainActivity : AppCompatActivity() {
         }
         arcadeWebView?.destroy()
         arcadeWebView = null
+        agentWebBridge?.destroy()
+        agentWebBridge = null
         bgExecutor.shutdownNow()
         super.onDestroy()
     }
@@ -3311,7 +3314,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (obj.has("agent_provider")) {
                         val norm = obj.optString("agent_provider").trim().lowercase(java.util.Locale.US)
-                        data.search.agentProvider = if (norm in setOf("native", "gemini", "openai", "anthropic", "ollama")) norm else "auto"
+                        data.search.agentProvider = if (norm in setOf("native", "gemini", "openai", "anthropic", "ollama", "web:gemini", "web:perplexity", "web:chatgpt", "web:claude")) norm else "auto"
                     }
                     if (obj.has("agent_api_key")) {
                         data.search.agentApiKey = obj.optString("agent_api_key").trim().take(256)
@@ -3345,10 +3348,16 @@ class MainActivity : AppCompatActivity() {
                     val u = it.optString("url").trim()
                     if (u.startsWith("http://") || u.startsWith("https://")) GridAgentEngine.PageContext(it.optString("title"), u) else null
                 }
-                val req = synchronized(stateLock) {
+                val (req, webProvider) = synchronized(stateLock) {
                     val mode = obj.optString("mode").ifBlank { data.search.agentMode }
                     val focus = obj.optString("focus").ifBlank { data.search.agentFocus }
-                    GridAgentEngine.AgentRequest(
+                    val wp = if (mode.equals("overview", true)) null
+                    else AgentWebBridge.resolveWebProvider(
+                        data.search.agentProvider,
+                        data.search.agentApiKey,
+                        data.search.agentConnectedAccounts
+                    )
+                    val built = GridAgentEngine.AgentRequest(
                         reqId = reqId,
                         query = query,
                         mode = mode,
@@ -3366,8 +3375,9 @@ class MainActivity : AppCompatActivity() {
                         agentModel = data.search.agentModel,
                         agentEndpoint = data.search.agentEndpoint
                     )
+                    built to wp
                 }
-                GridAgentEngine.executeAsync(req) { ev ->
+                val emitToTab: (JSONObject) -> Unit = { ev ->
                     mainHandler.post {
                         val target = tabs.find { it.id == tabId } ?: return@post
                         if (!PageRenderer.isInternalUrl(target.url)) return@post
@@ -3379,6 +3389,17 @@ class MainActivity : AppCompatActivity() {
                         )
                     }
                 }
+                if (webProvider != null) {
+                    val bridge = agentWebBridge ?: AgentWebBridge(this, webViewContainer) { provId ->
+                        synchronized(stateLock) { data.connectAgentAccount(provId) }
+                        saveData()
+                        pushSearchStateToPages()
+                    }.also { agentWebBridge = it }
+                    val formatted = AgentWebBridge.formatWebPrompt(query, req.mode, req.focus, histList, pageCtx)
+                    bridge.execute(tabId, reqId, webProvider, formatted, req.mode, emitToTab)
+                    return
+                }
+                GridAgentEngine.executeAsync(req, emitToTab)
             }
             "agent_save_thread" -> {
                 if (!isInternalTab(tabId)) return
@@ -3397,6 +3418,26 @@ class MainActivity : AppCompatActivity() {
             "agent_clear_threads" -> {
                 if (!isInternalTab(tabId)) return
                 synchronized(stateLock) { data.clearAgentThreads() }
+                saveData()
+                pushSearchStateToPages()
+            }
+            "agent_open_login" -> {
+                if (!isInternalTab(tabId)) return
+                val wp = AgentWebBridge.WebAiProvider.fromId(obj.optString("provider")) ?: return
+                synchronized(stateLock) {
+                    data.connectAgentAccount(wp.id)
+                    if (data.search.agentProvider.lowercase(java.util.Locale.US) in setOf("auto", "native", "")) {
+                        data.search.agentProvider = wp.id
+                    }
+                }
+                saveData()
+                pushSearchStateToPages()
+                createTab(wp.loginUrl, select = true)
+            }
+            "agent_disconnect_account" -> {
+                if (!isInternalTab(tabId)) return
+                val prov = obj.optString("provider")
+                synchronized(stateLock) { data.disconnectAgentAccount(prov) }
                 saveData()
                 pushSearchStateToPages()
             }

@@ -2,6 +2,7 @@
 
 mod adblock;
 mod agent;
+mod agent_web;
 mod browser_import;
 mod couch;
 mod credential_store;
@@ -679,6 +680,12 @@ enum IpcMsg {
         id: String,
     },
     AgentClearThreads,
+    AgentOpenLogin {
+        provider: String,
+    },
+    AgentDisconnectAccount {
+        provider: String,
+    },
     OpenAgentMode,
     SearchDomainRule {
         domain: String,
@@ -1746,6 +1753,8 @@ thread_local! {
     /// can position it on every relayout. The event loop and layout
     /// all run on this thread.
     static SIDE_PANEL_WV: std::cell::RefCell<Option<WebView>> = const { std::cell::RefCell::new(None) };
+    static AGENT_WORKER_WV: std::cell::RefCell<Option<WebView>> = const { std::cell::RefCell::new(None) };
+    static AGENT_WEB_JOB: std::cell::RefCell<Option<AgentWebJob>> = const { std::cell::RefCell::new(None) };
     /// Whether the side panel is currently docked open. Separate from
     /// the WebView's own visibility so layout can reserve space for it
     /// before/without touching the WebView.
@@ -2133,6 +2142,52 @@ fn side_panel_rect(window: &Window, chrome_h: u32) -> Rect {
 /// on focus loss — it docks on the window beside whatever tab is
 /// active, and closes only when its extension's toolbar button is
 /// clicked again (or the extension is removed).
+struct AgentWebJob {
+    req_id: String,
+    tab_id: u64,
+    provider: agent_web::WebAiProvider,
+    prompt: String,
+    mode: String,
+    started_at: std::time::Instant,
+    injected: bool,
+}
+
+fn ensure_agent_worker_webview(
+    host: &WebViewHost,
+    web_context: &mut WebContext,
+    proxy: &EventLoopProxy<UserEvent>,
+) -> Result<(), String> {
+    let exists = AGENT_WORKER_WV.with(|c| c.borrow().is_some());
+    if exists {
+        return Ok(());
+    }
+    let proxy_ipc = proxy.clone();
+    let proxy_load = proxy.clone();
+    let rect = Rect {
+        position: LogicalPosition::new(0.0, 0.0).into(),
+        size: LogicalSize::new(1024.0, 768.0).into(),
+    };
+    let builder = WebViewBuilder::new_with_web_context(web_context)
+        .with_bounds(rect)
+        .with_visible(false)
+        .with_url("about:blank")
+        .with_ipc_handler(move |req| {
+            let _ = proxy_ipc.send_event(UserEvent::AgentWorkerBridge {
+                raw: req.body().to_string(),
+            });
+        })
+        .with_on_page_load_handler(move |event, url| {
+            if matches!(event, wry::PageLoadEvent::Finished) {
+                let _ = proxy_load.send_event(UserEvent::AgentWebPageLoaded { url });
+            }
+        });
+    let wv = host.build(builder).map_err(|e| e.to_string())?;
+    platform::configure_webview_defaults(&wv);
+    let _ = wv.set_visible(false);
+    AGENT_WORKER_WV.with(|c| *c.borrow_mut() = Some(wv));
+    Ok(())
+}
+
 fn build_side_panel_webview(
     host: &WebViewHost,
     web_context: &mut WebContext,
@@ -4083,6 +4138,110 @@ fn main() {
                     );
                     if let Some(t) = tabs.iter().find(|t| t.id == tab_id && t.url.starts_with("grid://")) {
                         let _ = t.webview.evaluate_script(&js);
+                    }
+                }
+                UserEvent::AgentWebPageLoaded { url } => {
+                    if url == "about:blank" || url.is_empty() {
+                        return;
+                    }
+                    let action = AGENT_WEB_JOB.with(|slot| {
+                        let mut guard = slot.borrow_mut();
+                        let Some(job) = guard.as_mut() else {
+                            return None;
+                        };
+                        if job.started_at.elapsed().as_secs() > 55 {
+                            let stale = guard.take().unwrap();
+                            return Some((stale.tab_id, stale.req_id, None, Some(serde_json::json!({
+                                "kind": "error",
+                                "message": format!("{} timed out. Please try again.", stale.provider.label())
+                            }))));
+                        }
+                        if agent_web::WebAiProvider::is_auth_redirect(&url) {
+                            let j = guard.take().unwrap();
+                            return Some((j.tab_id, j.req_id, None, Some(serde_json::json!({
+                                "kind": "auth_required",
+                                "provider": j.provider.id(),
+                                "label": j.provider.label(),
+                                "login_url": j.provider.login_url(),
+                                "message": format!("Please sign in to {} in Grid Browser to use your account.", j.provider.label())
+                            }))));
+                        }
+                        if !job.injected {
+                            job.injected = true;
+                            let script = agent_web::build_runner_script(
+                                &job.req_id,
+                                job.provider,
+                                &job.prompt,
+                                &job.mode,
+                            );
+                            return Some((job.tab_id, job.req_id.clone(), Some(script), None));
+                        }
+                        None
+                    });
+                    if let Some((tab_id, req_id, maybe_script, maybe_err)) = action {
+                        if let Some(script) = maybe_script {
+                            AGENT_WORKER_WV.with(|c| {
+                                if let Some(ref wv) = *c.borrow() {
+                                    let _ = wv.evaluate_script(&script);
+                                }
+                            });
+                        }
+                        if let Some(payload) = maybe_err {
+                            let req_json = json_for_script(&req_id);
+                            let pay_json = json_for_script(&payload);
+                            let js = format!("window.__onGridAgentEvent && window.__onGridAgentEvent({req_json}, {pay_json});");
+                            if let Some(t) = tabs.iter().find(|t| t.id == tab_id && t.url.starts_with("grid://")) {
+                                let _ = t.webview.evaluate_script(&js);
+                            }
+                        }
+                    }
+                }
+                UserEvent::AgentWorkerBridge { raw } => {
+                    let Ok(mut val) = serde_json::from_str::<serde_json::Value>(&raw) else {
+                        return;
+                    };
+                    let msg_req = val.get("req_id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    let kind = val.get("kind").and_then(|v| v.as_str()).unwrap_or("").to_string();
+                    if msg_req.is_empty() || kind.is_empty() {
+                        return;
+                    }
+                    let matched = AGENT_WEB_JOB.with(|slot| {
+                        let mut guard = slot.borrow_mut();
+                        let Some(job) = guard.as_ref() else {
+                            return None;
+                        };
+                        if job.req_id != msg_req {
+                            return None;
+                        }
+                        let info = (job.tab_id, job.provider);
+                        if matches!(kind.as_str(), "done" | "error" | "auth_required") {
+                            guard.take();
+                        }
+                        Some(info)
+                    });
+                    if let Some((tab_id, prov)) = matched {
+                        if kind == "done" {
+                            let search_json = {
+                                let mut g = data.write().unwrap();
+                                g.connect_agent_account(prov.id());
+                                json_for_script(&g.search)
+                            };
+                            let sjs = format!("window.__onGridSearchStateUpdated && window.__onGridSearchStateUpdated({search_json});");
+                            for t in &tabs {
+                                if t.url.starts_with("grid://") {
+                                    let _ = t.webview.evaluate_script(&sjs);
+                                }
+                            }
+                        }
+                        if let Some(obj) = val.as_object_mut() {
+                            obj.remove("req_id");
+                        }
+                        let req_json = json_for_script(&msg_req);
+                        let pay_json = json_for_script(&val);
+                        let js = format!("window.__onGridAgentEvent && window.__onGridAgentEvent({req_json}, {pay_json});");
+                        if let Some(t) = tabs.iter().find(|t| t.id == tab_id && t.url.starts_with("grid://")) {
+                            let _ = t.webview.evaluate_script(&js);
+                        }
                     }
                 }
                 UserEvent::ResizeSplit { ratio } => {
@@ -6596,7 +6755,8 @@ fn main() {
                                 }
                                 if let Some(ap) = agent_provider {
                                     let norm = match ap.trim().to_ascii_lowercase().as_str() {
-                                        "native" | "gemini" | "openai" | "anthropic" | "ollama" => {
+                                        "native" | "gemini" | "openai" | "anthropic" | "ollama"
+                                        | "web:gemini" | "web:perplexity" | "web:chatgpt" | "web:claude" => {
                                             ap.trim().to_ascii_lowercase()
                                         }
                                         _ => "auto".to_string(),
@@ -6639,7 +6799,7 @@ fn main() {
                             {
                                 return;
                             }
-                            let req = {
+                            let (eff_mode, eff_focus, web_prov_opt, req) = {
                                 let g = data.read().unwrap();
                                 let eff_mode = if mode.trim().is_empty() {
                                     g.search.agent_mode.clone()
@@ -6651,13 +6811,22 @@ fn main() {
                                 } else {
                                     focus
                                 };
-                                agent::AgentRequest {
+                                let web_prov_opt = if eff_mode.eq_ignore_ascii_case("overview") {
+                                    None
+                                } else {
+                                    agent_web::resolve_web_provider(
+                                        &g.search.agent_provider,
+                                        &g.search.agent_api_key,
+                                        &g.search.agent_connected_accounts,
+                                    )
+                                };
+                                let req = agent::AgentRequest {
                                     req_id: req_id.clone(),
-                                    query,
-                                    mode: eff_mode,
-                                    focus: eff_focus,
-                                    history,
-                                    page_context,
+                                    query: query.clone(),
+                                    mode: eff_mode.clone(),
+                                    focus: eff_focus.clone(),
+                                    history: history.clone(),
+                                    page_context: page_context.clone(),
                                     location_mode: g.search.location_mode.clone(),
                                     location_label: g.search.location_label.clone(),
                                     language: g.search.language.clone(),
@@ -6668,8 +6837,58 @@ fn main() {
                                     agent_api_key: g.search.agent_api_key.clone(),
                                     agent_model: g.search.agent_model.clone(),
                                     agent_endpoint: g.search.agent_endpoint.clone(),
-                                }
+                                };
+                                (eff_mode, eff_focus, web_prov_opt, req)
                             };
+                            if let Some(wprov) = web_prov_opt {
+                                let formatted = agent_web::format_web_prompt(
+                                    &query,
+                                    &eff_mode,
+                                    &eff_focus,
+                                    &history,
+                                    page_context.as_ref(),
+                                );
+                                let worker_host = WebViewHost {
+                                    window: &window,
+                                    #[cfg(target_os = "linux")]
+                                    gtk_container: &tab_container,
+                                };
+                                match ensure_agent_worker_webview(&worker_host, &mut web_context, &proxy) {
+                                    Ok(()) => {
+                                        let step_payload = serde_json::json!({
+                                            "kind": "step",
+                                            "step": format!("Connecting to {}...", wprov.label())
+                                        });
+                                        let req_json = json_for_script(&req_id);
+                                        let pay_json = json_for_script(&step_payload);
+                                        let js = format!("window.__onGridAgentEvent && window.__onGridAgentEvent({req_json}, {pay_json});");
+                                        if let Some(t) = tabs.iter().find(|t| t.id == tid && t.url.starts_with("grid://")) {
+                                            let _ = t.webview.evaluate_script(&js);
+                                        }
+                                        AGENT_WEB_JOB.with(|slot| {
+                                            *slot.borrow_mut() = Some(AgentWebJob {
+                                                req_id: req_id.clone(),
+                                                tab_id: tid,
+                                                provider: wprov,
+                                                prompt: formatted.clone(),
+                                                mode: eff_mode.clone(),
+                                                started_at: std::time::Instant::now(),
+                                                injected: false,
+                                            });
+                                        });
+                                        let target_url = wprov.query_url(&formatted);
+                                        AGENT_WORKER_WV.with(|c| {
+                                            if let Some(ref wv) = *c.borrow() {
+                                                let _ = wv.load_url(&target_url);
+                                            }
+                                        });
+                                        return;
+                                    }
+                                    Err(e) => {
+                                        eprintln!("agent worker webview init failed: {e}");
+                                    }
+                                }
+                            }
                             let proxy_a = proxy.clone();
                             agent::spawn_agent(req, move |ev| {
                                 let payload = serde_json::to_value(&ev)
@@ -6726,6 +6945,51 @@ fn main() {
                             let search_json = {
                                 let mut g = data.write().unwrap();
                                 g.clear_agent_threads();
+                                json_for_script(&g.search)
+                            };
+                            let js = format!("window.__onGridSearchStateUpdated && window.__onGridSearchStateUpdated({search_json});");
+                            for t in &tabs {
+                                if t.url.starts_with("grid://") {
+                                    let _ = t.webview.evaluate_script(&js);
+                                }
+                            }
+                        }
+                        IpcMsg::AgentOpenLogin { provider } => {
+                            if let Some(tid) = page_tab_id
+                                && !tabs.iter().any(|t| t.id == tid && t.url.starts_with("grid://"))
+                            {
+                                return;
+                            }
+                            if let Some(wprov) = agent_web::WebAiProvider::from_id(&provider) {
+                                let search_json = {
+                                    let mut g = data.write().unwrap();
+                                    g.connect_agent_account(wprov.id());
+                                    if matches!(g.search.agent_provider.as_str(), "auto" | "native" | "") {
+                                        g.search.agent_provider = wprov.id().to_string();
+                                        g.save();
+                                    }
+                                    json_for_script(&g.search)
+                                };
+                                let js = format!("window.__onGridSearchStateUpdated && window.__onGridSearchStateUpdated({search_json});");
+                                for t in &tabs {
+                                    if t.url.starts_with("grid://") {
+                                        let _ = t.webview.evaluate_script(&js);
+                                    }
+                                }
+                                let _ = proxy.send_event(UserEvent::OpenNewTab {
+                                    url: wprov.login_url().to_string(),
+                                });
+                            }
+                        }
+                        IpcMsg::AgentDisconnectAccount { provider } => {
+                            if let Some(tid) = page_tab_id
+                                && !tabs.iter().any(|t| t.id == tid && t.url.starts_with("grid://"))
+                            {
+                                return;
+                            }
+                            let search_json = {
+                                let mut g = data.write().unwrap();
+                                g.disconnect_agent_account(&provider);
                                 json_for_script(&g.search)
                             };
                             let js = format!("window.__onGridSearchStateUpdated && window.__onGridSearchStateUpdated({search_json});");
@@ -7912,6 +8176,10 @@ mod tests {
             "/*SEARCH_STATE_JSON*/{}",
             "/*INITIAL_QUERY_JSON*/\"\"",
             "/*INITIAL_PAGE_CTX_JSON*/null",
+            "agent_open_login",
+            "auth_required",
+            "web:gemini",
+            "web:perplexity",
         ] {
             assert!(AGENT_HTML.contains(required), "AGENT_HTML missing `{required}`");
         }
@@ -7943,6 +8211,16 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(ag, IpcMsg::AgentExecute { .. }));
+        let login_msg: IpcMsg = serde_json::from_str(
+            r#"{"type":"agent_open_login","provider":"web:gemini"}"#,
+        )
+        .unwrap();
+        assert!(matches!(login_msg, IpcMsg::AgentOpenLogin { .. }));
+        let disc_msg: IpcMsg = serde_json::from_str(
+            r#"{"type":"agent_disconnect_account","provider":"web:gemini"}"#,
+        )
+        .unwrap();
+        assert!(matches!(disc_msg, IpcMsg::AgentDisconnectAccount { .. }));
         assert_eq!(grid_page_title("grid://agent").as_deref(), Some("Grid Agent"));
         let pref: IpcMsg = serde_json::from_str(
             r#"{"type":"search_save_pref","google_api_key":"k","google_cx":"c","searxng_url":"https://searx.example.com","location_mode":"manual","location_label":"Auckland, NZ"}"#,

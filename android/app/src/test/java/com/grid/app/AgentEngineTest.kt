@@ -87,4 +87,21 @@ class AgentEngineTest {
         assertTrue(fus.none { it.equals("rust memory safety", ignoreCase = true) })
         assertTrue(fus.size >= 3)
     }
+
+    @Test
+    fun detectsCreativeAndConversationalIntent() {
+        assertTrue(GridAgentEngine.isCreativeOrConversational("write me a poem about the ocean"))
+        assertTrue(GridAgentEngine.isCreativeOrConversational("hello"))
+        assertFalse(GridAgentEngine.isCreativeOrConversational("rust async runtime benchmark"))
+
+        assertTrue(GridAgentEngine.planResearchQueries("write me a poem about the ocean", "quick", "all", emptyList()).isEmpty())
+        assertTrue(GridAgentEngine.planResearchQueries("hi", "quick", "all", emptyList()).isEmpty())
+
+        val poemAns = GridAgentEngine.synthesizeNativeAnswer("write me a poem about the ocean", "quick", "all", emptyList())
+        assertTrue(poemAns.contains("Google Gemini"))
+        assertTrue(poemAns.contains("Perplexity"))
+
+        val hiAns = GridAgentEngine.synthesizeNativeAnswer("hello", "quick", "all", emptyList())
+        assertTrue(hiAns.contains("Grid Agent"))
+    }
 }

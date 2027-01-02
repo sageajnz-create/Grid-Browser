@@ -549,6 +549,8 @@ pub struct SearchState {
     pub agent_model: String,
     pub agent_endpoint: String,
     pub agent_threads: Vec<AgentThread>,
+    #[serde(default)]
+    pub agent_connected_accounts: Vec<String>,
 }
 
 impl Default for SearchState {
@@ -575,6 +577,7 @@ impl Default for SearchState {
             agent_model: String::new(),
             agent_endpoint: String::new(),
             agent_threads: Vec::new(),
+            agent_connected_accounts: Vec::new(),
         }
     }
 }
@@ -1350,6 +1353,40 @@ impl BrowserData {
     pub fn clear_agent_threads(&mut self) {
         if !self.search.agent_threads.is_empty() {
             self.search.agent_threads.clear();
+            self.save();
+        }
+    }
+
+    pub fn connect_agent_account(&mut self, provider: &str) {
+        let norm = match provider.trim().to_ascii_lowercase().as_str() {
+            "web:gemini" | "gemini" => "web:gemini",
+            "web:perplexity" | "perplexity" => "web:perplexity",
+            "web:chatgpt" | "chatgpt" => "web:chatgpt",
+            "web:claude" | "claude" => "web:claude",
+            _ => return,
+        };
+        if !self.search.agent_connected_accounts.iter().any(|p| p == norm) {
+            self.search.agent_connected_accounts.push(norm.to_string());
+            self.save();
+        }
+    }
+
+    pub fn disconnect_agent_account(&mut self, provider: &str) {
+        let norm = match provider.trim().to_ascii_lowercase().as_str() {
+            "web:gemini" | "gemini" => "web:gemini",
+            "web:perplexity" | "perplexity" => "web:perplexity",
+            "web:chatgpt" | "chatgpt" => "web:chatgpt",
+            "web:claude" | "claude" => "web:claude",
+            _ => return,
+        };
+        let before = self.search.agent_connected_accounts.len();
+        self.search.agent_connected_accounts.retain(|p| p != norm);
+        let mut changed = self.search.agent_connected_accounts.len() != before;
+        if self.search.agent_provider.eq_ignore_ascii_case(norm) {
+            self.search.agent_provider = "auto".to_string();
+            changed = true;
+        }
+        if changed {
             self.save();
         }
     }
@@ -2321,5 +2358,26 @@ mod tests {
         assert_eq!(d3.settings.search_engine, "google");
 
         let _ = fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn test_agent_connected_accounts_and_legacy_deserialization() {
+        let legacy: SearchState = serde_json::from_str(r#"{"safe_search":"strict"}"#).unwrap();
+        assert!(legacy.agent_connected_accounts.is_empty());
+
+        let mut d = BrowserData::default();
+        d.connect_agent_account("web:gemini");
+        d.connect_agent_account("web:gemini");
+        d.connect_agent_account("perplexity");
+        d.connect_agent_account("invalid:nope");
+        assert_eq!(
+            d.search.agent_connected_accounts,
+            vec!["web:gemini".to_string(), "web:perplexity".to_string()]
+        );
+
+        d.search.agent_provider = "web:gemini".to_string();
+        d.disconnect_agent_account("web:gemini");
+        assert_eq!(d.search.agent_connected_accounts, vec!["web:perplexity".to_string()]);
+        assert_eq!(d.search.agent_provider, "auto");
     }
 }

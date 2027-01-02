@@ -121,4 +121,10 @@ pub enum UserEvent {
         req_id: String,
         payload: serde_json::Value,
     },
+    AgentWebPageLoaded {
+        url: String,
+    },
+    AgentWorkerBridge {
+        raw: String,
+    },
 }

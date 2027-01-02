@@ -172,4 +172,25 @@ class BrowserStateTest {
         assertTrue(Settings.fromJson(json).bottomAddressBar)
         assertFalse(Settings.fromJson(org.json.JSONObject()).bottomAddressBar)
     }
+
+    @Test
+    fun managesAgentConnectedAccountsAndLegacyJson() {
+        val legacy = SearchState.fromJson(org.json.JSONObject().put("safe_search", "strict"))
+        assertTrue(legacy.agentConnectedAccounts.isEmpty())
+
+        val data = BrowserData()
+        data.connectAgentAccount("web:gemini")
+        data.connectAgentAccount("web:gemini")
+        data.connectAgentAccount("perplexity")
+        data.connectAgentAccount("invalid:nope")
+        assertEquals(listOf("web:gemini", "web:perplexity"), data.search.agentConnectedAccounts)
+
+        val roundTrip = SearchState.fromJson(data.search.toJson())
+        assertEquals(listOf("web:gemini", "web:perplexity"), roundTrip.agentConnectedAccounts)
+
+        data.search.agentProvider = "web:gemini"
+        data.disconnectAgentAccount("web:gemini")
+        assertEquals(listOf("web:perplexity"), data.search.agentConnectedAccounts)
+        assertEquals("auto", data.search.agentProvider)
+    }
 }

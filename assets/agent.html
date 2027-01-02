@@ -191,12 +191,41 @@
     .ag-focus-chip.active { background: var(--accent-2); color: var(--btn-ink); border-color: var(--accent-2); }
     .ag-hdr-right { display: flex; align-items: center; gap: 7px; position: relative; flex-shrink: 0; }
     .ag-engine-pop {
-        display: none; position: absolute; right: 0; top: 100%; margin-top: 8px; width: 310px; max-width: 90vw;
+        display: none; position: absolute; right: 0; top: 100%; margin-top: 8px; width: 356px; max-width: 92vw;
+        max-height: 78vh; overflow-y: auto;
         background: var(--c-panel); border: 1px solid var(--rule-hi); border-top: 2px solid var(--accent-2);
         border-radius: 8px; padding: 14px; box-shadow: 4px 4px 0 var(--shadow-offset); z-index: 80;
-        flex-direction: column; gap: 9px;
+        flex-direction: column; gap: 10px;
     }
     .ag-engine-pop.open { display: flex; }
+    .ag-acc-list { display: flex; flex-direction: column; gap: 6px; }
+    .ag-acc-row {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding: 7px 9px; border-radius: 6px; background: var(--c-void); border: 1px solid var(--rule);
+    }
+    .ag-acc-row.connected { border-color: var(--accent-2-bd); }
+    .ag-acc-info { display: flex; align-items: center; gap: 7px; min-width: 0; }
+    .ag-acc-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); flex-shrink: 0; }
+    .ag-acc-row.connected .ag-acc-dot { background: var(--signal-ok); box-shadow: 0 0 6px var(--signal-ok); }
+    .ag-acc-name { font-size: 12.5px; font-weight: 600; color: var(--ink-1); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .ag-acc-acts { display: flex; align-items: center; gap: 5px; flex-shrink: 0; }
+    .ag-mini-btn {
+        padding: 3px 8px; border-radius: 4px; border: 1px solid var(--rule); background: var(--c-panel);
+        color: var(--ink-2); font-family: var(--font-mono); font-size: 10px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    }
+    .ag-mini-btn:hover { border-color: var(--accent-2); color: var(--ink-1); }
+    .ag-mini-btn.active { background: var(--accent-2); color: var(--btn-ink); border-color: var(--accent-2); }
+    .ag-eng-div { border-top: 1px solid var(--rule); padding-top: 9px; display: flex; flex-direction: column; gap: 8px; }
+    .ag-quick-connect { display: flex; align-items: center; justify-content: center; gap: 7px; flex-wrap: wrap; width: min(720px, 100%); }
+    .ag-qc-lbl { font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.08em; }
+    .ag-auth-card {
+        display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 8px;
+        background: var(--c-panel); border: 1px solid var(--accent-bd); border-left: 3px solid var(--accent);
+    }
+    .ag-auth-title { font-family: var(--font-display); font-size: 15px; font-weight: 700; color: var(--accent); }
+    .ag-auth-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .ag-eng-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); }
+    .ag-eng-dot.on { background: var(--signal-ok); box-shadow: 0 0 6px var(--signal-ok); }
     .field-lbl { font-family: var(--font-mono); font-size: 10px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 3px; display: block; }
     .field-inp { width: 100%; padding: 7px 9px; border-radius: 5px; background: var(--c-void); border: 1px solid var(--rule); color: var(--ink-1); font-size: 13px; }
 
@@ -351,35 +380,44 @@
             </div>
             <div class="ag-hdr-right">
                 <button type="button" class="toggle-pill" id="ag-mode-toggle" title="Toggle Quick vs Deep Research"><span class="dot"></span><span id="ag-mode-lbl">Quick</span></button>
-                <button type="button" class="nav-pill" id="ag-engine-btn" title="Configure Synthesis Engine">⚙ Engine</button>
+                <button type="button" class="nav-pill" id="ag-engine-btn" title="Connect AI Accounts & Synthesis Engine"><span class="ag-eng-dot" id="ag-eng-dot"></span><span id="ag-eng-lbl">Engine: Native</span></button>
                 <div class="ag-engine-pop" id="ag-engine-pop">
-                    <div style="font-family:var(--font-mono);font-size:11px;font-weight:700;color:var(--accent-2);text-transform:uppercase">Synthesis Engine</div>
-                    <div>
-                        <label class="field-lbl">Provider</label>
-                        <select class="field-inp" id="ag-prov-sel">
-                            <option value="auto">Auto (Key if set, else Native)</option>
-                            <option value="native">Grid Native (No API Key)</option>
-                            <option value="gemini">Google Gemini</option>
-                            <option value="openai">OpenAI / Compatible</option>
-                            <option value="anthropic">Anthropic Claude</option>
-                            <option value="ollama">Ollama (Local)</option>
-                        </select>
-                    </div>
-                    <div>
-                        <label class="field-lbl">API Key (Optional)</label>
-                        <input type="password" class="field-inp" id="ag-key-inp" autocomplete="off" placeholder="AIza... / sk-... / sk-ant-..." />
-                    </div>
-                    <div>
-                        <label class="field-lbl">Model Override</label>
-                        <input type="text" class="field-inp" id="ag-model-inp" placeholder="e.g. gemini-2.5-flash, llama3.2" />
-                    </div>
-                    <div>
-                        <label class="field-lbl">Custom Endpoint</label>
-                        <input type="text" class="field-inp" id="ag-ep-inp" placeholder="http://localhost:11434" />
-                    </div>
-                    <div style="display:flex;justify-content:flex-end;gap:6px">
-                        <button type="button" class="btn-tac" id="ag-eng-close" style="padding:5px 10px;font-size:11px">Close</button>
-                        <button type="button" class="btn-tac primary" id="ag-eng-save" style="padding:5px 12px;font-size:11px">Save</button>
+                    <div style="font-family:var(--font-mono);font-size:11px;font-weight:700;color:var(--accent-2);text-transform:uppercase">Connected Web Accounts (No API Key)</div>
+                    <div style="font-size:11.5px;color:var(--ink-3);line-height:1.35">Sign in once in a normal Grid tab to use your existing session directly inside Grid Agent.</div>
+                    <div class="ag-acc-list" id="ag-acc-list"></div>
+                    <div class="ag-eng-div">
+                        <div style="font-family:var(--font-mono);font-size:10.5px;font-weight:700;color:var(--ink-2);text-transform:uppercase">API Key / Local (Advanced)</div>
+                        <div>
+                            <label class="field-lbl">Provider</label>
+                            <select class="field-inp" id="ag-prov-sel">
+                                <option value="auto">Auto (Connected Web / Key / Native)</option>
+                                <option value="web:gemini">Google Gemini (Signed-in Web)</option>
+                                <option value="web:perplexity">Perplexity (Signed-in Web)</option>
+                                <option value="web:chatgpt">ChatGPT (Signed-in Web)</option>
+                                <option value="web:claude">Claude (Signed-in Web)</option>
+                                <option value="native">Grid Native (No API Key)</option>
+                                <option value="gemini">Google Gemini (API Key)</option>
+                                <option value="openai">OpenAI / Compatible (API Key)</option>
+                                <option value="anthropic">Anthropic Claude (API Key)</option>
+                                <option value="ollama">Ollama (Local)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="field-lbl">API Key (Optional)</label>
+                            <input type="password" class="field-inp" id="ag-key-inp" autocomplete="off" placeholder="AIza... / sk-... / sk-ant-..." />
+                        </div>
+                        <div>
+                            <label class="field-lbl">Model Override</label>
+                            <input type="text" class="field-inp" id="ag-model-inp" placeholder="e.g. gemini-2.5-flash, llama3.2" />
+                        </div>
+                        <div>
+                            <label class="field-lbl">Custom Endpoint</label>
+                            <input type="text" class="field-inp" id="ag-ep-inp" placeholder="http://localhost:11434" />
+                        </div>
+                        <div style="display:flex;justify-content:flex-end;gap:6px">
+                            <button type="button" class="btn-tac" id="ag-eng-close" style="padding:5px 10px;font-size:11px">Close</button>
+                            <button type="button" class="btn-tac primary" id="ag-eng-save" style="padding:5px 12px;font-size:11px">Save</button>
+                        </div>
                     </div>
                 </div>
             </div>
@@ -457,8 +495,16 @@
     applyTheme(INIT_THEME);
     window.__applyTheme = applyTheme;
 
+    const WEB_ACCOUNTS = [
+        { id: 'web:gemini', name: 'Google Gemini', short: 'Gemini (Web)' },
+        { id: 'web:perplexity', name: 'Perplexity', short: 'Perplexity (Web)' },
+        { id: 'web:chatgpt', name: 'ChatGPT', short: 'ChatGPT (Web)' },
+        { id: 'web:claude', name: 'Claude', short: 'Claude (Web)' },
+    ];
+
     const agentState = {
         threads: Array.isArray(SEARCH_STATE.agent_threads) ? SEARCH_STATE.agent_threads : [],
+        connectedAccounts: Array.isArray(SEARCH_STATE.agent_connected_accounts) ? SEARCH_STATE.agent_connected_accounts : [],
         activeThreadId: '',
         turns: [],
         focus: (SEARCH_STATE && SEARCH_STATE.agent_focus) || 'all',
@@ -468,14 +514,76 @@
         reqSeq: 0,
     };
 
+    function activeEngineInfo() {
+        const prov = String(SEARCH_STATE.agent_provider || 'auto').toLowerCase();
+        const key = String(SEARCH_STATE.agent_api_key || '').trim();
+        const webMatch = WEB_ACCOUNTS.find(a => a.id === prov);
+        if (webMatch) return { label: `✦ ${webMatch.short}`, connected: true, hasEngine: true };
+        if (prov === 'native') return { label: 'Engine: Native', connected: false, hasEngine: false };
+        if (prov === 'gemini' || prov === 'openai' || prov === 'anthropic') {
+            return { label: `${prov[0].toUpperCase() + prov.slice(1)} API`, connected: !!key, hasEngine: !!key };
+        }
+        if (prov === 'ollama') return { label: 'Ollama (Local)', connected: true, hasEngine: true };
+        if (key) return { label: 'Engine: API Key', connected: true, hasEngine: true };
+        const firstAcc = WEB_ACCOUNTS.find(a => agentState.connectedAccounts.includes(a.id));
+        if (firstAcc) return { label: `✦ ${firstAcc.short}`, connected: true, hasEngine: true };
+        return { label: 'Engine: Native', connected: false, hasEngine: false };
+    }
+
+    function renderAccountsList() {
+        const list = document.getElementById('ag-acc-list');
+        if (!list) return;
+        list.innerHTML = '';
+        const prov = String(SEARCH_STATE.agent_provider || 'auto').toLowerCase();
+        WEB_ACCOUNTS.forEach(acc => {
+            const connected = agentState.connectedAccounts.includes(acc.id);
+            const active = prov === acc.id || (prov === 'auto' && !String(SEARCH_STATE.agent_api_key || '').trim() && agentState.connectedAccounts[0] === acc.id);
+            const row = document.createElement('div');
+            row.className = `ag-acc-row${connected ? ' connected' : ''}`;
+            row.innerHTML = `<div class="ag-acc-info"><span class="ag-acc-dot"></span><span class="ag-acc-name">${esc(acc.name)}</span></div><div class="ag-acc-acts"></div>`;
+            const acts = row.querySelector('.ag-acc-acts');
+            if (connected) {
+                const useBtn = document.createElement('button');
+                useBtn.type = 'button';
+                useBtn.className = `ag-mini-btn${active ? ' active' : ''}`;
+                useBtn.textContent = active ? 'Active' : 'Use';
+                useBtn.addEventListener('click', () => {
+                    SEARCH_STATE.agent_provider = acc.id;
+                    post({ type: 'search_save_pref', agent_provider: acc.id });
+                    syncControls();
+                });
+                const discBtn = document.createElement('button');
+                discBtn.type = 'button';
+                discBtn.className = 'ag-mini-btn';
+                discBtn.textContent = 'Disconnect';
+                discBtn.addEventListener('click', () => {
+                    post({ type: 'agent_disconnect_account', provider: acc.id });
+                });
+                acts.append(useBtn, discBtn);
+            } else {
+                const signBtn = document.createElement('button');
+                signBtn.type = 'button';
+                signBtn.className = 'ag-mini-btn';
+                signBtn.textContent = 'Sign in ↗';
+                signBtn.addEventListener('click', () => {
+                    post({ type: 'agent_open_login', provider: acc.id });
+                });
+                acts.appendChild(signBtn);
+            }
+            list.appendChild(row);
+        });
+    }
+
     window.__onGridSearchStateUpdated = (nextState) => {
         if (!nextState) return;
         Object.assign(SEARCH_STATE, nextState);
         if (Array.isArray(nextState.agent_threads)) agentState.threads = nextState.agent_threads;
+        if (Array.isArray(nextState.agent_connected_accounts)) agentState.connectedAccounts = nextState.agent_connected_accounts;
         if (nextState.agent_focus) agentState.focus = nextState.agent_focus;
         if (nextState.agent_mode) agentState.mode = nextState.agent_mode === 'deep' ? 'deep' : 'quick';
         syncControls();
         renderSidebar();
+        if (agentState.turns.length === 0) renderStream();
     };
 
     function syncControls() {
@@ -500,6 +608,12 @@
                 ctxChip.style.display = 'none';
             }
         }
+        const eng = activeEngineInfo();
+        const engLbl = document.getElementById('ag-eng-lbl');
+        const engDot = document.getElementById('ag-eng-dot');
+        if (engLbl) engLbl.textContent = eng.label;
+        if (engDot) engDot.classList.toggle('on', eng.connected);
+        renderAccountsList();
     }
 
     function renderMarkdown(md, citations) {
@@ -513,6 +627,9 @@
             safe = safe.replace(/`([^`]+)`/g, '<code>$1</code>');
             safe = safe.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
             safe = safe.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+            safe = safe.replace(/\[([^\]]+)\]\((https?:\/\/[^\s)]+)\)/g, (_, label, url) => {
+                return `<button type="button" class="text-link-btn" data-cit-url="${url}" style="font-family:inherit;font-size:inherit;display:inline;padding:0;text-decoration:underline">${label}</button>`;
+            });
             safe = safe.replace(/\[(\d{1,2})\]/g, (_, n) => {
                 const c = citMap.get(Number(n));
                 if (!c) return `[${n}]`;
@@ -740,7 +857,19 @@
                     </div>
                 </form>
                 ${agentState.pageCtx && agentState.pageCtx.url ? `<button type="button" class="btn-tac" id="ag-sum-page">📄 Summarize current page: ${esc((agentState.pageCtx.title || agentState.pageCtx.url).slice(0, 48))}</button>` : ''}
+                ${!activeEngineInfo().hasEngine ? `<div class="ag-quick-connect" id="ag-quick-connect"><span class="ag-qc-lbl">Connect an AI Account:</span></div>` : ''}
                 <div class="ag-starters" id="ag-starters"></div>`;
+            const qc = empty.querySelector('#ag-quick-connect');
+            if (qc) {
+                WEB_ACCOUNTS.forEach(acc => {
+                    const b = document.createElement('button');
+                    b.type = 'button';
+                    b.className = 'ag-mini-btn';
+                    b.textContent = `${acc.name} ↗`;
+                    b.addEventListener('click', () => post({ type: 'agent_open_login', provider: acc.id }));
+                    qc.appendChild(b);
+                });
+            }
             const heroTa = empty.querySelector('#ag-hero-inp');
             heroTa.addEventListener('input', () => {
                 heroTa.style.height = 'auto';
@@ -801,7 +930,28 @@
             if (turn.citations && turn.citations.length > 0) {
                 card.appendChild(buildSourceStrip(turn.citations));
             }
-            if (turn.loading && !turn.answer_md) {
+            if (turn.auth_required) {
+                const ac = document.createElement('div');
+                ac.className = 'ag-auth-card';
+                ac.innerHTML = `<div class="ag-auth-title">Sign-in required for ${esc(turn.auth_required.label || 'AI Account')}</div><p style="font-size:13.5px;color:var(--ink-2)">${esc(turn.auth_required.message || 'Please sign in or complete verification in a normal Grid tab.')}</p><div class="ag-auth-acts"></div>`;
+                const acts = ac.querySelector('.ag-auth-acts');
+                const signBtn = document.createElement('button');
+                signBtn.type = 'button'; signBtn.className = 'btn-tac primary'; signBtn.textContent = `Sign in to ${turn.auth_required.label || 'Account'} ↗`;
+                signBtn.addEventListener('click', () => post({ type: 'agent_open_login', provider: turn.auth_required.provider }));
+                const retryBtn = document.createElement('button');
+                retryBtn.type = 'button'; retryBtn.className = 'btn-tac'; retryBtn.textContent = 'Retry';
+                retryBtn.addEventListener('click', () => submitQuery(turn.query, true));
+                const natBtn = document.createElement('button');
+                natBtn.type = 'button'; natBtn.className = 'btn-tac'; natBtn.textContent = 'Switch to Grid Native';
+                natBtn.addEventListener('click', () => {
+                    SEARCH_STATE.agent_provider = 'native';
+                    post({ type: 'search_save_pref', agent_provider: 'native' });
+                    syncControls();
+                    submitQuery(turn.query, true);
+                });
+                acts.append(signBtn, retryBtn, natBtn);
+                card.appendChild(ac);
+            } else if (turn.loading && !turn.answer_md) {
                 const sk = document.createElement('div');
                 sk.className = 'skel-card';
                 card.appendChild(sk);
@@ -885,8 +1035,21 @@
             turn.steps.push(ev.step);
         } else if (ev.kind === 'sources') {
             turn.citations = ev.sources || [];
+        } else if (ev.kind === 'delta') {
+            turn.auth_required = null;
+            if (typeof ev.answer_md === 'string') turn.answer_md = ev.answer_md;
+            if (Array.isArray(ev.citations)) turn.citations = ev.citations;
+        } else if (ev.kind === 'auth_required') {
+            turn.loading = false;
+            turn.auth_required = {
+                provider: ev.provider || '',
+                label: ev.label || 'AI Account',
+                login_url: ev.login_url || '',
+                message: ev.message || 'Sign-in or verification required.',
+            };
         } else if (ev.kind === 'done') {
             turn.loading = false;
+            turn.auth_required = null;
             turn.answer_md = ev.answer_md || '';
             turn.citations = ev.citations || turn.citations;
             turn.follow_ups = ev.follow_ups || [];
@@ -959,10 +1122,14 @@
         SEARCH_STATE.agent_model = m;
         SEARCH_STATE.agent_endpoint = ep;
         post({ type: 'search_save_pref', agent_provider: p, agent_api_key: k, agent_model: m, agent_endpoint: ep });
+        syncControls();
+        if (agentState.turns.length === 0) renderStream();
         engPop.classList.remove('open');
     });
+    engPop.addEventListener('click', e => e.stopPropagation());
     document.addEventListener('click', e => {
-        if (!engPop.contains(e.target) && e.target.id !== 'ag-engine-btn') engPop.classList.remove('open');
+        const btn = document.getElementById('ag-engine-btn');
+        if (!engPop.contains(e.target) && (!btn || !btn.contains(e.target))) engPop.classList.remove('open');
     });
 
     const agTa = document.getElementById('ag-comp-inp');

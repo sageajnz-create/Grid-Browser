@@ -374,7 +374,8 @@ data class SearchState(
     var agentApiKey: String = "",
     var agentModel: String = "",
     var agentEndpoint: String = "",
-    val agentThreads: MutableList<AgentThread> = mutableListOf()
+    val agentThreads: MutableList<AgentThread> = mutableListOf(),
+    val agentConnectedAccounts: MutableList<String> = mutableListOf()
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("safe_search", safeSearch)
@@ -398,6 +399,7 @@ data class SearchState(
         .put("agent_model", agentModel)
         .put("agent_endpoint", agentEndpoint)
         .put("agent_threads", JSONArray().apply { agentThreads.forEach { put(it.toJson()) } })
+        .put("agent_connected_accounts", JSONArray().apply { agentConnectedAccounts.forEach { put(it) } })
 
     companion object {
         fun fromJson(obj: JSONObject?): SearchState {
@@ -452,12 +454,20 @@ data class SearchState(
                     }
                 }
             }
+            val agentConnected = mutableListOf<String>()
+            val validWeb = setOf("web:gemini", "web:perplexity", "web:chatgpt", "web:claude")
+            obj.optJSONArray("agent_connected_accounts")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i).trim().lowercase(Locale.US)
+                    if (v in validWeb && v !in agentConnected) agentConnected.add(v)
+                }
+            }
             val aMode = if (obj.optString("agent_mode", "quick").equals("deep", true)) "deep" else "quick"
             val aFocus = obj.optString("agent_focus", "all").trim().lowercase(Locale.US).takeIf {
                 it in setOf("all", "academic", "code", "news", "discussions", "writing")
             } ?: "all"
             val aProv = obj.optString("agent_provider", "auto").trim().lowercase(Locale.US).takeIf {
-                it in setOf("auto", "native", "gemini", "openai", "anthropic", "ollama")
+                it in setOf("auto", "native", "gemini", "openai", "anthropic", "ollama", "web:gemini", "web:perplexity", "web:chatgpt", "web:claude")
             } ?: "auto"
             return SearchState(
                 safeSearch = safe,
@@ -480,7 +490,8 @@ data class SearchState(
                 agentApiKey = obj.optString("agent_api_key", ""),
                 agentModel = obj.optString("agent_model", ""),
                 agentEndpoint = obj.optString("agent_endpoint", ""),
-                agentThreads = agentThreads
+                agentThreads = agentThreads,
+                agentConnectedAccounts = agentConnected
             )
         }
     }
@@ -706,6 +717,8 @@ class BrowserData(
                 search.agentEndpoint = parsed.agentEndpoint
                 search.agentThreads.clear()
                 search.agentThreads.addAll(parsed.agentThreads)
+                search.agentConnectedAccounts.clear()
+                search.agentConnectedAccounts.addAll(parsed.agentConnectedAccounts)
             }
             true
         } catch (_: Exception) {
@@ -790,6 +803,29 @@ class BrowserData(
 
     fun clearAgentThreads() {
         search.agentThreads.clear()
+    }
+
+    private fun normalizeWebAccountId(provider: String): String? = when (provider.trim().lowercase(Locale.US)) {
+        "web:gemini", "gemini" -> "web:gemini"
+        "web:perplexity", "perplexity" -> "web:perplexity"
+        "web:chatgpt", "chatgpt" -> "web:chatgpt"
+        "web:claude", "claude" -> "web:claude"
+        else -> null
+    }
+
+    fun connectAgentAccount(provider: String) {
+        val norm = normalizeWebAccountId(provider) ?: return
+        if (norm !in search.agentConnectedAccounts) {
+            search.agentConnectedAccounts.add(norm)
+        }
+    }
+
+    fun disconnectAgentAccount(provider: String) {
+        val norm = normalizeWebAccountId(provider) ?: return
+        search.agentConnectedAccounts.removeAll { it == norm }
+        if (search.agentProvider.equals(norm, ignoreCase = true)) {
+            search.agentProvider = "auto"
+        }
     }
 
     fun saveSearchShortcuts(shortcuts: List<SearchShortcut>) {
