@@ -26,6 +26,7 @@ use tao::window::WindowBuilder;
 use wry::WebViewBuilder;
 
 const INSTALLER_HTML: &str = include_str!("../../assets/installer.html");
+const FX_JS: &str = include_str!("../../assets/fx.js");
 const ICON_PNG: &[u8] = include_bytes!("../../assets/icon.png");
 #[cfg(target_os = "windows")]
 const GRID_EXE: &[u8] = include_bytes!("../../target/release/grid.exe");
@@ -156,9 +157,29 @@ fn main() {
     let _ = big_icon;
     let window = wb.build(&event_loop).expect("Failed to build setup window");
 
+    let theme_json = {
+        let s = state::BrowserData::load().settings;
+        serde_json::json!({
+            "theme_accent": s.theme_accent,
+            "theme_mode": s.theme_mode,
+            "crt_enabled": s.crt_enabled,
+            "work_mode": s.work_mode,
+            "custom_accent": s.custom_accent,
+            "custom_accent_2": s.custom_accent_2,
+            "custom_bg": s.custom_bg,
+            "cursor_style": s.cursor_style,
+            "cursor_size": s.cursor_size,
+        })
+        .to_string()
+        .replace("</", "<\\/")
+    };
+    let installer_html = INSTALLER_HTML
+        .replace("/*GRID_FX_JS*/", FX_JS)
+        .replace("/*THEME_JSON*/{}", &theme_json);
+
     let proxy_ipc = proxy.clone();
     let builder = WebViewBuilder::new()
-        .with_html(INSTALLER_HTML)
+        .with_html(installer_html)
         .with_ipc_handler(move |req| {
             let _ = proxy_ipc.send_event(SetupEvent::Ipc(req.body().to_string()));
         });

@@ -74,6 +74,7 @@ pub struct SharedBlockerState {
     pub custom_block_rules: Vec<String>,
     pub tab_urls: std::collections::HashMap<u64, String>,
     pub saved_credentials: Vec<(String, String, String)>,
+    pub web_cursor_script: String,
 }
 
 /// True for popups that belong to an OAuth / SSO flow. These must be opened as

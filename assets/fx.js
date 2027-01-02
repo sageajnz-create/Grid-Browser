@@ -163,6 +163,66 @@
         return `data:image/svg+xml,${encodeURIComponent(svg.trim())}`;
     }
 
+    const CURSOR_VAR_MAP = [
+        ['default', 'd', 'auto'],
+        ['pointer', 'p', 'pointer'],
+        ['text', 't', 'text'],
+        ['vertical-text', 'vt', 'vertical-text'],
+        ['grab', 'g', 'grab'],
+        ['grabbing', 'gb', 'grabbing'],
+        ['wait', 'w', 'wait'],
+        ['progress', 'pr', 'progress'],
+        ['not-allowed', 'na', 'not-allowed'],
+        ['move', 'm', 'move'],
+        ['crosshair', 'ch', 'crosshair'],
+        ['ew-resize', 'ew', 'ew-resize'],
+        ['ns-resize', 'ns', 'ns-resize'],
+        ['nwse-resize', 'nwse', 'nwse-resize'],
+        ['nesw-resize', 'nesw', 'nesw-resize'],
+        ['zoom-in', 'zi', 'zoom-in'],
+        ['zoom-out', 'zo', 'zoom-out'],
+        ['help', 'h', 'help'],
+        ['copy', 'cp', 'copy'],
+    ];
+
+    const CURSOR_KEYWORD_MAP = {
+        auto: 'default',
+        default: 'default',
+        'context-menu': 'default',
+        pointer: 'pointer',
+        text: 'text',
+        'vertical-text': 'vertical-text',
+        grab: 'grab',
+        grabbing: 'grabbing',
+        wait: 'wait',
+        progress: 'progress',
+        'not-allowed': 'not-allowed',
+        'no-drop': 'not-allowed',
+        move: 'move',
+        'all-scroll': 'move',
+        crosshair: 'crosshair',
+        cell: 'crosshair',
+        'ew-resize': 'ew-resize',
+        'e-resize': 'ew-resize',
+        'w-resize': 'ew-resize',
+        'col-resize': 'ew-resize',
+        'ns-resize': 'ns-resize',
+        'n-resize': 'ns-resize',
+        's-resize': 'ns-resize',
+        'row-resize': 'ns-resize',
+        'nwse-resize': 'nwse-resize',
+        'nw-resize': 'nwse-resize',
+        'se-resize': 'nwse-resize',
+        'nesw-resize': 'nesw-resize',
+        'ne-resize': 'nesw-resize',
+        'sw-resize': 'nesw-resize',
+        'zoom-in': 'zoom-in',
+        'zoom-out': 'zoom-out',
+        help: 'help',
+        copy: 'copy',
+        alias: 'copy',
+    };
+
     function buildCursorSvgs(style, size, accent, accent2, bg, ink) {
         const s = Math.max(18, Math.min(32, size || 26));
         const a = accent || '#df7d44';
@@ -171,41 +231,270 @@
         const k = ink || '#e8e2d4';
         const scale = s / 26;
         const h = (n) => Math.max(0, Math.min(s - 1, Math.round(n * scale)));
+        const isPixel = style === 'pixel';
+        const crisp = isPixel ? ' shape-rendering="crispEdges"' : '';
+        const wrap = (inner) => svgUri(`<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 26 26"${crisp}>${inner}</svg>`);
+        const entry = (inner, hx, hy) => ({ u: wrap(inner), x: h(hx), y: h(hy) });
 
+        let defBody, dx, dy, ptr;
         if (style === 'reticle') {
-            return {
-                def: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 26 26"><circle cx="13" cy="13" r="7" fill="none" stroke="${a}" stroke-width="1.8"/><line x1="13" y1="2" x2="13" y2="8" stroke="${b}" stroke-width="1.8"/><line x1="13" y1="18" x2="13" y2="24" stroke="${b}" stroke-width="1.8"/><line x1="2" y1="13" x2="8" y2="13" stroke="${b}" stroke-width="1.8"/><line x1="18" y1="13" x2="24" y2="13" stroke="${b}" stroke-width="1.8"/><circle cx="13" cy="13" r="2" fill="${k}"/></svg>`),
-                ptr: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 26 26"><circle cx="13" cy="13" r="8" fill="${a}" fill-opacity="0.22" stroke="${b}" stroke-width="2"/><polygon points="13,5 15.5,10.5 21,13 15.5,15.5 13,21 10.5,15.5 5,13 10.5,10.5" fill="none" stroke="${a}" stroke-width="1.4"/><circle cx="13" cy="13" r="2.2" fill="${k}"/></svg>`),
-                dx: h(13), dy: h(13), px: h(13), py: h(13),
-            };
+            defBody = `<circle cx="13" cy="13" r="7" fill="none" stroke="${fillBg}" stroke-width="3.2"/><circle cx="13" cy="13" r="7" fill="none" stroke="${a}" stroke-width="1.8"/><line x1="13" y1="2" x2="13" y2="8" stroke="${b}" stroke-width="1.8"/><line x1="13" y1="18" x2="13" y2="24" stroke="${b}" stroke-width="1.8"/><line x1="2" y1="13" x2="8" y2="13" stroke="${b}" stroke-width="1.8"/><line x1="18" y1="13" x2="24" y2="13" stroke="${b}" stroke-width="1.8"/><circle cx="13" cy="13" r="2" fill="${k}"/>`;
+            dx = 13; dy = 13;
+            ptr = entry(`<circle cx="13" cy="13" r="8" fill="${a}" fill-opacity="0.24" stroke="${fillBg}" stroke-width="3.2"/><circle cx="13" cy="13" r="8" fill="none" stroke="${b}" stroke-width="2"/><polygon points="13,5 15.5,10.5 21,13 15.5,15.5 13,21 10.5,15.5 5,13 10.5,10.5" fill="none" stroke="${a}" stroke-width="1.4"/><circle cx="13" cy="13" r="2.2" fill="${k}"/>`, 13, 13);
+        } else if (style === 'pixel') {
+            defBody = `<path d="M3 2h4v3h3v3h3v3h3v3h3v4h-6v4h-3v-4H7v3H3z" fill="${fillBg}"/><path d="M4 3h2v3h3v3h3v3h3v3h3v2h-6v4h-1v-4H6v3H4z" fill="${b}"/><rect x="4" y="3" width="2" height="2" fill="${a}"/>`;
+            dx = 4; dy = 3;
+            ptr = entry(`<path d="M7 1h4v7h3v1h3v1h3v2h2v7h-1v3h-2v2H9v-2H7v-2H5v-2H3v-4h2v-1h2z" fill="${fillBg}"/><path d="M8 2h2v9h1V9h2v2h1v-1h2v2h1v-1h2v2h1v6h-1v2h-2v1h-7v-2H8v-2H6v-2H4v-2h2v2h2z" fill="${b}"/><rect x="8" y="2" width="2" height="2" fill="${a}"/><rect x="10" y="13" width="7" height="7" fill="${a}"/>`, 9, 2);
+        } else if (style === 'neon') {
+            defBody = `<path d="M4 3L20 12L12.5 14L10 21.5Z" fill="${fillBg}" stroke="${b}" stroke-width="2" stroke-linejoin="round"/><path d="M6.2 5.7L17.2 11.9L11.6 13.4L9.9 18.6Z" fill="${a}" fill-opacity="0.88"/>`;
+            dx = 4; dy = 3;
+            ptr = entry(`<path d="M9 2a2 2 0 0 1 2 2v6.2h1.2a2 2 0 0 1 1.9 1.2h1a2 2 0 0 1 1.9 1.2h.9a2 2 0 0 1 2 2v3.6c0 3.2-2.2 5.8-5.4 5.8h-3.6c-2.2 0-3.9-1.2-5.1-3.1l-2.8-4.5a1.8 1.8 0 0 1 2.9-2.1L7 15.5V4a2 2 0 0 1 2-2Z" fill="${fillBg}" stroke="${b}" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 4v11.5M12.2 11.5v3.5M15 12.6v2.8M17.8 13.8v2.4" stroke="${a}" stroke-width="1.4" stroke-linecap="round"/><circle cx="9" cy="4" r="1.4" fill="${k}"/>`, 9, 2);
+        } else if (style === 'dot') {
+            defBody = `<circle cx="13" cy="13" r="6.5" fill="none" stroke="${fillBg}" stroke-width="3.2"/><circle cx="13" cy="13" r="6.5" fill="none" stroke="${a}" stroke-width="1.8"/><circle cx="13" cy="13" r="2.8" fill="${b}"/>`;
+            dx = 13; dy = 13;
+            ptr = entry(`<circle cx="13" cy="13" r="8.5" fill="${b}" fill-opacity="0.22" stroke="${fillBg}" stroke-width="3.4"/><circle cx="13" cy="13" r="8.5" fill="none" stroke="${b}" stroke-width="2"/><circle cx="13" cy="13" r="3.4" fill="${a}"/>`, 13, 13);
+        } else {
+            defBody = `<path d="M3 3L19.5 10.5L12.2 13L9.8 20.5Z" fill="${fillBg}" stroke="${k}" stroke-width="1.6" stroke-linejoin="round"/><path d="M5.4 5.4L16.3 10.4L11 12.2L9.3 17.4Z" fill="${a}"/><rect x="14.5" y="15.5" width="4" height="4" rx="0.8" fill="${b}" stroke="${fillBg}" stroke-width="1"/>`;
+            dx = 3; dy = 3;
+            ptr = entry(`<path d="M9 2a2 2 0 0 1 2 2v6.2h1.2a2 2 0 0 1 1.9 1.2h1a2 2 0 0 1 1.9 1.2h.9a2 2 0 0 1 2 2v3.6c0 3.2-2.2 5.8-5.4 5.8h-3.6c-2.2 0-3.9-1.2-5.1-3.1l-2.8-4.5a1.8 1.8 0 0 1 2.9-2.1L7 15.5V4a2 2 0 0 1 2-2Z" fill="${a}" stroke="${fillBg}" stroke-width="1.8" stroke-linejoin="round"/><rect x="8.8" y="19.2" width="7.2" height="2.6" rx="0.9" fill="${b}" stroke="${fillBg}" stroke-width="0.9"/><circle cx="9" cy="4.2" r="1.2" fill="${k}"/>`, 9, 2);
         }
-        if (style === 'pixel') {
-            return {
-                def: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 26 26" shape-rendering="crispEdges"><path d="M3 2h4v3h3v3h3v3h3v3h3v4h-6v4h-3v-4H7v3H3z" fill="${fillBg}"/><path d="M4 3h2v3h3v3h3v3h3v3h3v2h-6v4h-1v-4H6v3H4z" fill="${b}"/><rect x="4" y="3" width="2" height="2" fill="${a}"/></svg>`),
-                ptr: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 26 26" shape-rendering="crispEdges"><path d="M4 2h5v4h4v4h4v4h4v4h-6v4h-4v-4H8v3H4z" fill="${fillBg}"/><path d="M5 3h3v4h4v4h4v4h4v2h-6v4h-2v-4H7v3H5z" fill="${a}"/><rect x="5" y="3" width="3" height="3" fill="${b}"/></svg>`),
-                dx: h(4), dy: h(3), px: h(5), py: h(3),
-            };
-        }
-        if (style === 'neon') {
-            return {
-                def: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 26 26"><path d="M4 3L20 12L12.5 14L10 21.5Z" fill="${fillBg}" stroke="${b}" stroke-width="2" stroke-linejoin="round"/><path d="M6.2 5.7L17.2 11.9L11.6 13.4L9.9 18.6Z" fill="${a}" fill-opacity="0.88"/></svg>`),
-                ptr: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 26 26"><path d="M4 3L20 12L12.5 14L10 21.5Z" fill="${b}" stroke="${k}" stroke-width="1.6" stroke-linejoin="round"/><circle cx="19" cy="19" r="3.6" fill="${a}" stroke="${fillBg}" stroke-width="1.4"/></svg>`),
-                dx: h(4), dy: h(3), px: h(4), py: h(3),
-            };
-        }
-        if (style === 'dot') {
-            return {
-                def: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 26 26"><circle cx="13" cy="13" r="6.5" fill="none" stroke="${a}" stroke-width="1.8"/><circle cx="13" cy="13" r="2.8" fill="${b}"/></svg>`),
-                ptr: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 26 26"><circle cx="13" cy="13" r="8.5" fill="${b}" fill-opacity="0.22" stroke="${b}" stroke-width="2"/><circle cx="13" cy="13" r="3.4" fill="${a}"/></svg>`),
-                dx: h(13), dy: h(13), px: h(13), py: h(13),
-            };
-        }
-        // cassette (default Grid tactical arrow)
+
+        const badgeBg = isPixel
+            ? `<rect x="14" y="14" width="11" height="11" fill="${fillBg}"/><rect x="15" y="15" width="9" height="9" fill="${fillBg}" stroke="${b}" stroke-width="1.5"/>`
+            : `<circle cx="19.5" cy="19.5" r="5.2" fill="${fillBg}" stroke="${b}" stroke-width="1.4"/>`;
+        const progress = entry(`${defBody}${badgeBg}${isPixel
+            ? `<rect x="17" y="17" width="3" height="2" fill="${a}"/><rect x="20" y="19" width="2" height="3" fill="${k}"/>`
+            : `<path d="M19.5 16.5 A3 3 0 0 1 22.5 19.5" fill="none" stroke="${a}" stroke-width="1.9" stroke-linecap="round"/><circle cx="19.5" cy="19.5" r="1.1" fill="${k}"/>`}`, dx, dy);
+        const help = entry(`${defBody}${badgeBg}${isPixel
+            ? `<rect x="17" y="16" width="5" height="1.5" fill="${a}"/><rect x="20.5" y="17" width="1.5" height="2" fill="${a}"/><rect x="18.5" y="18.5" width="2" height="2" fill="${a}"/><rect x="18.5" y="21.5" width="2" height="1.5" fill="${k}"/>`
+            : `<path d="M17.9 18.1a1.65 1.65 0 0 1 3.3 0c0 1-1.65 1.2-1.65 2.1" fill="none" stroke="${a}" stroke-width="1.6" stroke-linecap="round"/><circle cx="19.55" cy="22.1" r="0.9" fill="${k}"/>`}`, dx, dy);
+        const copy = entry(`${defBody}${badgeBg}${isPixel
+            ? `<rect x="18.7" y="16" width="1.6" height="7" fill="${a}"/><rect x="16" y="18.7" width="7" height="1.6" fill="${a}"/>`
+            : `<line x1="19.5" y1="16.8" x2="19.5" y2="22.2" stroke="${a}" stroke-width="1.8" stroke-linecap="round"/><line x1="16.8" y1="19.5" x2="22.2" y2="19.5" stroke="${a}" stroke-width="1.8" stroke-linecap="round"/>`}`, dx, dy);
+
+        const textInner = isPixel
+            ? `<path d="M8 3h10v4h-3v12h3v4H8v-4h3V7H8z" fill="${fillBg}"/><path d="M9 4h8v2h-3v14h3v2H9v-2h3V6H9z" fill="${b}"/><rect x="12" y="12" width="2" height="2" fill="${a}"/>`
+            : `<path d="M9 4.5H17M13 4.5V21.5M9 21.5H17" fill="none" stroke="${fillBg}" stroke-width="4.2" stroke-linecap="round"/><path d="M9 4.5H17M9 21.5H17" fill="none" stroke="${b}" stroke-width="2" stroke-linecap="round"/><line x1="13" y1="4.5" x2="13" y2="21.5" stroke="${a}" stroke-width="2" stroke-linecap="round"/><line x1="10.5" y1="13" x2="15.5" y2="13" stroke="${k}" stroke-width="1.4" stroke-linecap="round"/>`;
+        const text = entry(textInner, 13, 13);
+        const verticalText = entry(`<g transform="rotate(90 13 13)">${textInner}</g>`, 13, 13);
+
+        const grab = entry(isPixel
+            ? `<path d="M6 5h3v2h1V4h3v2h1V4h3v3h1V6h3v10h-1v4h-2v2H8v-2H6v-3H4v-5h2z" fill="${fillBg}"/><path d="M7 6h1v7h1V5h1v7h1V5h1v7h1V7h1v6h1V8h1v8h-1v3h-2v2H9v-2H7v-3H5v-3h2z" fill="${b}"/><rect x="8" y="14" width="7" height="5" fill="${a}"/>`
+            : `<path d="M7 12.5V6.8a1.4 1.4 0 0 1 2.8 0V11V4.8a1.4 1.4 0 0 1 2.8 0V11V5.6a1.4 1.4 0 0 1 2.8 0V11.5V8a1.4 1.4 0 0 1 2.8 0v8.2c0 3.4-2.3 5.8-5.6 5.8h-2.1c-2.6 0-4.7-1.5-5.6-3.9L3.5 14a1.4 1.4 0 0 1 2.4-1.4Z" fill="${style === 'neon' ? fillBg : a}" stroke="${style === 'neon' ? b : fillBg}" stroke-width="1.8" stroke-linejoin="round"/><path d="M9.8 10.5v2M12.6 10.5v2M15.4 11v2" stroke="${style === 'neon' ? a : b}" stroke-width="1.4" stroke-linecap="round"/><circle cx="12.6" cy="17.5" r="1.4" fill="${k}"/>`, 13, 13);
+
+        const grabbing = entry(isPixel
+            ? `<path d="M5 9h14v2h2v7h-2v3h-2v2H9v-2H7v-2H5v-3H4v-4h1z" fill="${fillBg}"/><path d="M6 10h12v2h2v5h-2v3h-2v1H9v-2H7v-3H5v-3h1z" fill="${a}"/><rect x="8" y="10" width="2" height="4" fill="${b}"/><rect x="11" y="10" width="2" height="4" fill="${b}"/><rect x="14" y="10" width="2" height="4" fill="${b}"/>`
+            : `<path d="M7.5 11.2a1.7 1.7 0 0 1 3.4 0v-.6a1.7 1.7 0 0 1 3.4 0v.4a1.65 1.65 0 0 1 3.3 0v1a1.5 1.5 0 0 1 2.4 1.2v3c0 3.3-2.3 5.8-5.6 5.8h-2.8c-2.6 0-4.8-1.6-5.5-4.1L5.2 14.5a1.5 1.5 0 0 1 2.3-1.6Z" fill="${style === 'neon' ? fillBg : b}" stroke="${style === 'neon' ? b : fillBg}" stroke-width="1.8" stroke-linejoin="round"/><path d="M10.9 10.6v3.2M14.3 10.6v3.2M17.5 11.4v2.6" stroke="${a}" stroke-width="1.6" stroke-linecap="round"/><rect x="9.5" y="16.2" width="6.5" height="2.4" rx="1" fill="${a}"/>`, 13, 13);
+
+        const wait = entry(isPixel
+            ? `<path d="M5 3h16v4h-2v3h-2v2h-2v2h2v2h2v3h2v4H5v-4h2v-3h2v-2h2v-2H9v-2H7V7H5z" fill="${fillBg}"/><rect x="6" y="4" width="14" height="2" fill="${b}"/><rect x="6" y="20" width="14" height="2" fill="${b}"/><path d="M8 6h10v3h-2v2h-2v4h2v2h2v3H8v-3h2v-2h2v-4h-2V9H8z" fill="${k}"/><path d="M9 7h8v2h-2v1h-4V9H9zM10 18h6v2h-6z" fill="${a}"/>`
+            : (style === 'reticle' || style === 'dot'
+                ? `<circle cx="13" cy="13" r="8.5" fill="${fillBg}" fill-opacity="0.88" stroke="${b}" stroke-width="2" stroke-dasharray="5 3"/><path d="M13 4.5 A8.5 8.5 0 0 1 21.5 13" fill="none" stroke="${a}" stroke-width="2.6" stroke-linecap="round"/><circle cx="13" cy="13" r="2.3" fill="${k}"/>`
+                : `<path d="M7 3.5H19V6.5L15 12V14L19 19.5V22.5H7V19.5L11 14V12L7 6.5Z" fill="${fillBg}" stroke="${b}" stroke-width="1.8" stroke-linejoin="round"/><path d="M9.5 6H16.5L13.6 10.2H12.4Z" fill="${a}"/><path d="M13 15.2L16.5 20H9.5Z" fill="${a}"/><line x1="6" y1="3.5" x2="20" y2="3.5" stroke="${k}" stroke-width="2" stroke-linecap="round"/><line x1="6" y1="22.5" x2="20" y2="22.5" stroke="${k}" stroke-width="2" stroke-linecap="round"/>`), 13, 13);
+
+        const notAllowed = entry(isPixel
+            ? `<path d="M8 3h10v2h3v3h2v10h-2v3h-3v2H8v-2H5v-3H3V8h2V5h3z" fill="${fillBg}"/><path d="M9 4h8v2h3v3h2v8h-2v3h-3v2H9v-2H6v-3H4V9h2V6h3z" fill="${a}"/><path d="M9 7h8v2h2v8h-2v2H9v-2H7V9h2z" fill="${fillBg}"/><path d="M7 18h2v-2h2v-2h2v-2h2v-2h2V8h2v2h-2v2h-2v2h-2v2h-2v2H9v2H7z" fill="${b}"/>`
+            : `<circle cx="13" cy="13" r="8.5" fill="${fillBg}" fill-opacity="0.78" stroke="${fillBg}" stroke-width="3.6"/><circle cx="13" cy="13" r="8.5" fill="none" stroke="${a}" stroke-width="2.4"/><line x1="7.2" y1="18.8" x2="18.8" y2="7.2" stroke="${fillBg}" stroke-width="4"/><line x1="7.2" y1="18.8" x2="18.8" y2="7.2" stroke="${b}" stroke-width="2.3" stroke-linecap="round"/>`, 13, 13);
+
+        const move = entry(isPixel
+            ? `<path d="M13 1l5 5h-3v5h5V8l5 5-5 5v-3h-5v5h3l-5 5-5-5h3v-5H6v3l-5-5 5-5v3h5V6H8z" fill="${fillBg}"/><path d="M13 3l3 3h-2v6h6v-2l3 3-3 3v-2h-6v6h2l-3 3-3-3h2v-6H6v2l-3-3 3-3v2h6V6h-2z" fill="${b}"/><rect x="11.5" y="11.5" width="3" height="3" fill="${a}"/>`
+            : `<path d="M13 3V23M3 13H23M13 3L9.5 6.8M13 3L16.5 6.8M13 23L9.5 19.2M13 23L16.5 19.2M3 13L6.8 9.5M3 13L6.8 16.5M23 13L19.2 9.5M23 13L19.2 16.5" fill="none" stroke="${fillBg}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M13 4.2V21.8M4.2 13H21.8" stroke="${b}" stroke-width="1.9" stroke-linecap="round"/><path d="M13 3L9.5 6.8H16.5ZM13 23L9.5 19.2H16.5ZM3 13L6.8 9.5V16.5ZM23 13L19.2 9.5V16.5Z" fill="${a}"/><circle cx="13" cy="13" r="1.9" fill="${k}"/>`, 13, 13);
+
+        const crosshair = entry(isPixel
+            ? `<rect x="11" y="2" width="4" height="8" fill="${fillBg}"/><rect x="11" y="16" width="4" height="8" fill="${fillBg}"/><rect x="2" y="11" width="8" height="4" fill="${fillBg}"/><rect x="16" y="11" width="8" height="4" fill="${fillBg}"/><rect x="12" y="3" width="2" height="6" fill="${a}"/><rect x="12" y="17" width="2" height="6" fill="${a}"/><rect x="3" y="12" width="6" height="2" fill="${a}"/><rect x="17" y="12" width="6" height="2" fill="${a}"/><rect x="11" y="11" width="4" height="4" fill="${fillBg}"/><rect x="12" y="12" width="2" height="2" fill="${b}"/>`
+            : `<path d="M13 2V9M13 17V24M2 13H9M17 13H24" stroke="${fillBg}" stroke-width="3.8" stroke-linecap="round"/><circle cx="13" cy="13" r="5" fill="none" stroke="${fillBg}" stroke-width="3"/><circle cx="13" cy="13" r="5" fill="none" stroke="${b}" stroke-width="1.4"/><path d="M13 2.5V9M13 17V23.5M2.5 13H9M17 13H23.5" stroke="${a}" stroke-width="1.9" stroke-linecap="round"/><circle cx="13" cy="13" r="1.6" fill="${k}"/>`, 13, 13);
+
+        const ewInner = isPixel
+            ? `<path d="M1 13l6-6v4h4V7h4v4h4V7l6 6-6 6v-4h-4v4h-4v-4H7v4z" fill="${fillBg}"/><path d="M3 13l4-4v3h5V8h2v4h5V9l4 4-4 4v-3h-5v4h-2v-4H7v3z" fill="${a}"/><rect x="12" y="8" width="2" height="10" fill="${b}"/>`
+            : `<path d="M3 13H23M3 13L7.5 8.5M3 13L7.5 17.5M23 13L18.5 8.5M23 13L18.5 17.5M13 7.5V18.5" fill="none" stroke="${fillBg}" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/><line x1="5" y1="13" x2="21" y2="13" stroke="${b}" stroke-width="2" stroke-linecap="round"/><line x1="13" y1="7.5" x2="13" y2="18.5" stroke="${k}" stroke-width="1.7" stroke-linecap="round"/><path d="M3 13L7.8 8.4V17.6ZM23 13L18.2 8.4V17.6Z" fill="${a}"/>`;
+        const ewResize = entry(ewInner, 13, 13);
+        const nsResize = entry(`<g transform="rotate(90 13 13)">${ewInner}</g>`, 13, 13);
+        const nwseResize = entry(isPixel
+            ? `<path d="M3 3h9l-3 3 11 11 3-3v9h-9l3-3L6 9l-3 3z" fill="${fillBg}"/><path d="M4 4h6l-2 2 12 12 2-2v6h-6l2-2L6 8 4 10z" fill="${a}"/><rect x="11" y="11" width="4" height="4" fill="${b}"/>`
+            : `<g transform="rotate(45 13 13)">${ewInner}</g>`, 13, 13);
+        const neswResize = entry(isPixel
+            ? `<path d="M23 3h-9l3 3L6 17l-3-3v9h9l-3-3L20 9l3 3z" fill="${fillBg}"/><path d="M22 4h-6l2 2L6 18l-2-2v6h6l-2-2L20 8l2 2z" fill="${a}"/><rect x="11" y="11" width="4" height="4" fill="${b}"/>`
+            : `<g transform="rotate(-45 13 13)">${ewInner}</g>`, 13, 13);
+
+        const zoomBase = isPixel
+            ? `<path d="M6 3h10v2h3v3h2v8h-1v2h4v4h-2v2h-4v-4h-2v1H6v-2H3v-3H1V8h2V5h3z" fill="${fillBg}"/><path d="M7 4h8v2h3v3h2v6h-2v3h-3v2H7v-2H4v-3H2V9h2V6h3z" fill="${b}"/><rect x="6" y="6" width="10" height="10" fill="${fillBg}"/><rect x="17" y="17" width="5" height="5" fill="${a}"/>`
+            : `<path d="M16.2 16.2L22.5 22.5" stroke="${fillBg}" stroke-width="5.2" stroke-linecap="round"/><circle cx="11" cy="11" r="7.5" fill="${fillBg}" fill-opacity="0.86" stroke="${fillBg}" stroke-width="3.6"/><line x1="16.2" y1="16.2" x2="22.5" y2="22.5" stroke="${b}" stroke-width="2.6" stroke-linecap="round"/><circle cx="11" cy="11" r="7.2" fill="none" stroke="${b}" stroke-width="2"/>`;
+        const zoomIn = entry(`${zoomBase}${isPixel
+            ? `<rect x="10" y="7.5" width="2" height="7" fill="${a}"/><rect x="7.5" y="10" width="7" height="2" fill="${a}"/>`
+            : `<line x1="11" y1="7.6" x2="11" y2="14.4" stroke="${a}" stroke-width="2" stroke-linecap="round"/><line x1="7.6" y1="11" x2="14.4" y2="11" stroke="${a}" stroke-width="2" stroke-linecap="round"/>`}`, 11, 11);
+        const zoomOut = entry(`${zoomBase}${isPixel
+            ? `<rect x="7.5" y="10" width="7" height="2" fill="${a}"/>`
+            : `<line x1="7.6" y1="11" x2="14.4" y2="11" stroke="${a}" stroke-width="2" stroke-linecap="round"/>`}`, 11, 11);
+
+        const def = entry(defBody, dx, dy);
         return {
-            def: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 26 26"><path d="M3 3L19.5 10.5L12.2 13L9.8 20.5Z" fill="${fillBg}" stroke="${k}" stroke-width="1.6" stroke-linejoin="round"/><path d="M5.4 5.4L16.3 10.4L11 12.2L9.3 17.4Z" fill="${a}"/><rect x="14.5" y="15.5" width="4" height="4" rx="0.8" fill="${b}" stroke="${fillBg}" stroke-width="1"/></svg>`),
-            ptr: svgUri(`<svg xmlns="http://www.w3.org/2000/svg" width="${s}" height="${s}" viewBox="0 0 26 26"><path d="M3 3L19.5 10.5L12.2 13L9.8 20.5Z" fill="${b}" stroke="${fillBg}" stroke-width="1.8" stroke-linejoin="round"/><path d="M5.4 5.4L16.3 10.4L11 12.2L9.3 17.4Z" fill="${a}"/><circle cx="19" cy="19" r="3" fill="${k}" stroke="${fillBg}" stroke-width="1.2"/></svg>`),
-            dx: h(3), dy: h(3), px: h(3), py: h(3),
+            default: def,
+            pointer: ptr,
+            text,
+            'vertical-text': verticalText,
+            grab,
+            grabbing,
+            wait,
+            progress,
+            'not-allowed': notAllowed,
+            move,
+            crosshair,
+            'ew-resize': ewResize,
+            'ns-resize': nsResize,
+            'nwse-resize': nwseResize,
+            'nesw-resize': neswResize,
+            'zoom-in': zoomIn,
+            'zoom-out': zoomOut,
+            help,
+            copy,
+            // Backwards-compatible aliases
+            def: def.u,
+            ptr: ptr.u,
+            dx: def.x,
+            dy: def.y,
+            px: ptr.x,
+            py: ptr.y,
         };
+    }
+
+    function teardownCursorMapper() {
+        const st = window.__gridCursorState;
+        if (!st) return;
+        try {
+            if (st.observer) st.observer.disconnect();
+            if (st.activeEl && st.activeEl.removeAttribute) st.activeEl.removeAttribute('data-c-m');
+            if (st.onOver) document.removeEventListener('pointerover', st.onOver, true);
+            if (st.onAction) {
+                document.removeEventListener('pointerdown', st.onAction, true);
+                document.removeEventListener('pointerup', st.onAction, true);
+                document.removeEventListener('dragstart', st.onAction, true);
+                document.removeEventListener('dragend', st.onAction, true);
+            }
+            if (st.onLeave) document.documentElement.removeEventListener('pointerleave', st.onLeave, true);
+            if (st.shadowRoots) {
+                st.shadowRoots.forEach(r => {
+                    const se = r.getElementById && r.getElementById('grid-cursor-style');
+                    if (se) se.remove();
+                });
+                st.shadowRoots.clear();
+            }
+        } catch (_) {}
+        delete window.__gridCursorState;
+    }
+
+    function syncShadowCursorStyles(css) {
+        const st = window.__gridCursorState;
+        if (!st || !st.shadowRoots) return;
+        st.shadowRoots.forEach(root => {
+            if (!root || (root.host && !root.host.isConnected)) {
+                st.shadowRoots.delete(root);
+                return;
+            }
+            let se = root.getElementById ? root.getElementById('grid-cursor-style') : null;
+            if (!se) {
+                se = document.createElement('style');
+                se.id = 'grid-cursor-style';
+                root.appendChild(se);
+            }
+            if (se.textContent !== css) se.textContent = css;
+        });
+    }
+
+    function installCursorMapper() {
+        if (window.__gridCursorState) return;
+        const st = {
+            activeEl: null,
+            observer: null,
+            shadowRoots: new Set(),
+            css: '',
+            syncing: false,
+            rafId: 0,
+            onOver: null,
+            onAction: null,
+            onLeave: null,
+        };
+        function clearActive() {
+            if (st.observer) st.observer.disconnect();
+            if (st.activeEl && st.activeEl.removeAttribute) {
+                st.activeEl.removeAttribute('data-c-m');
+            }
+            st.activeEl = null;
+        }
+        function ensureShadowStyle(el) {
+            if (!el || !el.getRootNode) return;
+            const root = el.getRootNode();
+            if (root && root.nodeType === 11 && !st.shadowRoots.has(root)) {
+                st.shadowRoots.add(root);
+                let se = root.getElementById ? root.getElementById('grid-cursor-style') : null;
+                if (!se) {
+                    se = document.createElement('style');
+                    se.id = 'grid-cursor-style';
+                    root.appendChild(se);
+                }
+                if (st.css && se.textContent !== st.css) se.textContent = st.css;
+            }
+        }
+        function syncCursor(el) {
+            if (!el || el.nodeType !== 1 || st.syncing) return;
+            st.syncing = true;
+            try {
+                const had = el.getAttribute('data-c-m');
+                if (had !== null) el.removeAttribute('data-c-m');
+                const cur = (getComputedStyle(el).cursor || '').trim().toLowerCase();
+                if (cur === 'none' || cur.startsWith('url(')) {
+                    // Preserve fullscreen video/game cursor:none and custom url(...) cursors.
+                } else {
+                    const mapped = CURSOR_KEYWORD_MAP[cur];
+                    if (mapped) el.setAttribute('data-c-m', mapped);
+                }
+            } catch (_) {
+            } finally {
+                st.syncing = false;
+            }
+        }
+        st.observer = typeof MutationObserver === 'function'
+            ? new MutationObserver(() => {
+                if (st.activeEl) syncCursor(st.activeEl);
+            })
+            : null;
+        st.onOver = (e) => {
+            let t = (e.composedPath && e.composedPath()[0]) || e.target;
+            while (t && t.nodeType !== 1) t = t.parentNode;
+            if (!t || t === document.documentElement) {
+                clearActive();
+                return;
+            }
+            if (t !== st.activeEl) {
+                clearActive();
+                st.activeEl = t;
+                ensureShadowStyle(t);
+                if (st.observer) {
+                    st.observer.observe(t, {
+                        attributes: true,
+                        attributeFilter: ['style', 'class', 'disabled', 'aria-disabled'],
+                        subtree: false,
+                    });
+                }
+            }
+            syncCursor(t);
+        };
+        st.onAction = () => {
+            if (st.activeEl) syncCursor(st.activeEl);
+            if (!st.rafId && window.requestAnimationFrame) {
+                st.rafId = window.requestAnimationFrame(() => {
+                    st.rafId = 0;
+                    if (st.activeEl) syncCursor(st.activeEl);
+                });
+            }
+        };
+        st.onLeave = () => clearActive();
+        document.addEventListener('pointerover', st.onOver, true);
+        document.addEventListener('pointerdown', st.onAction, true);
+        document.addEventListener('pointerup', st.onAction, true);
+        document.addEventListener('dragstart', st.onAction, true);
+        document.addEventListener('dragend', st.onAction, true);
+        document.documentElement.addEventListener('pointerleave', st.onLeave, true);
+        window.__gridCursorState = st;
     }
 
     function applyCursor(themeObj) {
@@ -213,25 +502,41 @@
         const existing = document.getElementById('grid-cursor-style');
         if (cfg.cursorStyle === 'system') {
             if (existing) existing.remove();
+            teardownCursorMapper();
             return cfg;
         }
         const svgs = buildCursorSvgs(cfg.cursorStyle, cfg.cursorPx, cfg.accent, cfg.accent2, cfg.bg, cfg.ink);
+        const vars = CURSOR_VAR_MAP.map(([k, v, fb]) => {
+            const c = svgs[k];
+            return `--c-${v}: url("${c.u}") ${c.x} ${c.y}, ${fb};`;
+        }).join(' ');
+        const attrRules = CURSOR_VAR_MAP.map(([k, v]) => `:not(#__c0):not(#__c1)[data-c-m="${k}"] { cursor: var(--c-${v}) !important; }`).join('\n  ');
         const css = `@media (hover: hover) and (pointer: fine) {
-  html, body { cursor: url("${svgs.def}") ${svgs.dx} ${svgs.dy}, auto; }
-  a, button, [role="button"], select, summary, label, .tab, .bm-chip, .dial-tile, .ag-starter, .ag-src-chip, .ag-muse-chip, .pm-item, .pm-theme-chip, .mode-opt, .fx-chip, .ts-chip, .scope-chip, .v-tab, .nav-pill, .btn-tac, .toggle-pill, .ag-mini-btn, .hl-card, .arcade-card {
-    cursor: url("${svgs.ptr}") ${svgs.px} ${svgs.py}, pointer;
+  :root, :host { ${vars} }
+  html, body { cursor: var(--c-d); }
+  a[href], button:not(:disabled), [role="button"]:not([aria-disabled="true"]), select:not(:disabled), summary, label[for], input[type="button"], input[type="submit"], input[type="reset"], input[type="checkbox"], input[type="radio"], input[type="range"], input[type="color"], input[type="file"] {
+    cursor: var(--c-p);
   }
-  input[type="text"], input[type="search"], input[type="password"], input:not([type]), textarea, [contenteditable="true"] {
-    cursor: text;
+  button:disabled, input:disabled, select:disabled, textarea:disabled, [aria-disabled="true"] {
+    cursor: var(--c-na);
+  }
+  input[type="text"], input[type="search"], input[type="url"], input[type="email"], input[type="password"], input[type="number"], input[type="tel"], input:not([type]), textarea, [contenteditable="true"], [contenteditable=""] {
+    cursor: var(--c-t);
   }
   body.bg-dragging, body.bg-dragging * {
-    cursor: grabbing;
+    cursor: var(--c-gb) !important;
   }
+  ${attrRules}
 }`;
         const styleEl = existing || document.createElement('style');
         styleEl.id = 'grid-cursor-style';
         styleEl.textContent = css;
-        if (!existing && document.head) document.head.appendChild(styleEl);
+        if (!existing && (document.head || document.documentElement)) {
+            (document.head || document.documentElement).appendChild(styleEl);
+        }
+        installCursorMapper();
+        if (window.__gridCursorState) window.__gridCursorState.css = css;
+        syncShadowCursorStyles(css);
         return cfg;
     }
 
@@ -524,6 +829,7 @@
         hexToRgba,
         resolveConfig,
         applyThemePalette,
+        buildCursorSvgs,
         applyCursor,
         createTrailEngine,
     };

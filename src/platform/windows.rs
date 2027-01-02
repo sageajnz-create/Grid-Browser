@@ -161,7 +161,7 @@ pub fn refresh_adblock(webview: &WebView, shared: &Arc<RwLock<SharedBlockerState
             let _ = core.RemoveScriptToExecuteOnDocumentCreated(&HSTRING::from(old_id.as_str()));
         }
     }
-    let (enabled, cosmetic, block_popups, wl) = shared
+    let (enabled, cosmetic, block_popups, wl, web_cursor_script) = shared
         .read()
         .map(|g| {
             (
@@ -169,9 +169,10 @@ pub fn refresh_adblock(webview: &WebView, shared: &Arc<RwLock<SharedBlockerState
                 g.cosmetic_filtering,
                 g.block_popups,
                 g.whitelisted_domains.clone(),
+                g.web_cursor_script.clone(),
             )
         })
-        .unwrap_or((true, true, true, Default::default()));
+        .unwrap_or((true, true, true, Default::default(), String::new()));
     let mut script = String::new();
     if enabled {
         script.push_str(&AdBlocker::yt_early_prune_script(&wl));
@@ -181,6 +182,9 @@ pub fn refresh_adblock(webview: &WebView, shared: &Arc<RwLock<SharedBlockerState
     }
     if block_popups {
         script.push_str(&AdBlocker::popup_shield_script(&wl));
+    }
+    if !web_cursor_script.is_empty() {
+        script.push_str(&web_cursor_script);
     }
     if script.is_empty() {
         return;

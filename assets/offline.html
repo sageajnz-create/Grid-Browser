@@ -311,7 +311,15 @@
         <button class="dpad-btn" data-dir="right" type="button" title="Right">▶</button>
     </div>
 
+<script>/*GRID_FX_JS*/</script>
 <script>
+    const INITIAL_THEME = /*THEME_JSON*/{};
+    window.__applyTheme = (t) => {
+        if (!window.__gridFx) return;
+        window.__gridFx.applyThemePalette(t || INITIAL_THEME);
+        window.__gridFx.applyCursor(t || INITIAL_THEME);
+    };
+    window.__applyTheme(INITIAL_THEME);
     window.__GRID_HIGH_SCORE = /*HIGH_SCORE*/0;
     const retryUrl = /*RETRY_URL_JSON*/"https://www.google.com";
     document.getElementById('retry-btn').addEventListener('click', () => {

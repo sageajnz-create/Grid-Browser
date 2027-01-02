@@ -85,6 +85,8 @@ const SPLIT_DIVIDER_HTML: &str = r##"<!DOCTYPE html>
 <script>
     var geom = { x: 0, avail: 0 };
     window.__dividerGeom = function(x, avail) { geom.x = x; geom.avail = avail; };
+    window.__applyDividerCursor = function(c) { document.body.style.cursor = c || 'ew-resize'; };
+    if (window.__pendingDividerCursor) { window.__applyDividerCursor(window.__pendingDividerCursor); }
     var dragging = false, grab = 0;
     var rafId = 0, pendingX = null;
     function post(o) { if (window.ipc) window.ipc.postMessage(JSON.stringify(o)); }
@@ -1032,6 +1034,7 @@ fn prebaked_offline_base() -> &'static str {
     static BASE: OnceLock<String> = OnceLock::new();
     BASE.get_or_init(|| {
         OFFLINE_HTML
+            .replace("/*GRID_FX_JS*/", FX_JS)
             .replace("/*PACMAN_CSS*/", PACMAN_CSS)
             .replace("/*PACMAN_JS*/", PACMAN_JS)
             .replace("/*ARCADE_BG_DATA_URI*/", arcade_bg_data_uri())
@@ -1098,10 +1101,10 @@ fn encode_svg_data_uri(svg: &str) -> String {
     out
 }
 
-fn build_web_cursor_inject_js(s: &state::Settings) -> String {
+fn build_cursor_css_values(s: &state::Settings) -> Option<Vec<(&'static str, &'static str, &'static str, String)>> {
     let raw_style = state::normalize_cursor_style(&s.cursor_style);
-    if !s.cursor_on_web || raw_style == "system" {
-        return r#"(function(){var e=document.getElementById('c_style_9f');if(e)e.remove();})();"#.to_string();
+    if raw_style == "system" {
+        return None;
     }
     let raw_theme = s.theme_accent.trim().to_ascii_lowercase();
     let theme_key = match raw_theme.as_str() {
@@ -1157,41 +1160,226 @@ fn build_web_cursor_inject_js(s: &state::Settings) -> String {
         _ => 26,
     };
     let h = |n: f64| -> u32 { ((n * sz as f64) / 26.0).round().clamp(0.0, (sz - 1) as f64) as u32 };
-    let (def_svg, ptr_svg, dx, dy, px, py) = match style {
+    let is_pixel = style == "pixel";
+    let crisp = if is_pixel { r#" shape-rendering="crispEdges""# } else { "" };
+    let wrap = |inner: &str| -> String {
+        let svg = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="{sz}" height="{sz}" viewBox="0 0 26 26"{crisp}>{inner}</svg>"#
+        );
+        encode_svg_data_uri(&svg)
+    };
+    let css_val = |inner: &str, hx: f64, hy: f64, fb: &str| -> String {
+        format!(r#"url("{}") {} {}, {fb}"#, wrap(inner), h(hx), h(hy))
+    };
+
+    let (def_body, dx, dy, ptr_val) = match style {
         "reticle" => (
-            format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{sz}" height="{sz}" viewBox="0 0 26 26"><circle cx="13" cy="13" r="7" fill="none" stroke="{a}" stroke-width="1.8"/><line x1="13" y1="2" x2="13" y2="8" stroke="{b}" stroke-width="1.8"/><line x1="13" y1="18" x2="13" y2="24" stroke="{b}" stroke-width="1.8"/><line x1="2" y1="13" x2="8" y2="13" stroke="{b}" stroke-width="1.8"/><line x1="18" y1="13" x2="24" y2="13" stroke="{b}" stroke-width="1.8"/><circle cx="13" cy="13" r="2" fill="{ink}"/></svg>"#),
-            format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{sz}" height="{sz}" viewBox="0 0 26 26"><circle cx="13" cy="13" r="8" fill="{a}" fill-opacity="0.22" stroke="{b}" stroke-width="2"/><polygon points="13,5 15.5,10.5 21,13 15.5,15.5 13,21 10.5,15.5 5,13 10.5,10.5" fill="none" stroke="{a}" stroke-width="1.4"/><circle cx="13" cy="13" r="2.2" fill="{ink}"/></svg>"#),
-            h(13.0), h(13.0), h(13.0), h(13.0),
+            format!(r#"<circle cx="13" cy="13" r="7" fill="none" stroke="{bg}" stroke-width="3.2"/><circle cx="13" cy="13" r="7" fill="none" stroke="{a}" stroke-width="1.8"/><line x1="13" y1="2" x2="13" y2="8" stroke="{b}" stroke-width="1.8"/><line x1="13" y1="18" x2="13" y2="24" stroke="{b}" stroke-width="1.8"/><line x1="2" y1="13" x2="8" y2="13" stroke="{b}" stroke-width="1.8"/><line x1="18" y1="13" x2="24" y2="13" stroke="{b}" stroke-width="1.8"/><circle cx="13" cy="13" r="2" fill="{ink}"/>"#),
+            13.0, 13.0,
+            css_val(&format!(r#"<circle cx="13" cy="13" r="8" fill="{a}" fill-opacity="0.24" stroke="{bg}" stroke-width="3.2"/><circle cx="13" cy="13" r="8" fill="none" stroke="{b}" stroke-width="2"/><polygon points="13,5 15.5,10.5 21,13 15.5,15.5 13,21 10.5,15.5 5,13 10.5,10.5" fill="none" stroke="{a}" stroke-width="1.4"/><circle cx="13" cy="13" r="2.2" fill="{ink}"/>"#), 13.0, 13.0, "pointer"),
         ),
         "pixel" => (
-            format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{sz}" height="{sz}" viewBox="0 0 26 26" shape-rendering="crispEdges"><path d="M3 2h4v3h3v3h3v3h3v3h3v4h-6v4h-3v-4H7v3H3z" fill="{bg}"/><path d="M4 3h2v3h3v3h3v3h3v3h3v2h-6v4h-1v-4H6v3H4z" fill="{b}"/><rect x="4" y="3" width="2" height="2" fill="{a}"/></svg>"#),
-            format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{sz}" height="{sz}" viewBox="0 0 26 26" shape-rendering="crispEdges"><path d="M4 2h5v4h4v4h4v4h4v4h-6v4h-4v-4H8v3H4z" fill="{bg}"/><path d="M5 3h3v4h4v4h4v4h4v2h-6v4h-2v-4H7v3H5z" fill="{a}"/><rect x="5" y="3" width="3" height="3" fill="{b}"/></svg>"#),
-            h(4.0), h(3.0), h(5.0), h(3.0),
+            format!(r#"<path d="M3 2h4v3h3v3h3v3h3v3h3v4h-6v4h-3v-4H7v3H3z" fill="{bg}"/><path d="M4 3h2v3h3v3h3v3h3v3h3v2h-6v4h-1v-4H6v3H4z" fill="{b}"/><rect x="4" y="3" width="2" height="2" fill="{a}"/>"#),
+            4.0, 3.0,
+            css_val(&format!(r#"<path d="M7 1h4v7h3v1h3v1h3v2h2v7h-1v3h-2v2H9v-2H7v-2H5v-2H3v-4h2v-1h2z" fill="{bg}"/><path d="M8 2h2v9h1V9h2v2h1v-1h2v2h1v-1h2v2h1v6h-1v2h-2v1h-7v-2H8v-2H6v-2H4v-2h2v2h2z" fill="{b}"/><rect x="8" y="2" width="2" height="2" fill="{a}"/><rect x="10" y="13" width="7" height="7" fill="{a}"/>"#), 9.0, 2.0, "pointer"),
         ),
         "neon" => (
-            format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{sz}" height="{sz}" viewBox="0 0 26 26"><path d="M4 3L20 12L12.5 14L10 21.5Z" fill="{bg}" stroke="{b}" stroke-width="2" stroke-linejoin="round"/><path d="M6.2 5.7L17.2 11.9L11.6 13.4L9.9 18.6Z" fill="{a}" fill-opacity="0.88"/></svg>"#),
-            format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{sz}" height="{sz}" viewBox="0 0 26 26"><path d="M4 3L20 12L12.5 14L10 21.5Z" fill="{b}" stroke="{ink}" stroke-width="1.6" stroke-linejoin="round"/><circle cx="19" cy="19" r="3.6" fill="{a}" stroke="{bg}" stroke-width="1.4"/></svg>"#),
-            h(4.0), h(3.0), h(4.0), h(3.0),
+            format!(r#"<path d="M4 3L20 12L12.5 14L10 21.5Z" fill="{bg}" stroke="{b}" stroke-width="2" stroke-linejoin="round"/><path d="M6.2 5.7L17.2 11.9L11.6 13.4L9.9 18.6Z" fill="{a}" fill-opacity="0.88"/>"#),
+            4.0, 3.0,
+            css_val(&format!(r#"<path d="M9 2a2 2 0 0 1 2 2v6.2h1.2a2 2 0 0 1 1.9 1.2h1a2 2 0 0 1 1.9 1.2h.9a2 2 0 0 1 2 2v3.6c0 3.2-2.2 5.8-5.4 5.8h-3.6c-2.2 0-3.9-1.2-5.1-3.1l-2.8-4.5a1.8 1.8 0 0 1 2.9-2.1L7 15.5V4a2 2 0 0 1 2-2Z" fill="{bg}" stroke="{b}" stroke-width="1.8" stroke-linejoin="round"/><path d="M9 4v11.5M12.2 11.5v3.5M15 12.6v2.8M17.8 13.8v2.4" stroke="{a}" stroke-width="1.4" stroke-linecap="round"/><circle cx="9" cy="4" r="1.4" fill="{ink}"/>"#), 9.0, 2.0, "pointer"),
         ),
         "dot" => (
-            format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{sz}" height="{sz}" viewBox="0 0 26 26"><circle cx="13" cy="13" r="6.5" fill="none" stroke="{a}" stroke-width="1.8"/><circle cx="13" cy="13" r="2.8" fill="{b}"/></svg>"#),
-            format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{sz}" height="{sz}" viewBox="0 0 26 26"><circle cx="13" cy="13" r="8.5" fill="{b}" fill-opacity="0.22" stroke="{b}" stroke-width="2"/><circle cx="13" cy="13" r="3.4" fill="{a}"/></svg>"#),
-            h(13.0), h(13.0), h(13.0), h(13.0),
+            format!(r#"<circle cx="13" cy="13" r="6.5" fill="none" stroke="{bg}" stroke-width="3.2"/><circle cx="13" cy="13" r="6.5" fill="none" stroke="{a}" stroke-width="1.8"/><circle cx="13" cy="13" r="2.8" fill="{b}"/>"#),
+            13.0, 13.0,
+            css_val(&format!(r#"<circle cx="13" cy="13" r="8.5" fill="{b}" fill-opacity="0.22" stroke="{bg}" stroke-width="3.4"/><circle cx="13" cy="13" r="8.5" fill="none" stroke="{b}" stroke-width="2"/><circle cx="13" cy="13" r="3.4" fill="{a}"/>"#), 13.0, 13.0, "pointer"),
         ),
         _ => (
-            format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{sz}" height="{sz}" viewBox="0 0 26 26"><path d="M3 3L19.5 10.5L12.2 13L9.8 20.5Z" fill="{bg}" stroke="{ink}" stroke-width="1.6" stroke-linejoin="round"/><path d="M5.4 5.4L16.3 10.4L11 12.2L9.3 17.4Z" fill="{a}"/><rect x="14.5" y="15.5" width="4" height="4" rx="0.8" fill="{b}" stroke="{bg}" stroke-width="1"/></svg>"#),
-            format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{sz}" height="{sz}" viewBox="0 0 26 26"><path d="M3 3L19.5 10.5L12.2 13L9.8 20.5Z" fill="{b}" stroke="{bg}" stroke-width="1.8" stroke-linejoin="round"/><path d="M5.4 5.4L16.3 10.4L11 12.2L9.3 17.4Z" fill="{a}"/><circle cx="19" cy="19" r="3" fill="{ink}" stroke="{bg}" stroke-width="1.2"/></svg>"#),
-            h(3.0), h(3.0), h(3.0), h(3.0),
+            format!(r#"<path d="M3 3L19.5 10.5L12.2 13L9.8 20.5Z" fill="{bg}" stroke="{ink}" stroke-width="1.6" stroke-linejoin="round"/><path d="M5.4 5.4L16.3 10.4L11 12.2L9.3 17.4Z" fill="{a}"/><rect x="14.5" y="15.5" width="4" height="4" rx="0.8" fill="{b}" stroke="{bg}" stroke-width="1"/>"#),
+            3.0, 3.0,
+            css_val(&format!(r#"<path d="M9 2a2 2 0 0 1 2 2v6.2h1.2a2 2 0 0 1 1.9 1.2h1a2 2 0 0 1 1.9 1.2h.9a2 2 0 0 1 2 2v3.6c0 3.2-2.2 5.8-5.4 5.8h-3.6c-2.2 0-3.9-1.2-5.1-3.1l-2.8-4.5a1.8 1.8 0 0 1 2.9-2.1L7 15.5V4a2 2 0 0 1 2-2Z" fill="{a}" stroke="{bg}" stroke-width="1.8" stroke-linejoin="round"/><rect x="8.8" y="19.2" width="7.2" height="2.6" rx="0.9" fill="{b}" stroke="{bg}" stroke-width="0.9"/><circle cx="9" cy="4.2" r="1.2" fill="{ink}"/>"#), 9.0, 2.0, "pointer"),
         ),
     };
-    let def_uri = encode_svg_data_uri(&def_svg);
-    let ptr_uri = encode_svg_data_uri(&ptr_svg);
+
+    let badge_bg = if is_pixel {
+        format!(r#"<rect x="14" y="14" width="11" height="11" fill="{bg}"/><rect x="15" y="15" width="9" height="9" fill="{bg}" stroke="{b}" stroke-width="1.5"/>"#)
+    } else {
+        format!(r#"<circle cx="19.5" cy="19.5" r="5.2" fill="{bg}" stroke="{b}" stroke-width="1.4"/>"#)
+    };
+    let progress_body = format!(
+        "{def_body}{badge_bg}{}",
+        if is_pixel {
+            format!(r#"<rect x="17" y="17" width="3" height="2" fill="{a}"/><rect x="20" y="19" width="2" height="3" fill="{ink}"/>"#)
+        } else {
+            format!(r#"<path d="M19.5 16.5 A3 3 0 0 1 22.5 19.5" fill="none" stroke="{a}" stroke-width="1.9" stroke-linecap="round"/><circle cx="19.5" cy="19.5" r="1.1" fill="{ink}"/>"#)
+        }
+    );
+    let help_body = format!(
+        "{def_body}{badge_bg}{}",
+        if is_pixel {
+            format!(r#"<rect x="17" y="16" width="5" height="1.5" fill="{a}"/><rect x="20.5" y="17" width="1.5" height="2" fill="{a}"/><rect x="18.5" y="18.5" width="2" height="2" fill="{a}"/><rect x="18.5" y="21.5" width="2" height="1.5" fill="{ink}"/>"#)
+        } else {
+            format!(r#"<path d="M17.9 18.1a1.65 1.65 0 0 1 3.3 0c0 1-1.65 1.2-1.65 2.1" fill="none" stroke="{a}" stroke-width="1.6" stroke-linecap="round"/><circle cx="19.55" cy="22.1" r="0.9" fill="{ink}"/>"#)
+        }
+    );
+    let copy_body = format!(
+        "{def_body}{badge_bg}{}",
+        if is_pixel {
+            format!(r#"<rect x="18.7" y="16" width="1.6" height="7" fill="{a}"/><rect x="16" y="18.7" width="7" height="1.6" fill="{a}"/>"#)
+        } else {
+            format!(r#"<line x1="19.5" y1="16.8" x2="19.5" y2="22.2" stroke="{a}" stroke-width="1.8" stroke-linecap="round"/><line x1="16.8" y1="19.5" x2="22.2" y2="19.5" stroke="{a}" stroke-width="1.8" stroke-linecap="round"/>"#)
+        }
+    );
+
+    let text_inner = if is_pixel {
+        format!(r#"<path d="M8 3h10v4h-3v12h3v4H8v-4h3V7H8z" fill="{bg}"/><path d="M9 4h8v2h-3v14h3v2H9v-2h3V6H9z" fill="{b}"/><rect x="12" y="12" width="2" height="2" fill="{a}"/>"#)
+    } else {
+        format!(r#"<path d="M9 4.5H17M13 4.5V21.5M9 21.5H17" fill="none" stroke="{bg}" stroke-width="4.2" stroke-linecap="round"/><path d="M9 4.5H17M9 21.5H17" fill="none" stroke="{b}" stroke-width="2" stroke-linecap="round"/><line x1="13" y1="4.5" x2="13" y2="21.5" stroke="{a}" stroke-width="2" stroke-linecap="round"/><line x1="10.5" y1="13" x2="15.5" y2="13" stroke="{ink}" stroke-width="1.4" stroke-linecap="round"/>"#)
+    };
+    let vtext_inner = format!(r#"<g transform="rotate(90 13 13)">{text_inner}</g>"#);
+
+    let (grab_fill, grab_stroke, grab_mid) = if style == "neon" { (bg, b, a) } else { (a, bg, b) };
+    let grab_inner = if is_pixel {
+        format!(r#"<path d="M6 5h3v2h1V4h3v2h1V4h3v3h1V6h3v10h-1v4h-2v2H8v-2H6v-3H4v-5h2z" fill="{bg}"/><path d="M7 6h1v7h1V5h1v7h1V5h1v7h1V7h1v6h1V8h1v8h-1v3h-2v2H9v-2H7v-3H5v-3h2z" fill="{b}"/><rect x="8" y="14" width="7" height="5" fill="{a}"/>"#)
+    } else {
+        format!(r#"<path d="M7 12.5V6.8a1.4 1.4 0 0 1 2.8 0V11V4.8a1.4 1.4 0 0 1 2.8 0V11V5.6a1.4 1.4 0 0 1 2.8 0V11.5V8a1.4 1.4 0 0 1 2.8 0v8.2c0 3.4-2.3 5.8-5.6 5.8h-2.1c-2.6 0-4.7-1.5-5.6-3.9L3.5 14a1.4 1.4 0 0 1 2.4-1.4Z" fill="{grab_fill}" stroke="{grab_stroke}" stroke-width="1.8" stroke-linejoin="round"/><path d="M9.8 10.5v2M12.6 10.5v2M15.4 11v2" stroke="{grab_mid}" stroke-width="1.4" stroke-linecap="round"/><circle cx="12.6" cy="17.5" r="1.4" fill="{ink}"/>"#)
+    };
+    let (gb_fill, gb_stroke) = if style == "neon" { (bg, b) } else { (b, bg) };
+    let grabbing_inner = if is_pixel {
+        format!(r#"<path d="M5 9h14v2h2v7h-2v3h-2v2H9v-2H7v-2H5v-3H4v-4h1z" fill="{bg}"/><path d="M6 10h12v2h2v5h-2v3h-2v1H9v-2H7v-3H5v-3h1z" fill="{a}"/><rect x="8" y="10" width="2" height="4" fill="{b}"/><rect x="11" y="10" width="2" height="4" fill="{b}"/><rect x="14" y="10" width="2" height="4" fill="{b}"/>"#)
+    } else {
+        format!(r#"<path d="M7.5 11.2a1.7 1.7 0 0 1 3.4 0v-.6a1.7 1.7 0 0 1 3.4 0v.4a1.65 1.65 0 0 1 3.3 0v1a1.5 1.5 0 0 1 2.4 1.2v3c0 3.3-2.3 5.8-5.6 5.8h-2.8c-2.6 0-4.8-1.6-5.5-4.1L5.2 14.5a1.5 1.5 0 0 1 2.3-1.6Z" fill="{gb_fill}" stroke="{gb_stroke}" stroke-width="1.8" stroke-linejoin="round"/><path d="M10.9 10.6v3.2M14.3 10.6v3.2M17.5 11.4v2.6" stroke="{a}" stroke-width="1.6" stroke-linecap="round"/><rect x="9.5" y="16.2" width="6.5" height="2.4" rx="1" fill="{a}"/>"#)
+    };
+
+    let wait_inner = if is_pixel {
+        format!(r#"<path d="M5 3h16v4h-2v3h-2v2h-2v2h2v2h2v3h2v4H5v-4h2v-3h2v-2h2v-2H9v-2H7V7H5z" fill="{bg}"/><rect x="6" y="4" width="14" height="2" fill="{b}"/><rect x="6" y="20" width="14" height="2" fill="{b}"/><path d="M8 6h10v3h-2v2h-2v4h2v2h2v3H8v-3h2v-2h2v-4h-2V9H8z" fill="{ink}"/><path d="M9 7h8v2h-2v1h-4V9H9zM10 18h6v2h-6z" fill="{a}"/>"#)
+    } else if style == "reticle" || style == "dot" {
+        format!(r#"<circle cx="13" cy="13" r="8.5" fill="{bg}" fill-opacity="0.88" stroke="{b}" stroke-width="2" stroke-dasharray="5 3"/><path d="M13 4.5 A8.5 8.5 0 0 1 21.5 13" fill="none" stroke="{a}" stroke-width="2.6" stroke-linecap="round"/><circle cx="13" cy="13" r="2.3" fill="{ink}"/>"#)
+    } else {
+        format!(r#"<path d="M7 3.5H19V6.5L15 12V14L19 19.5V22.5H7V19.5L11 14V12L7 6.5Z" fill="{bg}" stroke="{b}" stroke-width="1.8" stroke-linejoin="round"/><path d="M9.5 6H16.5L13.6 10.2H12.4Z" fill="{a}"/><path d="M13 15.2L16.5 20H9.5Z" fill="{a}"/><line x1="6" y1="3.5" x2="20" y2="3.5" stroke="{ink}" stroke-width="2" stroke-linecap="round"/><line x1="6" y1="22.5" x2="20" y2="22.5" stroke="{ink}" stroke-width="2" stroke-linecap="round"/>"#)
+    };
+
+    let na_inner = if is_pixel {
+        format!(r#"<path d="M8 3h10v2h3v3h2v10h-2v3h-3v2H8v-2H5v-3H3V8h2V5h3z" fill="{bg}"/><path d="M9 4h8v2h3v3h2v8h-2v3h-3v2H9v-2H6v-3H4V9h2V6h3z" fill="{a}"/><path d="M9 7h8v2h2v8h-2v2H9v-2H7V9h2z" fill="{bg}"/><path d="M7 18h2v-2h2v-2h2v-2h2v-2h2V8h2v2h-2v2h-2v2h-2v2h-2v2H9v2H7z" fill="{b}"/>"#)
+    } else {
+        format!(r#"<circle cx="13" cy="13" r="8.5" fill="{bg}" fill-opacity="0.78" stroke="{bg}" stroke-width="3.6"/><circle cx="13" cy="13" r="8.5" fill="none" stroke="{a}" stroke-width="2.4"/><line x1="7.2" y1="18.8" x2="18.8" y2="7.2" stroke="{bg}" stroke-width="4"/><line x1="7.2" y1="18.8" x2="18.8" y2="7.2" stroke="{b}" stroke-width="2.3" stroke-linecap="round"/>"#)
+    };
+
+    let move_inner = if is_pixel {
+        format!(r#"<path d="M13 1l5 5h-3v5h5V8l5 5-5 5v-3h-5v5h3l-5 5-5-5h3v-5H6v3l-5-5 5-5v3h5V6H8z" fill="{bg}"/><path d="M13 3l3 3h-2v6h6v-2l3 3-3 3v-2h-6v6h2l-3 3-3-3h2v-6H6v2l-3-3 3-3v2h6V6h-2z" fill="{b}"/><rect x="11.5" y="11.5" width="3" height="3" fill="{a}"/>"#)
+    } else {
+        format!(r#"<path d="M13 3V23M3 13H23M13 3L9.5 6.8M13 3L16.5 6.8M13 23L9.5 19.2M13 23L16.5 19.2M3 13L6.8 9.5M3 13L6.8 16.5M23 13L19.2 9.5M23 13L19.2 16.5" fill="none" stroke="{bg}" stroke-width="4" stroke-linecap="round" stroke-linejoin="round"/><path d="M13 4.2V21.8M4.2 13H21.8" stroke="{b}" stroke-width="1.9" stroke-linecap="round"/><path d="M13 3L9.5 6.8H16.5ZM13 23L9.5 19.2H16.5ZM3 13L6.8 9.5V16.5ZM23 13L19.2 9.5V16.5Z" fill="{a}"/><circle cx="13" cy="13" r="1.9" fill="{ink}"/>"#)
+    };
+
+    let ch_inner = if is_pixel {
+        format!(r#"<rect x="11" y="2" width="4" height="8" fill="{bg}"/><rect x="11" y="16" width="4" height="8" fill="{bg}"/><rect x="2" y="11" width="8" height="4" fill="{bg}"/><rect x="16" y="11" width="8" height="4" fill="{bg}"/><rect x="12" y="3" width="2" height="6" fill="{a}"/><rect x="12" y="17" width="2" height="6" fill="{a}"/><rect x="3" y="12" width="6" height="2" fill="{a}"/><rect x="17" y="12" width="6" height="2" fill="{a}"/><rect x="11" y="11" width="4" height="4" fill="{bg}"/><rect x="12" y="12" width="2" height="2" fill="{b}"/>"#)
+    } else {
+        format!(r#"<path d="M13 2V9M13 17V24M2 13H9M17 13H24" stroke="{bg}" stroke-width="3.8" stroke-linecap="round"/><circle cx="13" cy="13" r="5" fill="none" stroke="{bg}" stroke-width="3"/><circle cx="13" cy="13" r="5" fill="none" stroke="{b}" stroke-width="1.4"/><path d="M13 2.5V9M13 17V23.5M2.5 13H9M17 13H23.5" stroke="{a}" stroke-width="1.9" stroke-linecap="round"/><circle cx="13" cy="13" r="1.6" fill="{ink}"/>"#)
+    };
+
+    let ew_inner = if is_pixel {
+        format!(r#"<path d="M1 13l6-6v4h4V7h4v4h4V7l6 6-6 6v-4h-4v4h-4v-4H7v4z" fill="{bg}"/><path d="M3 13l4-4v3h5V8h2v4h5V9l4 4-4 4v-3h-5v4h-2v-4H7v3z" fill="{a}"/><rect x="12" y="8" width="2" height="10" fill="{b}"/>"#)
+    } else {
+        format!(r#"<path d="M3 13H23M3 13L7.5 8.5M3 13L7.5 17.5M23 13L18.5 8.5M23 13L18.5 17.5M13 7.5V18.5" fill="none" stroke="{bg}" stroke-width="4.2" stroke-linecap="round" stroke-linejoin="round"/><line x1="5" y1="13" x2="21" y2="13" stroke="{b}" stroke-width="2" stroke-linecap="round"/><line x1="13" y1="7.5" x2="13" y2="18.5" stroke="{ink}" stroke-width="1.7" stroke-linecap="round"/><path d="M3 13L7.8 8.4V17.6ZM23 13L18.2 8.4V17.6Z" fill="{a}"/>"#)
+    };
+    let ns_inner = format!(r#"<g transform="rotate(90 13 13)">{ew_inner}</g>"#);
+    let nwse_inner = if is_pixel {
+        format!(r#"<path d="M3 3h9l-3 3 11 11 3-3v9h-9l3-3L6 9l-3 3z" fill="{bg}"/><path d="M4 4h6l-2 2 12 12 2-2v6h-6l2-2L6 8 4 10z" fill="{a}"/><rect x="11" y="11" width="4" height="4" fill="{b}"/>"#)
+    } else {
+        format!(r#"<g transform="rotate(45 13 13)">{ew_inner}</g>"#)
+    };
+    let nesw_inner = if is_pixel {
+        format!(r#"<path d="M23 3h-9l3 3L6 17l-3-3v9h9l-3-3L20 9l3 3z" fill="{bg}"/><path d="M22 4h-6l2 2L6 18l-2-2v6h6l-2-2L20 8l2 2z" fill="{a}"/><rect x="11" y="11" width="4" height="4" fill="{b}"/>"#)
+    } else {
+        format!(r#"<g transform="rotate(-45 13 13)">{ew_inner}</g>"#)
+    };
+
+    let zoom_base = if is_pixel {
+        format!(r#"<path d="M6 3h10v2h3v3h2v8h-1v2h4v4h-2v2h-4v-4h-2v1H6v-2H3v-3H1V8h2V5h3z" fill="{bg}"/><path d="M7 4h8v2h3v3h2v6h-2v3h-3v2H7v-2H4v-3H2V9h2V6h3z" fill="{b}"/><rect x="6" y="6" width="10" height="10" fill="{bg}"/><rect x="17" y="17" width="5" height="5" fill="{a}"/>"#)
+    } else {
+        format!(r#"<path d="M16.2 16.2L22.5 22.5" stroke="{bg}" stroke-width="5.2" stroke-linecap="round"/><circle cx="11" cy="11" r="7.5" fill="{bg}" fill-opacity="0.86" stroke="{bg}" stroke-width="3.6"/><line x1="16.2" y1="16.2" x2="22.5" y2="22.5" stroke="{b}" stroke-width="2.6" stroke-linecap="round"/><circle cx="11" cy="11" r="7.2" fill="none" stroke="{b}" stroke-width="2"/>"#)
+    };
+    let zi_inner = format!(
+        "{zoom_base}{}",
+        if is_pixel {
+            format!(r#"<rect x="10" y="7.5" width="2" height="7" fill="{a}"/><rect x="7.5" y="10" width="7" height="2" fill="{a}"/>"#)
+        } else {
+            format!(r#"<line x1="11" y1="7.6" x2="11" y2="14.4" stroke="{a}" stroke-width="2" stroke-linecap="round"/><line x1="7.6" y1="11" x2="14.4" y2="11" stroke="{a}" stroke-width="2" stroke-linecap="round"/>"#)
+        }
+    );
+    let zo_inner = format!(
+        "{zoom_base}{}",
+        if is_pixel {
+            format!(r#"<rect x="7.5" y="10" width="7" height="2" fill="{a}"/>"#)
+        } else {
+            format!(r#"<line x1="7.6" y1="11" x2="14.4" y2="11" stroke="{a}" stroke-width="2" stroke-linecap="round"/>"#)
+        }
+    );
+
+    Some(vec![
+        ("default", "d", "auto", css_val(&def_body, dx, dy, "auto")),
+        ("pointer", "p", "pointer", ptr_val),
+        ("text", "t", "text", css_val(&text_inner, 13.0, 13.0, "text")),
+        ("vertical-text", "vt", "vertical-text", css_val(&vtext_inner, 13.0, 13.0, "vertical-text")),
+        ("grab", "g", "grab", css_val(&grab_inner, 13.0, 13.0, "grab")),
+        ("grabbing", "gb", "grabbing", css_val(&grabbing_inner, 13.0, 13.0, "grabbing")),
+        ("wait", "w", "wait", css_val(&wait_inner, 13.0, 13.0, "wait")),
+        ("progress", "pr", "progress", css_val(&progress_body, dx, dy, "progress")),
+        ("not-allowed", "na", "not-allowed", css_val(&na_inner, 13.0, 13.0, "not-allowed")),
+        ("move", "m", "move", css_val(&move_inner, 13.0, 13.0, "move")),
+        ("crosshair", "ch", "crosshair", css_val(&ch_inner, 13.0, 13.0, "crosshair")),
+        ("ew-resize", "ew", "ew-resize", css_val(&ew_inner, 13.0, 13.0, "ew-resize")),
+        ("ns-resize", "ns", "ns-resize", css_val(&ns_inner, 13.0, 13.0, "ns-resize")),
+        ("nwse-resize", "nwse", "nwse-resize", css_val(&nwse_inner, 13.0, 13.0, "nwse-resize")),
+        ("nesw-resize", "nesw", "nesw-resize", css_val(&nesw_inner, 13.0, 13.0, "nesw-resize")),
+        ("zoom-in", "zi", "zoom-in", css_val(&zi_inner, 11.0, 11.0, "zoom-in")),
+        ("zoom-out", "zo", "zoom-out", css_val(&zo_inner, 11.0, 11.0, "zoom-out")),
+        ("help", "h", "help", css_val(&help_body, dx, dy, "help")),
+        ("copy", "cp", "copy", css_val(&copy_body, dx, dy, "copy")),
+    ])
+}
+
+fn build_divider_cursor_js(s: &state::Settings) -> String {
+    let val = build_cursor_css_values(s)
+        .and_then(|entries| entries.into_iter().find(|(k, _, _, _)| *k == "ew-resize").map(|(_, _, _, v)| v))
+        .unwrap_or_else(|| "ew-resize".to_string());
+    let val_json = json_for_script(&val);
+    format!(
+        "window.__pendingDividerCursor={val_json};window.__applyDividerCursor&&window.__applyDividerCursor({val_json});"
+    )
+}
+
+fn build_web_cursor_doc_start_js(s: &state::Settings) -> String {
+    let raw_style = state::normalize_cursor_style(&s.cursor_style);
+    if !s.cursor_on_web || raw_style == "system" {
+        String::new()
+    } else {
+        build_web_cursor_inject_js(s)
+    }
+}
+
+fn build_web_cursor_inject_js(s: &state::Settings) -> String {
+    let entries = if s.cursor_on_web {
+        build_cursor_css_values(s)
+    } else {
+        None
+    };
+    let Some(entries) = entries else {
+        return r#"(function(){var id='c_style_9f',k=Symbol.for('_c9f'),e=document.getElementById(id);if(e)e.remove();var st=document[k];if(st){try{if(st.o)st.o.disconnect();if(st.a&&st.a.removeAttribute)st.a.removeAttribute('data-c-m');if(st.ov)document.removeEventListener('pointerover',st.ov,true);if(st.ac){document.removeEventListener('pointerdown',st.ac,true);document.removeEventListener('pointerup',st.ac,true);document.removeEventListener('dragstart',st.ac,true);document.removeEventListener('dragend',st.ac,true);}if(st.lv)document.documentElement.removeEventListener('pointerleave',st.lv,true);if(st.sr)st.sr.forEach(function(r){var se=r.getElementById&&r.getElementById(id);if(se)se.remove();});}catch(_){}delete document[k];}})();"#.to_string();
+    };
+    let mut vars = String::with_capacity(entries.len() * 120);
+    let mut attr_rules = String::with_capacity(entries.len() * 72);
+    for (key, short, _fb, val) in &entries {
+        vars.push_str(&format!("--c-{short}:{val};"));
+        attr_rules.push_str(&format!(
+            ":not(#__c0):not(#__c1)[data-c-m=\"{key}\"]{{cursor:var(--c-{short})!important;}}"
+        ));
+    }
     let css = format!(
-        "@media (hover: hover) and (pointer: fine){{html,body{{cursor:url(\"{def_uri}\") {dx} {dy},auto;}}a,button,[role=\"button\"],select,summary{{cursor:url(\"{ptr_uri}\") {px} {py},pointer;}}}}"
+        "@media (hover: hover) and (pointer: fine){{:root,:host{{{vars}}}html,body{{cursor:var(--c-d);}}a[href],button:not(:disabled),[role=\"button\"]:not([aria-disabled=\"true\"]),select:not(:disabled),summary,label[for],input[type=\"button\"],input[type=\"submit\"],input[type=\"reset\"],input[type=\"checkbox\"],input[type=\"radio\"],input[type=\"range\"],input[type=\"color\"],input[type=\"file\"]{{cursor:var(--c-p);}}button:disabled,input:disabled,select:disabled,textarea:disabled,[aria-disabled=\"true\"]{{cursor:var(--c-na);}}input[type=\"text\"],input[type=\"search\"],input[type=\"url\"],input[type=\"email\"],input[type=\"password\"],input[type=\"number\"],input[type=\"tel\"],input:not([type]),textarea,[contenteditable=\"true\"],[contenteditable=\"\"]{{cursor:var(--c-t);}}{attr_rules}}}"
     );
     let css_json = json_for_script(&css);
     format!(
-        "(function(){{var id='c_style_9f',e=document.getElementById(id);if(!e){{e=document.createElement('style');e.id=id;if(document.head)document.head.appendChild(e);}}e.textContent={css_json};}})();"
+        r#"(function(){{if(location.protocol!=='http:'&&location.protocol!=='https:')return;var id='c_style_9f',k=Symbol.for('_c9f'),css={css_json};function mount(){{var e=document.getElementById(id);if(!e){{e=document.createElement('style');e.id=id;}}e.textContent=css;var tgt=document.head||document.documentElement;if(tgt&&e.parentNode!==tgt)tgt.appendChild(e);else if(document.head&&e.parentNode===document.head&&document.head.lastChild!==e)document.head.appendChild(e);}}if(document.head||document.documentElement){{mount();if(!document.head)document.addEventListener('DOMContentLoaded',mount,{{once:true}});}}else{{document.addEventListener('DOMContentLoaded',mount,{{once:true}});}}var st=document[k];if(st){{st.css=css;if(st.sr)st.sr.forEach(function(r){{if(!r||(r.host&&!r.host.isConnected)){{st.sr.delete(r);return;}}var se=r.getElementById&&r.getElementById(id);if(!se){{se=document.createElement('style');se.id=id;r.appendChild(se);}}if(se.textContent!==css)se.textContent=css;}});return;}}var map={{auto:'default',default:'default','context-menu':'default',pointer:'pointer',text:'text','vertical-text':'vertical-text',grab:'grab',grabbing:'grabbing',wait:'wait',progress:'progress','not-allowed':'not-allowed','no-drop':'not-allowed',move:'move','all-scroll':'move',crosshair:'crosshair',cell:'crosshair','ew-resize':'ew-resize','e-resize':'ew-resize','w-resize':'ew-resize','col-resize':'ew-resize','ns-resize':'ns-resize','n-resize':'ns-resize','s-resize':'ns-resize','row-resize':'ns-resize','nwse-resize':'nwse-resize','nw-resize':'nwse-resize','se-resize':'nwse-resize','nesw-resize':'nesw-resize','ne-resize':'nesw-resize','sw-resize':'nesw-resize','zoom-in':'zoom-in','zoom-out':'zoom-out',help:'help',copy:'copy',alias:'copy'}};st={{a:null,o:null,sr:new Set(),css:css,s:false,rf:0,ov:null,ac:null,lv:null}};function clr(){{if(st.o)st.o.disconnect();if(st.a&&st.a.removeAttribute)st.a.removeAttribute('data-c-m');st.a=null;}}function sync(el){{if(!el||el.nodeType!==1||st.s)return;st.s=true;try{{if(el.getAttribute('data-c-m')!==null)el.removeAttribute('data-c-m');var c=(getComputedStyle(el).cursor||'').trim().toLowerCase();if(c!=='none'&&c.indexOf('url(')!==0){{var m=map[c];if(m)el.setAttribute('data-c-m',m);}}}}catch(_){{}}finally{{st.s=false;}}}}st.o=typeof MutationObserver==='function'?new MutationObserver(function(){{if(st.a)sync(st.a);}}):null;st.ov=function(ev){{var t=(ev.composedPath&&ev.composedPath()[0])||ev.target;while(t&&t.nodeType!==1)t=t.parentNode;if(!t||t===document.documentElement){{clr();return;}}if(t!==st.a){{clr();st.a=t;var r=t.getRootNode&&t.getRootNode();if(r&&r.nodeType===11&&!st.sr.has(r)){{st.sr.add(r);var se=r.getElementById&&r.getElementById(id);if(!se){{se=document.createElement('style');se.id=id;r.appendChild(se);}}if(st.css&&se.textContent!==st.css)se.textContent=st.css;}}if(st.o)st.o.observe(t,{{attributes:true,attributeFilter:['style','class','disabled','aria-disabled'],subtree:false}});}}sync(t);}};st.ac=function(){{if(st.a)sync(st.a);if(!st.rf&&window.requestAnimationFrame)st.rf=window.requestAnimationFrame(function(){{st.rf=0;if(st.a)sync(st.a);}});}};st.lv=clr;document.addEventListener('pointerover',st.ov,true);document.addEventListener('pointerdown',st.ac,true);document.addEventListener('pointerup',st.ac,true);document.addEventListener('dragstart',st.ac,true);document.addEventListener('dragend',st.ac,true);document.documentElement.addEventListener('pointerleave',st.lv,true);document[k]=st;}})();"#
     )
 }
 
@@ -1403,7 +1591,9 @@ fn render_custom_page(
     let html = match page {
         "offline" => {
             let retry_json = serde_json::to_string(retry_url).unwrap_or_else(|_| "\"https://www.google.com\"".to_string());
+            let theme_json = json_for_script(&build_arcade_theme_json_value(&data.settings));
             prebaked_offline_base()
+                .replace("/*THEME_JSON*/{}", &theme_json)
                 .replace("/*HIGH_SCORE*/0", &data.pacman.high_score.to_string())
                 .replace("/*RETRY_URL_JSON*/\"https://www.google.com\"", &retry_json)
         }
@@ -1941,6 +2131,7 @@ thread_local! {
     /// `(left_w, avail_w)` (rounded), so `layout_views` only pays an
     /// `evaluate_script` when the divider actually moved.
     static SPLIT_DIVIDER_GEOM: std::cell::Cell<Option<(i64, i64)>> = const { std::cell::Cell::new(None) };
+    static DIVIDER_CURSOR_JS: std::cell::RefCell<String> = const { std::cell::RefCell::new(String::new()) };
     static LAYOUT_CACHE: std::cell::RefCell<LayoutCache> = std::cell::RefCell::new(LayoutCache::new());
 }
 
@@ -2262,6 +2453,12 @@ fn position_split_divider(geom: Option<(f64, f64)>, y: f64, h: f64) {
                 }
                 if actions.set_visible {
                     let _ = wv.set_visible(true);
+                    DIVIDER_CURSOR_JS.with(|cur| {
+                        let js = cur.borrow();
+                        if !js.is_empty() {
+                            let _ = wv.evaluate_script(&js);
+                        }
+                    });
                 }
                 // The strip is built before every tab WebView, so in
                 // child-window z-order it starts underneath them and
@@ -2912,6 +3109,7 @@ fn sync_shared_blocker(shared: &Arc<RwLock<SharedBlockerState>>, data: &BrowserD
         g.cosmetic_filtering = data.settings.cosmetic_filtering;
         g.whitelisted_domains = data.settings.whitelisted_domains.clone();
         g.custom_block_rules = adblock::normalize_custom_rules(&data.settings.custom_block_rules);
+        g.web_cursor_script = build_web_cursor_doc_start_js(&data.settings);
     }
 }
 
@@ -3207,6 +3405,7 @@ fn main() {
             .iter()
             .map(|c| (c.origin.clone(), c.username.clone(), c.password.clone()))
             .collect(),
+        web_cursor_script: build_web_cursor_doc_start_js(&initial_data.settings),
     }));
 
     let mut default_browser_bar_open = !initial_data.settings.default_browser_prompt_dismissed
@@ -3295,6 +3494,11 @@ fn main() {
     #[cfg(not(target_os = "linux"))]
     {
         let proxy_divider = proxy.clone();
+        let div_cur_js = {
+            let g = data.read().unwrap();
+            build_divider_cursor_js(&g.settings)
+        };
+        DIVIDER_CURSOR_JS.with(|cur| *cur.borrow_mut() = div_cur_js.clone());
         #[allow(unused_mut)]
         let mut divider_builder = WebViewBuilder::new_with_web_context(&mut web_context)
             .with_bounds(Rect {
@@ -3306,6 +3510,7 @@ fn main() {
             .with_custom_protocol("grid-divider".to_string(), |_id, _req| {
                 divider_protocol_response()
             })
+            .with_initialization_script(&div_cur_js)
             .with_url("grid-divider://index.html")
             .with_ipc_handler(move |req| {
                 handle_split_divider_ipc(req.body(), &proxy_divider);
@@ -5732,6 +5937,16 @@ fn main() {
                             let js = format!("window.__applyTheme && window.__applyTheme({});", theme_json);
                             let arcade_js = format!("window.__applyTheme && window.__applyTheme({});", arcade_theme_json);
                             let web_cursor_js = build_web_cursor_inject_js(&g.settings);
+                            #[cfg(not(target_os = "linux"))]
+                            {
+                                let div_cur_js = build_divider_cursor_js(&g.settings);
+                                DIVIDER_CURSOR_JS.with(|cur| *cur.borrow_mut() = div_cur_js.clone());
+                                SPLIT_DIVIDER_WV.with(|c| {
+                                    if let Some(wv) = c.borrow().as_ref() {
+                                        let _ = wv.evaluate_script(&div_cur_js);
+                                    }
+                                });
+                            }
                             for t in &tabs {
                                 platform::refresh_adblock(&t.webview, &shared_blocker);
                                 platform::set_webview_color_scheme(&t.webview, &g.settings.theme_mode);
@@ -8559,25 +8774,61 @@ mod tests {
 
     #[test]
     fn test_web_cursor_inject_js_contracts() {
-        let mut s = state::Settings::default();
-        s.cursor_style = "reticle".to_string();
-        s.cursor_size = "large".to_string();
-        s.custom_accent = "#ff6600".to_string();
-        let js = build_web_cursor_inject_js(&s);
-        assert!(js.contains("data:image/svg+xml,"));
-        assert!(js.contains("%23ff6600"));
-        assert!(js.contains("c_style_9f"));
-        assert!(js.contains("@media (hover: hover) and (pointer: fine)"));
-        assert!(!js.contains("__grid") && !js.contains("__pacbrowse"));
+        const ALL_VARS: [&str; 19] = [
+            "--c-d", "--c-p", "--c-t", "--c-vt", "--c-g", "--c-gb", "--c-w", "--c-pr",
+            "--c-na", "--c-m", "--c-ch", "--c-ew", "--c-ns", "--c-nwse", "--c-nesw",
+            "--c-zi", "--c-zo", "--c-h", "--c-cp",
+        ];
+        const ALL_KEYS: [&str; 19] = [
+            "default", "pointer", "text", "vertical-text", "grab", "grabbing", "wait",
+            "progress", "not-allowed", "move", "crosshair", "ew-resize", "ns-resize",
+            "nwse-resize", "nesw-resize", "zoom-in", "zoom-out", "help", "copy",
+        ];
+        for style in ["cassette", "reticle", "pixel", "neon", "dot"] {
+            let mut s = state::Settings::default();
+            s.cursor_style = style.to_string();
+            s.cursor_size = "large".to_string();
+            s.custom_accent = "#ff6600".to_string();
+            let js = build_web_cursor_inject_js(&s);
+            assert!(js.contains("data:image/svg+xml,"), "style {style} missing svg uri");
+            assert!(js.contains("%23ff6600"), "style {style} missing custom accent");
+            assert!(js.contains("c_style_9f"), "style {style} missing style id");
+            assert!(js.contains("location.protocol!=='http:'&&location.protocol!=='https:'"), "style {style} missing protocol guard");
+            assert!(js.contains("c!=='none'"), "style {style} missing cursor:none guard");
+            assert!(js.contains("c.indexOf('url(')!==0"), "style {style} missing url() guard");
+            assert!(js.contains("@media (hover: hover) and (pointer: fine)"));
+            assert!(!js.contains("__grid") && !js.contains("__pacbrowse") && !js.contains("grid-cursor"), "style {style} leaked branding");
+            for v in ALL_VARS {
+                assert!(js.contains(v), "style {style} missing CSS var {v}");
+            }
+            for k in ALL_KEYS {
+                assert!(js.contains(&format!("data-c-m=\\\"{k}\\\"")), "style {style} missing selector for {k}");
+            }
+            assert!(!build_web_cursor_doc_start_js(&s).is_empty());
+            let div_js = build_divider_cursor_js(&s);
+            assert!(div_js.contains("data:image/svg+xml,") && div_js.contains("__applyDividerCursor"));
+        }
 
+        let mut s = state::Settings::default();
         s.cursor_style = "system".to_string();
         let off_js = build_web_cursor_inject_js(&s);
         assert!(off_js.contains("e.remove()"));
         assert!(!off_js.contains("data:image/svg+xml,"));
+        assert!(build_web_cursor_doc_start_js(&s).is_empty());
+        let off_div = build_divider_cursor_js(&s);
+        assert!(off_div.contains("ew-resize") && !off_div.contains("data:image/svg+xml,"));
 
         s.cursor_style = "cassette".to_string();
         s.cursor_on_web = false;
         let disabled_js = build_web_cursor_inject_js(&s);
         assert!(disabled_js.contains("e.remove()"));
+        assert!(!disabled_js.contains("data:image/svg+xml,"));
+        assert!(build_web_cursor_doc_start_js(&s).is_empty());
+
+        for k in ALL_KEYS {
+            assert!(FX_JS.contains(&format!("'{k}'")) || FX_JS.contains(&format!("{k}:")), "fx.js missing cursor key {k}");
+        }
+        assert!(OFFLINE_HTML.contains("/*GRID_FX_JS*/") && OFFLINE_HTML.contains("/*THEME_JSON*/{}"));
+        assert!(include_str!("../assets/installer.html").contains("/*GRID_FX_JS*/"));
     }
 }

@@ -38,6 +38,8 @@ thread_local! {
         std::cell::RefCell::new(std::collections::HashMap::new());
     static POPUP_SHIELD_SCRIPTS: std::cell::RefCell<std::collections::HashMap<usize, UserScript>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
+    static WEB_CURSOR_SCRIPTS: std::cell::RefCell<std::collections::HashMap<usize, UserScript>> =
+        std::cell::RefCell::new(std::collections::HashMap::new());
     static EXT_SCRIPTS: std::cell::RefCell<std::collections::HashMap<usize, Vec<UserScript>>> =
         std::cell::RefCell::new(std::collections::HashMap::new());
     static EXT_STYLES: std::cell::RefCell<std::collections::HashMap<usize, Vec<UserStyleSheet>>> =
@@ -131,7 +133,7 @@ fn apply_content_blocker(wk: &webkit2gtk::WebView, shared: &Arc<RwLock<SharedBlo
     let Some(ucm) = wk.user_content_manager() else {
         return;
     };
-    let (enabled, cosmetic, block_popups, wl, rules) = shared
+    let (enabled, cosmetic, block_popups, wl, rules, web_cursor_script) = shared
         .read()
         .map(|g| {
             (
@@ -140,9 +142,10 @@ fn apply_content_blocker(wk: &webkit2gtk::WebView, shared: &Arc<RwLock<SharedBlo
                 g.block_popups,
                 g.whitelisted_domains.clone(),
                 g.custom_block_rules.clone(),
+                g.web_cursor_script.clone(),
             )
         })
-        .unwrap_or((true, true, true, Default::default(), Vec::new()));
+        .unwrap_or((true, true, true, Default::default(), Vec::new(), String::new()));
 
     ucm.remove_all_filters();
     let ucm_ptr: *mut webkit2gtk_sys::WebKitUserContentManager = ucm.to_glib_none().0;
@@ -162,6 +165,25 @@ fn apply_content_blocker(wk: &webkit2gtk::WebView, shared: &Arc<RwLock<SharedBlo
             ucm.remove_script(&prev);
         }
     });
+    WEB_CURSOR_SCRIPTS.with(|map| {
+        if let Some(prev) = map.borrow_mut().remove(&ucm_key) {
+            ucm.remove_script(&prev);
+        }
+    });
+
+    if !web_cursor_script.is_empty() {
+        let cursor_script = UserScript::new(
+            &web_cursor_script,
+            UserContentInjectedFrames::AllFrames,
+            UserScriptInjectionTime::Start,
+            &["http://*/*", "https://*/*"],
+            &[],
+        );
+        ucm.add_script(&cursor_script);
+        WEB_CURSOR_SCRIPTS.with(|map| {
+            map.borrow_mut().insert(ucm_key, cursor_script);
+        });
+    }
 
     let mut block_patterns: Vec<String> = Vec::new();
     for d in &wl {

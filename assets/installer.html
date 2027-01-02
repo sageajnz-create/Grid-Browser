@@ -460,5 +460,14 @@
 
     sendIpc({ type: 'setup_ready' });
 </script>
+<script>/*GRID_FX_JS*/</script>
+<script>
+    (function() {
+        const t = /*THEME_JSON*/{};
+        if (window.__gridFx) {
+            window.__gridFx.applyCursor(t);
+        }
+    })();
+</script>
 </body>
 </html>
