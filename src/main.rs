@@ -1,6 +1,7 @@
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
 mod adblock;
+mod agent;
 mod browser_import;
 mod couch;
 mod credential_store;
@@ -239,6 +240,7 @@ const SHORTCUT_INIT_SCRIPT: &str = r#"
         else if (e.altKey && e.shiftKey && k === 's') action = 'toggle_adblock';
         else if (e.altKey && !e.ctrlKey && !e.shiftKey && k === 'w') action = 'toggle_work_mode';
         else if (e.altKey && !e.ctrlKey && !e.shiftKey && k === 'c') action = 'open_couch';
+        else if (e.altKey && !e.ctrlKey && !e.shiftKey && k === 'a') action = 'open_agent';
         else if (e.ctrlKey && e.key === 'ArrowLeft') action = 'prev_tab';
         else if (e.ctrlKey && e.key === 'ArrowRight') action = 'next_tab';
         else if (e.ctrlKey && (k === '=' || k === '+')) action = 'zoom_in';
@@ -642,7 +644,41 @@ enum IpcMsg {
         google_cx: Option<String>,
         #[serde(default)]
         searxng_url: Option<String>,
+        #[serde(default)]
+        agent_enabled: Option<bool>,
+        #[serde(default)]
+        agent_mode: Option<String>,
+        #[serde(default)]
+        agent_focus: Option<String>,
+        #[serde(default)]
+        agent_provider: Option<String>,
+        #[serde(default)]
+        agent_api_key: Option<String>,
+        #[serde(default)]
+        agent_model: Option<String>,
+        #[serde(default)]
+        agent_endpoint: Option<String>,
     },
+    AgentExecute {
+        req_id: String,
+        query: String,
+        #[serde(default)]
+        mode: String,
+        #[serde(default)]
+        focus: String,
+        #[serde(default)]
+        history: Vec<agent::AgentHistoryTurn>,
+        #[serde(default)]
+        page_context: Option<agent::AgentPageContext>,
+    },
+    AgentSaveThread {
+        thread: state::AgentThread,
+    },
+    AgentDeleteThread {
+        id: String,
+    },
+    AgentClearThreads,
+    OpenAgentMode,
     SearchDomainRule {
         domain: String,
         action: String,
@@ -1122,6 +1158,7 @@ fn grid_page_title(raw_url: &str) -> Option<String> {
             }
             Some("Grid Search".to_string())
         }
+        "agent" => Some("Grid Agent".to_string()),
         "arcade" | "pacman" | "invaders" | "chess" => Some("Grid Arcade".to_string()),
         "couch" => Some("Couch Streamer".to_string()),
         "settings" => Some("Settings — Grid".to_string()),
@@ -1221,7 +1258,7 @@ fn render_custom_page(
                 .replace("/*IS_DEFAULT_BROWSER_JSON*/false", is_default_json)
                 .replace("/*EXTENSIONS_JSON*/[]", &ext_json)
         }
-        "newtab" | "home" | "search"
+        "newtab" | "home" | "search" | "agent"
             if !(page == "newtab"
                 && query_str.is_some_and(|qs| qs.contains("customize=pac") || qs.contains("play="))) =>
         {
@@ -1259,8 +1296,17 @@ fn render_custom_page(
             };
             let initial_q = query_param_value(query_str, "q").unwrap_or_default();
             let initial_t = query_param_value(query_str, "t").unwrap_or_else(|| "all".to_string());
+            let initial_mode = if page == "agent" { "agent" } else { "home" };
+            let page_ctx_json = match query_param_value(query_str, "src_url") {
+                Some(u) if u.starts_with("http://") || u.starts_with("https://") => {
+                    let t = query_param_value(query_str, "src_title").unwrap_or_default();
+                    json_for_script(&serde_json::json!({ "url": u, "title": t }))
+                }
+                _ => "null".to_string(),
+            };
             let init_q_json = json_for_script(&initial_q);
             let init_t_json = json_for_script(&initial_t);
+            let init_mode_json = json_for_script(&initial_mode);
             SEARCH_HTML
                 .replace("/*ICON_DATA_URI*/", icon_data_uri())
                 .replace("/*THEME_JSON*/{}", &theme_json)
@@ -1272,6 +1318,8 @@ fn render_custom_page(
                 .replace("/*RESTORE_SESSION_JSON*/[]", &restore_json)
                 .replace("/*INITIAL_QUERY_JSON*/\"\"", &init_q_json)
                 .replace("/*INITIAL_VERTICAL_JSON*/\"all\"", &init_t_json)
+                .replace("/*INITIAL_MODE_JSON*/\"home\"", &init_mode_json)
+                .replace("/*INITIAL_PAGE_CTX_JSON*/null", &page_ctx_json)
         }
         _ => {
             let bms_json = serde_json::to_string(&data.bookmarks).unwrap_or_else(|_| "[]".to_string());
@@ -4009,6 +4057,20 @@ fn main() {
                         let _ = t.webview.evaluate_script(&js);
                     }
                 }
+                UserEvent::AgentEvent {
+                    tab_id,
+                    req_id,
+                    payload,
+                } => {
+                    let req_json = json_for_script(&req_id);
+                    let pay_json = json_for_script(&payload);
+                    let js = format!(
+                        "window.__onGridAgentEvent && window.__onGridAgentEvent({req_json}, {pay_json});"
+                    );
+                    if let Some(t) = tabs.iter().find(|t| t.id == tab_id && t.url.starts_with("grid://")) {
+                        let _ = t.webview.evaluate_script(&js);
+                    }
+                }
                 UserEvent::ResizeSplit { ratio } => {
                     let clamped = split_view::clamp_ratio(ratio);
                     if let Some(sg) = split_groups
@@ -6437,6 +6499,13 @@ fn main() {
                             google_api_key,
                             google_cx,
                             searxng_url,
+                            agent_enabled,
+                            agent_mode,
+                            agent_focus,
+                            agent_provider,
+                            agent_api_key,
+                            agent_model,
+                            agent_endpoint,
                         } => {
                             if let Some(tid) = page_tab_id
                                 && !tabs.iter().any(|t| t.id == tid && t.url.starts_with("grid://"))
@@ -6492,6 +6561,46 @@ fn main() {
                                         g.search.searxng_url = t.chars().take(256).collect();
                                     }
                                 }
+                                if let Some(ae) = agent_enabled {
+                                    g.search.agent_enabled = ae;
+                                }
+                                if let Some(am) = agent_mode {
+                                    g.search.agent_mode = if am.trim().eq_ignore_ascii_case("deep") {
+                                        "deep".to_string()
+                                    } else {
+                                        "quick".to_string()
+                                    };
+                                }
+                                if let Some(af) = agent_focus {
+                                    let norm = match af.trim().to_ascii_lowercase().as_str() {
+                                        "academic" | "code" | "news" | "discussions" | "writing" => {
+                                            af.trim().to_ascii_lowercase()
+                                        }
+                                        _ => "all".to_string(),
+                                    };
+                                    g.search.agent_focus = norm;
+                                }
+                                if let Some(ap) = agent_provider {
+                                    let norm = match ap.trim().to_ascii_lowercase().as_str() {
+                                        "native" | "gemini" | "openai" | "anthropic" | "ollama" => {
+                                            ap.trim().to_ascii_lowercase()
+                                        }
+                                        _ => "auto".to_string(),
+                                    };
+                                    g.search.agent_provider = norm;
+                                }
+                                if let Some(ak) = agent_api_key {
+                                    g.search.agent_api_key = ak.trim().chars().take(256).collect();
+                                }
+                                if let Some(amdl) = agent_model {
+                                    g.search.agent_model = amdl.trim().chars().take(128).collect();
+                                }
+                                if let Some(aep) = agent_endpoint {
+                                    let t = aep.trim();
+                                    if t.is_empty() || t.starts_with("https://") || t.starts_with("http://") {
+                                        g.search.agent_endpoint = t.chars().take(256).collect();
+                                    }
+                                }
                                 g.save();
                                 json_for_script(&g.search)
                             };
@@ -6500,6 +6609,145 @@ fn main() {
                                 if t.url.starts_with("grid://") {
                                     let _ = t.webview.evaluate_script(&js);
                                 }
+                            }
+                        }
+                        IpcMsg::AgentExecute {
+                            req_id,
+                            query,
+                            mode,
+                            focus,
+                            history,
+                            page_context,
+                        } => {
+                            let tid = page_tab_id.unwrap_or(active_tab_id);
+                            if page_tab_id.is_some()
+                                && !tabs.iter().any(|t| t.id == tid && t.url.starts_with("grid://"))
+                            {
+                                return;
+                            }
+                            let req = {
+                                let g = data.read().unwrap();
+                                let eff_mode = if mode.trim().is_empty() {
+                                    g.search.agent_mode.clone()
+                                } else {
+                                    mode
+                                };
+                                let eff_focus = if focus.trim().is_empty() {
+                                    g.search.agent_focus.clone()
+                                } else {
+                                    focus
+                                };
+                                agent::AgentRequest {
+                                    req_id: req_id.clone(),
+                                    query,
+                                    mode: eff_mode,
+                                    focus: eff_focus,
+                                    history,
+                                    page_context,
+                                    location_mode: g.search.location_mode.clone(),
+                                    location_label: g.search.location_label.clone(),
+                                    language: g.search.language.clone(),
+                                    google_api_key: g.search.google_api_key.clone(),
+                                    google_cx: g.search.google_cx.clone(),
+                                    searxng_url: g.search.searxng_url.clone(),
+                                    agent_provider: g.search.agent_provider.clone(),
+                                    agent_api_key: g.search.agent_api_key.clone(),
+                                    agent_model: g.search.agent_model.clone(),
+                                    agent_endpoint: g.search.agent_endpoint.clone(),
+                                }
+                            };
+                            let proxy_a = proxy.clone();
+                            agent::spawn_agent(req, move |ev| {
+                                let payload = serde_json::to_value(&ev)
+                                    .unwrap_or_else(|_| serde_json::json!({}));
+                                let _ = proxy_a.send_event(UserEvent::AgentEvent {
+                                    tab_id: tid,
+                                    req_id: req_id.clone(),
+                                    payload,
+                                });
+                            });
+                        }
+                        IpcMsg::AgentSaveThread { thread } => {
+                            if let Some(tid) = page_tab_id
+                                && !tabs.iter().any(|t| t.id == tid && t.url.starts_with("grid://"))
+                            {
+                                return;
+                            }
+                            let search_json = {
+                                let mut g = data.write().unwrap();
+                                g.upsert_agent_thread(thread);
+                                json_for_script(&g.search)
+                            };
+                            let js = format!("window.__onGridSearchStateUpdated && window.__onGridSearchStateUpdated({search_json});");
+                            for t in &tabs {
+                                if t.url.starts_with("grid://") {
+                                    let _ = t.webview.evaluate_script(&js);
+                                }
+                            }
+                        }
+                        IpcMsg::AgentDeleteThread { id } => {
+                            if let Some(tid) = page_tab_id
+                                && !tabs.iter().any(|t| t.id == tid && t.url.starts_with("grid://"))
+                            {
+                                return;
+                            }
+                            let search_json = {
+                                let mut g = data.write().unwrap();
+                                g.delete_agent_thread(&id);
+                                json_for_script(&g.search)
+                            };
+                            let js = format!("window.__onGridSearchStateUpdated && window.__onGridSearchStateUpdated({search_json});");
+                            for t in &tabs {
+                                if t.url.starts_with("grid://") {
+                                    let _ = t.webview.evaluate_script(&js);
+                                }
+                            }
+                        }
+                        IpcMsg::AgentClearThreads => {
+                            if let Some(tid) = page_tab_id
+                                && !tabs.iter().any(|t| t.id == tid && t.url.starts_with("grid://"))
+                            {
+                                return;
+                            }
+                            let search_json = {
+                                let mut g = data.write().unwrap();
+                                g.clear_agent_threads();
+                                json_for_script(&g.search)
+                            };
+                            let js = format!("window.__onGridSearchStateUpdated && window.__onGridSearchStateUpdated({search_json});");
+                            for t in &tabs {
+                                if t.url.starts_with("grid://") {
+                                    let _ = t.webview.evaluate_script(&js);
+                                }
+                            }
+                        }
+                        IpcMsg::OpenAgentMode => {
+                            let target_url = if let Some(t) = tabs.iter().find(|t| t.id == active_tab_id)
+                                && (t.url.starts_with("http://") || t.url.starts_with("https://"))
+                            {
+                                format!(
+                                    "grid://agent?src_url={}&src_title={}",
+                                    search::url_encode(&t.url),
+                                    search::url_encode(&t.title)
+                                )
+                            } else {
+                                "grid://agent".to_string()
+                            };
+                            if let Some(t) = tabs.iter().find(|t| t.url.starts_with("grid://agent")) {
+                                active_tab_id = t.id;
+                                active_tab_atomic.store(active_tab_id, std::sync::atomic::Ordering::Relaxed);
+                                if target_url.contains("src_url=") {
+                                    if let Some(tm) = tabs.iter_mut().find(|x| x.id == active_tab_id) {
+                                        tm.url = target_url.clone();
+                                        let _ = tm.webview.load_url(&to_webview_url(&target_url));
+                                    }
+                                }
+                                let g = data.read().unwrap();
+                                let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
+                                layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, 0);
+                                sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
+                            } else {
+                                let _ = proxy.send_event(UserEvent::OpenNewTab { url: target_url });
                             }
                         }
                         IpcMsg::SearchDomainRule { domain, action } => {
@@ -6811,6 +7059,11 @@ fn main() {
                             "open_couch" => {
                                 let _ = proxy.send_event(UserEvent::ChromeIpc(
                                     serde_json::json!({ "type": "open_couch_mode" }).to_string(),
+                                ));
+                            }
+                            "open_agent" => {
+                                let _ = proxy.send_event(UserEvent::ChromeIpc(
+                                    serde_json::json!({ "type": "open_agent_mode" }).to_string(),
                                 ));
                             }
                             "toggle_bookmark" => {
@@ -7293,6 +7546,7 @@ mod tests {
     fn test_chrome_html_contracts() {
         for id in [
             "btn-extensions",
+            "btn-agent",
             "pinned-exts",
             "ext-panel",
             "split-pill",
@@ -7607,6 +7861,11 @@ mod tests {
             "/*RESTORE_SESSION_JSON*/[]",
             "/*INITIAL_QUERY_JSON*/\"\"",
             "/*INITIAL_VERTICAL_JSON*/\"all\"",
+            "/*INITIAL_MODE_JSON*/\"home\"",
+            "/*INITIAL_PAGE_CTX_JSON*/null",
+            "__onGridAgentEvent",
+            "agent-view",
+            "agent-overview",
         ] {
             assert!(SEARCH_HTML.contains(required), "SEARCH_HTML missing `{required}`");
         }
@@ -7639,6 +7898,12 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(dr, IpcMsg::SearchDomainRule { .. }));
+        let ag: IpcMsg = serde_json::from_str(
+            r#"{"type":"agent_execute","req_id":"a1","query":"compare rust and go","mode":"deep","focus":"code"}"#,
+        )
+        .unwrap();
+        assert!(matches!(ag, IpcMsg::AgentExecute { .. }));
+        assert_eq!(grid_page_title("grid://agent").as_deref(), Some("Grid Agent"));
         let pref: IpcMsg = serde_json::from_str(
             r#"{"type":"search_save_pref","google_api_key":"k","google_cx":"c","searxng_url":"https://searx.example.com","location_mode":"manual","location_label":"Auckland, NZ"}"#,
         )

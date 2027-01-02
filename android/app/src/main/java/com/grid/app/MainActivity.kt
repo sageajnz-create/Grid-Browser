@@ -3299,7 +3299,104 @@ class MainActivity : AppCompatActivity() {
                             data.search.searxngUrl = t.take(256)
                         }
                     }
+                    if (obj.has("agent_enabled")) {
+                        data.search.agentEnabled = obj.optBoolean("agent_enabled", true)
+                    }
+                    if (obj.has("agent_mode")) {
+                        data.search.agentMode = if (obj.optString("agent_mode").equals("deep", true)) "deep" else "quick"
+                    }
+                    if (obj.has("agent_focus")) {
+                        val norm = obj.optString("agent_focus").trim().lowercase(java.util.Locale.US)
+                        data.search.agentFocus = if (norm in setOf("academic", "code", "news", "discussions", "writing")) norm else "all"
+                    }
+                    if (obj.has("agent_provider")) {
+                        val norm = obj.optString("agent_provider").trim().lowercase(java.util.Locale.US)
+                        data.search.agentProvider = if (norm in setOf("native", "gemini", "openai", "anthropic", "ollama")) norm else "auto"
+                    }
+                    if (obj.has("agent_api_key")) {
+                        data.search.agentApiKey = obj.optString("agent_api_key").trim().take(256)
+                    }
+                    if (obj.has("agent_model")) {
+                        data.search.agentModel = obj.optString("agent_model").trim().take(128)
+                    }
+                    if (obj.has("agent_endpoint")) {
+                        val t = obj.optString("agent_endpoint").trim()
+                        if (t.isEmpty() || t.startsWith("https://") || t.startsWith("http://")) {
+                            data.search.agentEndpoint = t.take(256)
+                        }
+                    }
                 }
+                saveData()
+                pushSearchStateToPages()
+            }
+            "agent_execute" -> {
+                if (!isInternalTab(tabId)) return
+                val reqId = obj.optString("req_id")
+                val query = obj.optString("query")
+                val histList = mutableListOf<GridAgentEngine.HistoryTurn>()
+                obj.optJSONArray("history")?.let { arr ->
+                    for (i in 0 until arr.length()) {
+                        arr.optJSONObject(i)?.let {
+                            histList.add(GridAgentEngine.HistoryTurn(it.optString("query"), it.optString("answer_summary")))
+                        }
+                    }
+                }
+                val pageCtx = obj.optJSONObject("page_context")?.let {
+                    val u = it.optString("url").trim()
+                    if (u.startsWith("http://") || u.startsWith("https://")) GridAgentEngine.PageContext(it.optString("title"), u) else null
+                }
+                val req = synchronized(stateLock) {
+                    val mode = obj.optString("mode").ifBlank { data.search.agentMode }
+                    val focus = obj.optString("focus").ifBlank { data.search.agentFocus }
+                    GridAgentEngine.AgentRequest(
+                        reqId = reqId,
+                        query = query,
+                        mode = mode,
+                        focus = focus,
+                        history = histList,
+                        pageContext = pageCtx,
+                        locationMode = data.search.locationMode,
+                        locationLabel = data.search.locationLabel,
+                        language = data.search.language,
+                        googleApiKey = data.search.googleApiKey,
+                        googleCx = data.search.googleCx,
+                        searxngUrl = data.search.searxngUrl,
+                        agentProvider = data.search.agentProvider,
+                        agentApiKey = data.search.agentApiKey,
+                        agentModel = data.search.agentModel,
+                        agentEndpoint = data.search.agentEndpoint
+                    )
+                }
+                GridAgentEngine.executeAsync(req) { ev ->
+                    mainHandler.post {
+                        val target = tabs.find { it.id == tabId } ?: return@post
+                        if (!PageRenderer.isInternalUrl(target.url)) return@post
+                        val reqJson = PageRenderer.jsonForScript(JSONObject.quote(reqId))
+                        val payJson = PageRenderer.jsonForScript(ev.toString())
+                        target.webView.evaluateJavascript(
+                            "window.__onGridAgentEvent && window.__onGridAgentEvent($reqJson, $payJson);",
+                            null
+                        )
+                    }
+                }
+            }
+            "agent_save_thread" -> {
+                if (!isInternalTab(tabId)) return
+                val tObj = obj.optJSONObject("thread") ?: return
+                synchronized(stateLock) { data.upsertAgentThread(AgentThread.fromJson(tObj)) }
+                saveData()
+                pushSearchStateToPages()
+            }
+            "agent_delete_thread" -> {
+                if (!isInternalTab(tabId)) return
+                val id = obj.optString("id")
+                synchronized(stateLock) { data.deleteAgentThread(id) }
+                saveData()
+                pushSearchStateToPages()
+            }
+            "agent_clear_threads" -> {
+                if (!isInternalTab(tabId)) return
+                synchronized(stateLock) { data.clearAgentThreads() }
                 saveData()
                 pushSearchStateToPages()
             }

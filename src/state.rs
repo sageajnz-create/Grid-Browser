@@ -476,6 +476,51 @@ pub struct SearchShortcut {
     pub url: String,
 }
 
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentCitation {
+    pub idx: u32,
+    pub title: String,
+    pub url: String,
+    pub domain: String,
+    pub snippet: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentTurn {
+    pub query: String,
+    pub answer_md: String,
+    pub citations: Vec<AgentCitation>,
+    pub follow_ups: Vec<String>,
+    pub steps: Vec<String>,
+    pub provider_label: String,
+}
+
+#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub struct AgentThread {
+    pub id: String,
+    pub title: String,
+    pub focus: String,
+    pub mode: String,
+    pub updated_at: String,
+    pub turns: Vec<AgentTurn>,
+}
+
+fn default_agent_enabled() -> bool {
+    true
+}
+fn default_agent_mode() -> String {
+    "quick".to_string()
+}
+fn default_agent_focus() -> String {
+    "all".to_string()
+}
+fn default_agent_provider() -> String {
+    "auto".to_string()
+}
+
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
 pub struct SearchState {
@@ -492,6 +537,18 @@ pub struct SearchState {
     pub google_api_key: String,
     pub google_cx: String,
     pub searxng_url: String,
+    #[serde(default = "default_agent_enabled")]
+    pub agent_enabled: bool,
+    #[serde(default = "default_agent_mode")]
+    pub agent_mode: String,
+    #[serde(default = "default_agent_focus")]
+    pub agent_focus: String,
+    #[serde(default = "default_agent_provider")]
+    pub agent_provider: String,
+    pub agent_api_key: String,
+    pub agent_model: String,
+    pub agent_endpoint: String,
+    pub agent_threads: Vec<AgentThread>,
 }
 
 impl Default for SearchState {
@@ -510,6 +567,14 @@ impl Default for SearchState {
             google_api_key: String::new(),
             google_cx: String::new(),
             searxng_url: String::new(),
+            agent_enabled: true,
+            agent_mode: "quick".to_string(),
+            agent_focus: "all".to_string(),
+            agent_provider: "auto".to_string(),
+            agent_api_key: String::new(),
+            agent_model: String::new(),
+            agent_endpoint: String::new(),
+            agent_threads: Vec::new(),
         }
     }
 }
@@ -1242,6 +1307,49 @@ impl BrowserData {
     pub fn clear_search_queries(&mut self) {
         if !self.search.recent_queries.is_empty() {
             self.search.recent_queries.clear();
+            self.save();
+        }
+    }
+
+    pub fn upsert_agent_thread(&mut self, mut thread: AgentThread) {
+        let id = thread.id.trim().to_string();
+        if id.is_empty() {
+            return;
+        }
+        thread.id = id.clone();
+        if thread.turns.len() > 12 {
+            let skip = thread.turns.len() - 12;
+            thread.turns = thread.turns.into_iter().skip(skip).collect();
+        }
+        if thread.title.trim().is_empty() {
+            thread.title = thread
+                .turns
+                .first()
+                .map(|t| t.query.chars().take(60).collect())
+                .unwrap_or_else(|| "Research Thread".to_string());
+        } else {
+            thread.title = thread.title.trim().chars().take(80).collect();
+        }
+        if thread.updated_at.trim().is_empty() {
+            thread.updated_at = chrono::Utc::now().to_rfc3339();
+        }
+        self.search.agent_threads.retain(|t| t.id != id);
+        self.search.agent_threads.insert(0, thread);
+        self.search.agent_threads.truncate(20);
+        self.save();
+    }
+
+    pub fn delete_agent_thread(&mut self, id: &str) {
+        let before = self.search.agent_threads.len();
+        self.search.agent_threads.retain(|t| t.id != id);
+        if self.search.agent_threads.len() != before {
+            self.save();
+        }
+    }
+
+    pub fn clear_agent_threads(&mut self) {
+        if !self.search.agent_threads.is_empty() {
+            self.search.agent_threads.clear();
             self.save();
         }
     }

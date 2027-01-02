@@ -896,6 +896,15 @@
         background: var(--accent);
         color: var(--btn-ink);
     }
+    .workmode-btn.agent-btn {
+        border-color: var(--accent-2-bd);
+        color: var(--accent-2);
+    }
+    .workmode-btn.agent-btn.active {
+        border-color: var(--accent-2);
+        background: var(--accent-2);
+        color: var(--btn-ink);
+    }
 
     /* Bookmarks Bar */
     .bookmarks-bar {
@@ -2236,6 +2245,7 @@
             <span class="ext-count-badge hidden" id="ext-count-badge">0</span>
         </button>
 
+        <button class="workmode-btn agent-btn" id="btn-agent" title="Grid Agent Mode (Alt+A)">✨ Agent</button>
         <button class="workmode-btn couch-btn" id="btn-couch" title="Couch Streamer Mode (Alt+C)">🛋 Couch</button>
         <button class="workmode-btn to-arcade" id="btn-workmode" title="Switch to Arcade Mode">🕹️ Arcade</button>
 
@@ -2698,6 +2708,8 @@
     }
     const pmVpnCfg = document.getElementById('pm-vpn-config');
     if (pmVpnCfg) pmVpnCfg.addEventListener('click', () => { closeSettingsDropdown(); sendIpc({ type: 'navigate', url: 'grid://settings' }); });
+    const btnAgent = document.getElementById('btn-agent');
+    if (btnAgent) btnAgent.addEventListener('click', () => sendIpc({ type: 'open_agent_mode' }));
     document.getElementById('btn-couch').addEventListener('click', () => sendIpc({ type: 'open_couch_mode' }));
     document.getElementById('btn-workmode').addEventListener('click', () => sendIpc({ type: 'toggle_work_mode' }));
     const btnBmNav = document.getElementById('btn-bookmarks');
@@ -4119,6 +4131,10 @@
         const couchBtn = document.getElementById('btn-couch');
         if (couchBtn) {
             couchBtn.classList.toggle('active', String(state.activeUrl || '').startsWith('grid://couch'));
+        }
+        const agentBtn = document.getElementById('btn-agent');
+        if (agentBtn) {
+            agentBtn.classList.toggle('active', String(state.activeUrl || '').startsWith('grid://agent'));
         }
         if (wmBtn) {
             const inArcade = String(state.activeUrl || '').startsWith('grid://arcade');

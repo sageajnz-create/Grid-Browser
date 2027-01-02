@@ -252,6 +252,107 @@ data class SearchShortcut(
     }
 }
 
+data class AgentCitation(
+    val idx: Int = 1,
+    val title: String = "",
+    val url: String = "",
+    val domain: String = "",
+    val snippet: String = ""
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("idx", idx)
+        .put("title", title)
+        .put("url", url)
+        .put("domain", domain)
+        .put("snippet", snippet)
+
+    companion object {
+        fun fromJson(obj: JSONObject): AgentCitation = AgentCitation(
+            idx = obj.optInt("idx", 1),
+            title = obj.optString("title", ""),
+            url = obj.optString("url", ""),
+            domain = obj.optString("domain", ""),
+            snippet = obj.optString("snippet", "")
+        )
+    }
+}
+
+data class AgentTurn(
+    val query: String = "",
+    val answerMd: String = "",
+    val citations: List<AgentCitation> = emptyList(),
+    val followUps: List<String> = emptyList(),
+    val steps: List<String> = emptyList(),
+    val providerLabel: String = ""
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("query", query)
+        .put("answer_md", answerMd)
+        .put("citations", JSONArray().apply { citations.forEach { put(it.toJson()) } })
+        .put("follow_ups", JSONArray().apply { followUps.forEach { put(it) } })
+        .put("steps", JSONArray().apply { steps.forEach { put(it) } })
+        .put("provider_label", providerLabel)
+
+    companion object {
+        fun fromJson(obj: JSONObject): AgentTurn {
+            val cits = mutableListOf<AgentCitation>()
+            obj.optJSONArray("citations")?.let { arr ->
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { cits.add(AgentCitation.fromJson(it)) }
+            }
+            val fus = mutableListOf<String>()
+            obj.optJSONArray("follow_ups")?.let { arr ->
+                for (i in 0 until arr.length()) arr.optString(i).trim().takeIf { it.isNotEmpty() }?.let { fus.add(it) }
+            }
+            val stps = mutableListOf<String>()
+            obj.optJSONArray("steps")?.let { arr ->
+                for (i in 0 until arr.length()) arr.optString(i).trim().takeIf { it.isNotEmpty() }?.let { stps.add(it) }
+            }
+            return AgentTurn(
+                query = obj.optString("query", ""),
+                answerMd = obj.optString("answer_md", ""),
+                citations = cits,
+                followUps = fus,
+                steps = stps,
+                providerLabel = obj.optString("provider_label", "")
+            )
+        }
+    }
+}
+
+data class AgentThread(
+    val id: String = "",
+    val title: String = "",
+    val focus: String = "all",
+    val mode: String = "quick",
+    val updatedAt: String = "",
+    val turns: List<AgentTurn> = emptyList()
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("id", id)
+        .put("title", title)
+        .put("focus", focus)
+        .put("mode", mode)
+        .put("updated_at", updatedAt)
+        .put("turns", JSONArray().apply { turns.forEach { put(it.toJson()) } })
+
+    companion object {
+        fun fromJson(obj: JSONObject): AgentThread {
+            val turns = mutableListOf<AgentTurn>()
+            obj.optJSONArray("turns")?.let { arr ->
+                for (i in 0 until arr.length()) arr.optJSONObject(i)?.let { turns.add(AgentTurn.fromJson(it)) }
+            }
+            return AgentThread(
+                id = obj.optString("id", ""),
+                title = obj.optString("title", ""),
+                focus = obj.optString("focus", "all"),
+                mode = obj.optString("mode", "quick"),
+                updatedAt = obj.optString("updated_at", ""),
+                turns = turns
+            )
+        }
+    }
+}
+
 data class SearchState(
     var safeSearch: String = "moderate",
     val recentQueries: MutableList<String> = mutableListOf(),
@@ -265,7 +366,15 @@ data class SearchState(
     var language: String = "auto",
     var googleApiKey: String = "",
     var googleCx: String = "",
-    var searxngUrl: String = ""
+    var searxngUrl: String = "",
+    var agentEnabled: Boolean = true,
+    var agentMode: String = "quick",
+    var agentFocus: String = "all",
+    var agentProvider: String = "auto",
+    var agentApiKey: String = "",
+    var agentModel: String = "",
+    var agentEndpoint: String = "",
+    val agentThreads: MutableList<AgentThread> = mutableListOf()
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("safe_search", safeSearch)
@@ -281,6 +390,14 @@ data class SearchState(
         .put("google_api_key", googleApiKey)
         .put("google_cx", googleCx)
         .put("searxng_url", searxngUrl)
+        .put("agent_enabled", agentEnabled)
+        .put("agent_mode", agentMode)
+        .put("agent_focus", agentFocus)
+        .put("agent_provider", agentProvider)
+        .put("agent_api_key", agentApiKey)
+        .put("agent_model", agentModel)
+        .put("agent_endpoint", agentEndpoint)
+        .put("agent_threads", JSONArray().apply { agentThreads.forEach { put(it.toJson()) } })
 
     companion object {
         fun fromJson(obj: JSONObject?): SearchState {
@@ -326,6 +443,22 @@ data class SearchState(
                 "manual" -> "manual"
                 else -> "auto"
             }
+            val agentThreads = mutableListOf<AgentThread>()
+            obj.optJSONArray("agent_threads")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.let {
+                        val t = AgentThread.fromJson(it)
+                        if (t.id.isNotEmpty()) agentThreads.add(t)
+                    }
+                }
+            }
+            val aMode = if (obj.optString("agent_mode", "quick").equals("deep", true)) "deep" else "quick"
+            val aFocus = obj.optString("agent_focus", "all").trim().lowercase(Locale.US).takeIf {
+                it in setOf("all", "academic", "code", "news", "discussions", "writing")
+            } ?: "all"
+            val aProv = obj.optString("agent_provider", "auto").trim().lowercase(Locale.US).takeIf {
+                it in setOf("auto", "native", "gemini", "openai", "anthropic", "ollama")
+            } ?: "auto"
             return SearchState(
                 safeSearch = safe,
                 recentQueries = recent,
@@ -339,7 +472,15 @@ data class SearchState(
                 language = lang,
                 googleApiKey = obj.optString("google_api_key", ""),
                 googleCx = obj.optString("google_cx", ""),
-                searxngUrl = obj.optString("searxng_url", "")
+                searxngUrl = obj.optString("searxng_url", ""),
+                agentEnabled = obj.optBoolean("agent_enabled", true),
+                agentMode = aMode,
+                agentFocus = aFocus,
+                agentProvider = aProv,
+                agentApiKey = obj.optString("agent_api_key", ""),
+                agentModel = obj.optString("agent_model", ""),
+                agentEndpoint = obj.optString("agent_endpoint", ""),
+                agentThreads = agentThreads
             )
         }
     }
@@ -556,6 +697,15 @@ class BrowserData(
                 search.googleApiKey = parsed.googleApiKey
                 search.googleCx = parsed.googleCx
                 search.searxngUrl = parsed.searxngUrl
+                search.agentEnabled = parsed.agentEnabled
+                search.agentMode = parsed.agentMode
+                search.agentFocus = parsed.agentFocus
+                search.agentProvider = parsed.agentProvider
+                search.agentApiKey = parsed.agentApiKey
+                search.agentModel = parsed.agentModel
+                search.agentEndpoint = parsed.agentEndpoint
+                search.agentThreads.clear()
+                search.agentThreads.addAll(parsed.agentThreads)
             }
             true
         } catch (_: Exception) {
@@ -612,6 +762,34 @@ class BrowserData(
     fun clearSearchDomainRules() {
         search.boostedDomains.clear()
         search.blockedDomains.clear()
+    }
+
+    fun upsertAgentThread(thread: AgentThread) {
+        val cleanId = thread.id.trim()
+        if (cleanId.isEmpty()) return
+        val cappedTurns = if (thread.turns.size > 12) thread.turns.takeLast(12) else thread.turns
+        val title = thread.title.trim().ifEmpty {
+            cappedTurns.firstOrNull()?.query?.take(60) ?: "Research Thread"
+        }.take(80)
+        val updated = thread.copy(
+            id = cleanId,
+            title = title,
+            updatedAt = thread.updatedAt.trim().ifEmpty { java.time.Instant.now().toString() },
+            turns = cappedTurns
+        )
+        search.agentThreads.removeAll { it.id == cleanId }
+        search.agentThreads.add(0, updated)
+        while (search.agentThreads.size > 20) {
+            search.agentThreads.removeAt(search.agentThreads.size - 1)
+        }
+    }
+
+    fun deleteAgentThread(id: String) {
+        search.agentThreads.removeAll { it.id == id }
+    }
+
+    fun clearAgentThreads() {
+        search.agentThreads.clear()
     }
 
     fun saveSearchShortcuts(shortcuts: List<SearchShortcut>) {

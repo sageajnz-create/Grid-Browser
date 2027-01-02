@@ -116,4 +116,9 @@ pub enum UserEvent {
         tab_id: u64,
         payload: serde_json::Value,
     },
+    AgentEvent {
+        tab_id: u64,
+        req_id: String,
+        payload: serde_json::Value,
+    },
 }

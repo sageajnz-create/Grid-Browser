@@ -84,6 +84,26 @@ class BrowserStateTest {
         val parsed = SearchState.fromJson(data.search.toJson())
         assertEquals("manual", parsed.locationMode)
         assertEquals("Auckland, NZ", parsed.locationLabel)
+        assertTrue(parsed.agentEnabled)
+
+        data.search.agentEnabled = false
+        data.search.agentProvider = "gemini"
+        data.upsertAgentThread(
+            AgentThread(
+                id = "t-1",
+                title = "Rust vs Go",
+                focus = "code",
+                mode = "deep",
+                turns = listOf(AgentTurn("Rust vs Go", "Summary [1]", listOf(AgentCitation(1, "Rust", "https://rust-lang.org", "rust-lang.org", "Fast"))))
+            )
+        )
+        val rt = SearchState.fromJson(data.search.toJson())
+        assertFalse(rt.agentEnabled)
+        assertEquals("gemini", rt.agentProvider)
+        assertEquals(1, rt.agentThreads.size)
+        assertEquals("Rust vs Go", rt.agentThreads[0].title)
+        data.deleteAgentThread("t-1")
+        assertTrue(data.search.agentThreads.isEmpty())
     }
 
     @Test

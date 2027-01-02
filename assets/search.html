@@ -155,8 +155,13 @@
 
     /* Ensure content sits above decorative layers */
     .app-shell { position: relative; z-index: 3; min-height: 100vh; display: flex; flex-direction: column; }
-    body.mode-home #results-view { display: none; }
-    body.mode-results #home-view { display: none; }
+    body.mode-home #results-view,
+    body.mode-home #agent-view { display: none; }
+    body.mode-results #home-view,
+    body.mode-results #agent-view { display: none; }
+    body.mode-agent #home-view,
+    body.mode-agent #results-view { display: none; }
+    body.mode-agent #home-bg-canvas { display: none; }
     body.work-mode .discover-section { display: none !important; }
     body.work-mode .work-clock-bar { display: flex; }
 
@@ -1074,6 +1079,164 @@
     body.is-android .place-row { flex-direction: column; align-items: flex-start; }
     body.is-android .place-acts { width: 100%; }
     body.is-android .place-acts .btn-tac { flex: 1; justify-content: center; }
+
+    /* ---------- Agent Toggle, SERP AI Overview & Perplexity-Class Agent Mode ---------- */
+    .agent-toggle-pill {
+        display: inline-flex; align-items: center; gap: 6px; padding: 5px 11px;
+        border-radius: 999px; border: 1px solid var(--rule-hi); background: var(--c-panel);
+        color: var(--ink-2); font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+        cursor: pointer; white-space: nowrap; transition: border-color 0.14s ease, color 0.14s ease, background 0.14s ease;
+    }
+    .agent-toggle-pill:hover { border-color: var(--accent-2); color: var(--ink-1); }
+    .agent-toggle-pill.on { border-color: var(--accent-2-bd); background: var(--accent-2-soft); color: var(--accent-2); }
+    .agent-toggle-pill .ag-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); }
+    .agent-toggle-pill.on .ag-dot { background: var(--accent-2); box-shadow: 0 0 6px var(--accent-2); }
+    .agent-mode-pill {
+        display: inline-flex; align-items: center; gap: 5px; padding: 6px 12px;
+        border-radius: 999px; border: 1px solid var(--accent-2-bd); background: var(--accent-2-soft);
+        color: var(--accent-2); font-family: var(--font-mono); font-size: 11.5px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    }
+    .agent-mode-pill:hover { background: var(--accent-2); color: var(--btn-ink); }
+
+    .agent-overview {
+        background: linear-gradient(180deg, var(--c-panel-hi), var(--c-panel));
+        border: 1px solid var(--accent-2-bd); border-left: 3px solid var(--accent-2);
+        border-radius: 6px; padding: 14px 16px; box-shadow: 2px 2px 0 var(--shadow-offset);
+        display: flex; flex-direction: column; gap: 10px;
+    }
+    .ag-ov-head { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .ag-ov-brand { display: inline-flex; align-items: center; gap: 7px; font-family: var(--font-mono); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em; color: var(--accent-2); }
+    .ag-ov-status { font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); }
+    .ag-ov-foot { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; padding-top: 8px; border-top: 1px solid var(--rule); }
+    .ag-src-strip { display: flex; gap: 7px; overflow-x: auto; padding-bottom: 4px; scrollbar-width: thin; }
+    .ag-src-chip {
+        display: flex; flex-direction: column; gap: 3px; min-width: 158px; max-width: 210px;
+        padding: 8px 10px; border-radius: 5px; background: var(--c-void); border: 1px solid var(--rule);
+        cursor: pointer; flex-shrink: 0; transition: border-color 0.12s ease;
+    }
+    .ag-src-chip:hover { border-color: var(--accent-2); }
+    .ag-src-top { display: flex; align-items: center; gap: 6px; font-family: var(--font-mono); font-size: 10px; color: var(--ink-3); }
+    .ag-src-idx { display: inline-flex; align-items: center; justify-content: center; width: 16px; height: 16px; border-radius: 3px; background: var(--accent-2-soft); border: 1px solid var(--accent-2-bd); color: var(--accent-2); font-weight: 700; font-size: 9.5px; }
+    .ag-src-title { font-size: 12px; font-weight: 600; color: var(--ink-1); display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; line-height: 1.3; }
+    .ag-md { font-size: 14.5px; line-height: 1.6; color: var(--ink-1); display: flex; flex-direction: column; gap: 8px; }
+    .ag-md h3, .ag-md h4 { font-family: var(--font-display); font-size: 15px; font-weight: 700; color: var(--accent); margin-top: 6px; }
+    .ag-md ul, .ag-md ol { padding-left: 20px; display: flex; flex-direction: column; gap: 5px; }
+    .ag-md blockquote { border-left: 3px solid var(--accent-2); padding: 6px 12px; background: var(--c-void); border-radius: 0 4px 4px 0; color: var(--ink-2); }
+    .ag-md code { font-family: var(--font-mono); font-size: 12.5px; padding: 1px 5px; border-radius: 3px; background: var(--c-void); border: 1px solid var(--rule); color: var(--accent-2); }
+    .ag-md pre { position: relative; background: var(--c-void); border: 1px solid var(--rule); border-radius: 5px; padding: 12px; overflow-x: auto; font-family: var(--font-mono); font-size: 12.5px; line-height: 1.45; }
+    .ag-md pre code { background: none; border: none; padding: 0; color: var(--ink-1); }
+    .ag-code-copy { position: absolute; top: 6px; right: 6px; padding: 2px 7px; font-family: var(--font-mono); font-size: 10px; border-radius: 3px; border: 1px solid var(--rule); background: var(--c-panel); color: var(--ink-2); cursor: pointer; }
+    .ag-code-copy:hover { border-color: var(--accent); color: var(--accent); }
+    .ag-cit-pill {
+        display: inline-flex; align-items: center; justify-content: center; min-width: 18px; height: 17px;
+        padding: 0 4px; margin: 0 2px; border-radius: 999px; font-family: var(--font-mono); font-size: 10px;
+        font-weight: 700; color: var(--accent-2); background: var(--accent-2-soft); border: 1px solid var(--accent-2-bd);
+        cursor: pointer; vertical-align: super; line-height: 1;
+    }
+    .ag-cit-pill:hover { background: var(--accent-2); color: var(--btn-ink); }
+    .ag-md table { width: 100%; border-collapse: collapse; font-size: 13px; margin: 4px 0; }
+    .ag-md th, .ag-md td { border: 1px solid var(--rule); padding: 6px 9px; text-align: left; }
+    .ag-md th { background: var(--c-void); font-family: var(--font-mono); font-size: 11px; color: var(--accent-2); }
+
+    /* Dedicated Perplexity Ultra Agent Workspace */
+    #agent-view { display: flex; min-height: 100vh; width: 100%; background: var(--c-void); }
+    .ag-sidebar {
+        width: 264px; flex-shrink: 0; background: var(--c-chassis); border-right: 1px solid var(--rule);
+        display: flex; flex-direction: column; height: 100vh; position: sticky; top: 0; z-index: 40;
+    }
+    .ag-sb-head { padding: 12px 14px; border-bottom: 1px solid var(--rule); display: flex; flex-direction: column; gap: 9px; }
+    .ag-sb-list { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 4px; }
+    .ag-thread-item {
+        display: flex; align-items: center; justify-content: space-between; gap: 6px;
+        padding: 8px 10px; border-radius: 5px; border: 1px solid transparent; cursor: pointer;
+        font-size: 12.5px; color: var(--ink-2);
+    }
+    .ag-thread-item:hover { background: var(--c-panel); border-color: var(--rule); color: var(--ink-1); }
+    .ag-thread-item.active { background: var(--c-panel); border-color: var(--accent-2-bd); color: var(--ink-1); }
+    .ag-thread-txt { min-width: 0; flex: 1; }
+    .ag-thread-title { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-weight: 600; }
+    .ag-thread-meta { font-family: var(--font-mono); font-size: 9.5px; color: var(--ink-3); text-transform: uppercase; margin-top: 2px; }
+    .ag-sb-foot { padding: 10px 14px; border-top: 1px solid var(--rule); display: flex; justify-content: space-between; align-items: center; font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-3); }
+    .ag-main { flex: 1; min-width: 0; display: flex; flex-direction: column; min-height: 100vh; }
+    .ag-header {
+        position: sticky; top: 0; z-index: 30; background: var(--c-header); border-bottom: 1px solid var(--rule);
+        padding: 10px 18px; display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+        backdrop-filter: blur(8px);
+    }
+    .ag-hdr-left { display: flex; align-items: center; gap: 8px; flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none; }
+    .ag-hdr-left::-webkit-scrollbar { display: none; }
+    .ag-hdr-right { display: flex; align-items: center; gap: 6px; position: relative; }
+    .ag-focus-bar { display: flex; align-items: center; gap: 5px; overflow-x: auto; scrollbar-width: none; }
+    .ag-focus-bar::-webkit-scrollbar { display: none; }
+    .ag-focus-chip {
+        padding: 4px 10px; border-radius: 999px; border: 1px solid var(--rule); background: var(--c-panel);
+        color: var(--ink-2); font-family: var(--font-mono); font-size: 11px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    }
+    .ag-focus-chip:hover { border-color: var(--accent-2); color: var(--ink-1); }
+    .ag-focus-chip.active { background: var(--accent-2); color: var(--btn-ink); border-color: var(--accent-2); }
+    .ag-engine-pop {
+        display: none; position: absolute; right: 0; top: 100%; margin-top: 8px; width: 310px; max-width: 90vw;
+        background: var(--c-panel); border: 1px solid var(--rule-hi); border-top: 2px solid var(--accent-2);
+        border-radius: 6px; padding: 14px; box-shadow: 4px 4px 0 var(--shadow-offset); z-index: 80;
+        flex-direction: column; gap: 9px;
+    }
+    .ag-engine-pop.open { display: flex; }
+    .ag-stream { flex: 1; width: min(860px, 100%); margin: 0 auto; padding: 20px 18px 140px; display: flex; flex-direction: column; gap: 22px; }
+    .ag-empty { margin: auto 0; padding: 28px 0; display: flex; flex-direction: column; align-items: center; text-align: center; gap: 14px; }
+    .ag-hero { font-family: var(--font-display); font-size: 38px; font-weight: 700; letter-spacing: 0.14em; text-transform: uppercase; }
+    .ag-hero span { color: var(--accent-2); }
+    .ag-starters { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 9px; width: min(680px, 100%); margin-top: 8px; }
+    .ag-starter {
+        text-align: left; padding: 11px 13px; border-radius: 6px; background: var(--c-panel);
+        border: 1px solid var(--rule); color: var(--ink-1); font-size: 13px; line-height: 1.35; cursor: pointer;
+    }
+    .ag-starter:hover { border-color: var(--accent-2); background: var(--c-panel-hi); }
+    .ag-turn {
+        display: flex; flex-direction: column; gap: 12px; padding-bottom: 20px; border-bottom: 1px solid var(--rule);
+    }
+    .ag-turn-q { font-family: var(--font-display); font-size: 22px; font-weight: 700; line-height: 1.25; color: var(--ink-1); }
+    .ag-steps {
+        border: 1px solid var(--rule); border-radius: 5px; background: var(--c-chassis); overflow: hidden;
+    }
+    .ag-steps summary {
+        padding: 7px 12px; cursor: pointer; font-family: var(--font-mono); font-size: 11px; font-weight: 700;
+        color: var(--accent-2); list-style: none; display: flex; align-items: center; gap: 7px;
+    }
+    .ag-steps-body { padding: 6px 12px 10px; font-family: var(--font-mono); font-size: 11px; color: var(--ink-3); display: flex; flex-direction: column; gap: 3px; border-top: 1px solid var(--rule); }
+    .ag-turn-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; margin-top: 4px; }
+    .ag-followups { display: flex; flex-direction: column; gap: 5px; margin-top: 4px; }
+    .ag-fu-btn {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px; text-align: left;
+        padding: 8px 12px; border-radius: 5px; background: var(--c-panel); border: 1px solid var(--rule);
+        color: var(--ink-1); font-size: 13px; cursor: pointer;
+    }
+    .ag-fu-btn:hover { border-color: var(--accent-2); color: var(--accent-2); }
+    .ag-composer-wrap {
+        position: fixed; bottom: 0; left: 264px; right: 0; z-index: 35;
+        padding: 12px 18px 14px; background: linear-gradient(180deg, transparent, var(--c-void) 32%);
+        display: flex; justify-content: center;
+    }
+    .ag-composer {
+        width: min(840px, 100%); background: var(--c-panel); border: 1px solid var(--rule-hi);
+        border-radius: 10px; padding: 10px 12px; box-shadow: 3px 3px 0 var(--shadow-offset);
+        display: flex; flex-direction: column; gap: 8px;
+    }
+    .ag-comp-ta {
+        width: 100%; border: none; background: transparent; color: var(--ink-1); font-size: 14.5px;
+        line-height: 1.45; resize: none; outline: none; max-height: 150px; min-height: 24px;
+    }
+    .ag-comp-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; flex-wrap: wrap; }
+    .ag-drawer-btn { display: none; }
+    .ag-sb-backdrop { display: none; }
+    @media (max-width: 960px) {
+        .ag-sidebar { position: fixed; left: -280px; top: 0; bottom: 0; transition: left 0.18s ease; }
+        .ag-sidebar.open { left: 0; }
+        .ag-sb-backdrop.open { display: block; position: fixed; inset: 0; background: var(--modal-scrim); z-index: 38; }
+        .ag-drawer-btn { display: inline-flex; }
+        .ag-composer-wrap { left: 0; padding: 10px 12px 12px; }
+        .ag-starters { grid-template-columns: 1fr; }
+        .ag-hero { font-size: 30px; }
+    }
 </style>
 </head>
 <body class="mode-home">
@@ -1129,6 +1292,8 @@
                     <button type="button" class="btn-tac primary" id="home-go-btn">Grid Search</button>
                     <button type="button" class="btn-tac" id="home-lucky-btn">⚡ I'm Feeling Lucky</button>
                     <button type="button" class="btn-tac" id="home-bangs-open-btn">! Bangs</button>
+                    <button type="button" class="agent-mode-pill" id="home-open-agent-btn">✨ Agent Mode</button>
+                    <button type="button" class="agent-toggle-pill on" id="home-agent-toggle" title="Toggle AI Overview on search results"><span class="ag-dot"></span><span>Agent</span></button>
                 </div>
             </div>
 
@@ -1201,12 +1366,14 @@
                     </div>
                 </div>
                 <div class="serp-right-quick">
+                    <button type="button" class="agent-toggle-pill on" id="serp-agent-toggle" title="Toggle AI Overview"><span class="ag-dot"></span><span>Agent</span></button>
                     <button type="button" class="nav-pill" data-nav="grid://settings" title="Settings">⚙</button>
                 </div>
             </div>
             <div class="serp-tabs-row">
                 <div class="vert-tabs" id="vert-tabs" role="tablist">
                     <button type="button" class="v-tab active" data-vert="all">All</button>
+                    <button type="button" class="v-tab" data-vert="agent" id="tab-open-agent">✨ Agent</button>
                     <button type="button" class="v-tab" data-vert="images">Images</button>
                     <button type="button" class="v-tab" data-vert="videos">Videos</button>
                     <button type="button" class="v-tab" data-vert="news">News</button>
@@ -1256,6 +1423,87 @@
             <div id="serp-pager"></div>
             <footer class="serp-footer" id="serp-footer"></footer>
         </main>
+    </div>
+
+    <!-- ==================== AGENT MODE VIEW (PERPLEXITY ULTRA) ==================== -->
+    <div id="agent-view">
+        <div class="ag-sb-backdrop" id="ag-sb-backdrop"></div>
+        <aside class="ag-sidebar" id="ag-sidebar" aria-label="Agent research threads">
+            <div class="ag-sb-head">
+                <div style="display:flex;align-items:center;justify-content:space-between;gap:8px">
+                    <strong style="font-family:var(--font-display);letter-spacing:0.1em;font-size:15px">GR<span style="color:var(--accent-2)">I</span>D AGENT</strong>
+                    <button type="button" class="s-icon-btn" id="ag-back-search" title="Back to Search" style="width:auto;padding:0 7px;font-family:var(--font-mono);font-size:10.5px">← Search</button>
+                </div>
+                <button type="button" class="btn-tac primary" id="ag-new-thread" style="width:100%;justify-content:center">+ New Thread</button>
+            </div>
+            <div class="ag-sb-list" id="ag-thread-list"></div>
+            <div class="ag-sb-foot">
+                <span id="ag-thread-count">0 threads</span>
+                <button type="button" class="text-link-btn" id="ag-clear-threads">Clear</button>
+            </div>
+        </aside>
+        <div class="ag-main">
+            <header class="ag-header">
+                <div class="ag-hdr-left">
+                    <button type="button" class="nav-pill ag-drawer-btn" id="ag-drawer-btn" title="Threads">☰</button>
+                    <div class="ag-focus-bar" id="ag-focus-bar">
+                        <button type="button" class="ag-focus-chip active" data-focus="all">All</button>
+                        <button type="button" class="ag-focus-chip" data-focus="academic">Academic</button>
+                        <button type="button" class="ag-focus-chip" data-focus="code">Code</button>
+                        <button type="button" class="ag-focus-chip" data-focus="news">News</button>
+                        <button type="button" class="ag-focus-chip" data-focus="discussions">Discussions</button>
+                        <button type="button" class="ag-focus-chip" data-focus="writing">Writing</button>
+                    </div>
+                </div>
+                <div class="ag-hdr-right">
+                    <button type="button" class="agent-toggle-pill" id="ag-mode-toggle" title="Toggle Quick vs Deep Research"><span class="ag-dot"></span><span id="ag-mode-lbl">Quick</span></button>
+                    <button type="button" class="nav-pill" id="ag-engine-btn" title="Configure Agent Synthesis Engine">⚙ Engine</button>
+                    <div class="ag-engine-pop" id="ag-engine-pop">
+                        <div style="font-family:var(--font-mono);font-size:11px;font-weight:700;color:var(--accent-2);text-transform:uppercase">Synthesis Engine</div>
+                        <div>
+                            <label class="field-lbl">Provider</label>
+                            <select class="field-inp" id="ag-prov-sel">
+                                <option value="auto">Auto (Key if set, else Native)</option>
+                                <option value="native">Grid Native (No API Key)</option>
+                                <option value="gemini">Google Gemini</option>
+                                <option value="openai">OpenAI / Compatible</option>
+                                <option value="anthropic">Anthropic Claude</option>
+                                <option value="ollama">Ollama (Local)</option>
+                            </select>
+                        </div>
+                        <div>
+                            <label class="field-lbl">API Key (Optional)</label>
+                            <input type="password" class="field-inp" id="ag-key-inp" autocomplete="off" placeholder="AIza... / sk-... / sk-ant-..." />
+                        </div>
+                        <div>
+                            <label class="field-lbl">Model Override</label>
+                            <input type="text" class="field-inp" id="ag-model-inp" placeholder="e.g. gemini-2.5-flash, llama3.2" />
+                        </div>
+                        <div>
+                            <label class="field-lbl">Custom Endpoint</label>
+                            <input type="text" class="field-inp" id="ag-ep-inp" placeholder="http://localhost:11434" />
+                        </div>
+                        <div style="display:flex;justify-content:flex-end;gap:6px">
+                            <button type="button" class="btn-tac" id="ag-eng-close" style="padding:5px 10px;font-size:11px">Close</button>
+                            <button type="button" class="btn-tac primary" id="ag-eng-save" style="padding:5px 12px;font-size:11px">Save</button>
+                        </div>
+                    </div>
+                </div>
+            </header>
+            <main class="ag-stream" id="ag-stream"></main>
+            <div class="ag-composer-wrap">
+                <form class="ag-composer" id="ag-composer-form">
+                    <textarea id="ag-comp-inp" class="ag-comp-ta" rows="1" placeholder="Ask anything — deep research, compare options, explain code, or summarize a page..."></textarea>
+                    <div class="ag-comp-bar">
+                        <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
+                            <button type="button" class="agent-toggle-pill" id="ag-comp-deep"><span class="ag-dot"></span><span>Deep Research</span></button>
+                            <span id="ag-ctx-chip" class="tag-chip" style="display:none"></span>
+                        </div>
+                        <button type="submit" class="search-go" id="ag-send-btn">Ask →</button>
+                    </div>
+                </form>
+            </div>
+        </div>
     </div>
 </div>
 
@@ -1332,6 +1580,8 @@
     const INIT_RESTORE = /*RESTORE_SESSION_JSON*/[];
     const INIT_QUERY = /*INITIAL_QUERY_JSON*/"";
     const INIT_VERTICAL = /*INITIAL_VERTICAL_JSON*/"all";
+    const INIT_MODE = /*INITIAL_MODE_JSON*/"home";
+    const INIT_PAGE_CTX = /*INITIAL_PAGE_CTX_JSON*/null;
 
     const BANGS = [
         ['!yt', 'YouTube'], ['!w', 'Wikipedia'], ['!gh', 'GitHub'], ['!r', 'Reddit'],
@@ -2312,6 +2562,10 @@
     document.querySelectorAll('#vert-tabs .v-tab').forEach(b => {
         b.addEventListener('click', () => {
             const v = b.getAttribute('data-vert');
+            if (v === 'agent') {
+                openAgentMode(state.query, state.lastPayload);
+                return;
+            }
             if (v !== state.vertical) runSearch(state.query, v, 1);
         });
     });
@@ -2400,6 +2654,629 @@
         const inp = activeInput();
         if (inp) { inp.focus(); inp.select(); }
     };
+
+    // ---------- Agent Mode State, Overview & Full Workspace ----------
+    let agentState = {
+        threads: Array.isArray(SEARCH_STATE.agent_threads) ? SEARCH_STATE.agent_threads : [],
+        activeThreadId: '',
+        turns: [],
+        focus: (SEARCH_STATE && SEARCH_STATE.agent_focus) || 'all',
+        mode: (SEARCH_STATE && SEARCH_STATE.agent_mode) === 'deep' ? 'deep' : 'quick',
+        enabled: SEARCH_STATE.agent_enabled !== false,
+        pageCtx: INIT_PAGE_CTX || null,
+        overviewReqId: '',
+        overviewEl: null,
+        overviewData: null,
+        activeReqId: '',
+        reqSeq: 0,
+    };
+
+    function syncAgentToggles() {
+        const on = agentState.enabled !== false;
+        ['home-agent-toggle', 'serp-agent-toggle'].forEach(id => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.classList.toggle('on', on);
+            const sp = el.querySelector('span:last-child');
+            if (sp) sp.textContent = on ? 'Agent ON' : 'Agent OFF';
+        });
+        const isDeep = agentState.mode === 'deep';
+        const mt = document.getElementById('ag-mode-toggle');
+        const ml = document.getElementById('ag-mode-lbl');
+        if (mt) mt.classList.toggle('on', isDeep);
+        if (ml) ml.textContent = isDeep ? 'Deep Research' : 'Quick';
+        const cd = document.getElementById('ag-comp-deep');
+        if (cd) cd.classList.toggle('on', isDeep);
+        document.querySelectorAll('#ag-focus-bar .ag-focus-chip').forEach(c => {
+            c.classList.toggle('active', c.getAttribute('data-focus') === agentState.focus);
+        });
+        const ctxChip = document.getElementById('ag-ctx-chip');
+        if (ctxChip) {
+            if (agentState.pageCtx && agentState.pageCtx.url) {
+                ctxChip.style.display = 'inline-flex';
+                ctxChip.textContent = `📄 ${agentState.pageCtx.title || agentState.pageCtx.url}`.slice(0, 42);
+            } else {
+                ctxChip.style.display = 'none';
+            }
+        }
+    }
+    syncAgentToggles();
+
+    function toggleAgentOverviewEnabled() {
+        agentState.enabled = !agentState.enabled;
+        SEARCH_STATE.agent_enabled = agentState.enabled;
+        syncAgentToggles();
+        post({ type: 'search_save_pref', agent_enabled: agentState.enabled });
+        if (!agentState.enabled && agentState.overviewEl) {
+            agentState.overviewEl.remove();
+            agentState.overviewEl = null;
+        } else if (agentState.enabled && state.mode === 'results' && state.vertical === 'all' && state.query) {
+            startSerpOverview(state.query);
+        }
+    }
+    ['home-agent-toggle', 'serp-agent-toggle'].forEach(id => {
+        const el = document.getElementById(id);
+        if (el) el.addEventListener('click', toggleAgentOverviewEnabled);
+    });
+    const homeOpenAgentBtn = document.getElementById('home-open-agent-btn');
+    if (homeOpenAgentBtn) homeOpenAgentBtn.addEventListener('click', () => openAgentMode(homeInput.value.trim(), null));
+
+    function renderAgentMarkdown(md, citations) {
+        const wrap = document.createElement('div');
+        wrap.className = 'ag-md';
+        const citMap = new Map();
+        (citations || []).forEach(c => citMap.set(Number(c.idx), c));
+
+        const formatInline = (text) => {
+            let safe = esc(text);
+            safe = safe.replace(/`([^`]+)`/g, '<code>$1</code>');
+            safe = safe.replace(/\*\*([^*]+)\*\*/g, '<strong>$1</strong>');
+            safe = safe.replace(/\*([^*]+)\*/g, '<em>$1</em>');
+            safe = safe.replace(/\[(\d{1,2})\]/g, (_, n) => {
+                const c = citMap.get(Number(n));
+                if (!c) return `[${n}]`;
+                return `<button type="button" class="ag-cit-pill" data-cit-url="${esc(c.url)}" title="${esc(c.title || c.domain)}">${n}</button>`;
+            });
+            return safe;
+        };
+
+        const lines = String(md || '').replace(/\r/g, '').split('\n');
+        let i = 0;
+        while (i < lines.length) {
+            const line = lines[i];
+            if (line.trim().startsWith('```')) {
+                const codeLines = [];
+                i++;
+                while (i < lines.length && !lines[i].trim().startsWith('```')) {
+                    codeLines.push(lines[i]);
+                    i++;
+                }
+                i++;
+                const pre = document.createElement('pre');
+                const code = document.createElement('code');
+                code.textContent = codeLines.join('\n');
+                const cp = document.createElement('button');
+                cp.type = 'button'; cp.className = 'ag-code-copy'; cp.textContent = 'Copy';
+                cp.addEventListener('click', () => copyText(code.textContent, cp));
+                pre.append(cp, code);
+                wrap.appendChild(pre);
+                continue;
+            }
+            if (!line.trim()) { i++; continue; }
+            if (/^###\s+/.test(line)) {
+                const h = document.createElement('h3');
+                h.innerHTML = formatInline(line.replace(/^###\s+/, ''));
+                wrap.appendChild(h); i++; continue;
+            }
+            if (/^##?\s+/.test(line)) {
+                const h = document.createElement('h3');
+                h.innerHTML = formatInline(line.replace(/^##?\s+/, ''));
+                wrap.appendChild(h); i++; continue;
+            }
+            if (/^>\s?/.test(line)) {
+                const bq = document.createElement('blockquote');
+                bq.innerHTML = formatInline(line.replace(/^>\s?/, ''));
+                wrap.appendChild(bq); i++; continue;
+            }
+            if (/^\s*[-*•]\s+/.test(line)) {
+                const ul = document.createElement('ul');
+                while (i < lines.length && /^\s*[-*•]\s+/.test(lines[i])) {
+                    const li = document.createElement('li');
+                    li.innerHTML = formatInline(lines[i].replace(/^\s*[-*•]\s+/, ''));
+                    ul.appendChild(li);
+                    i++;
+                }
+                wrap.appendChild(ul); continue;
+            }
+            if (/^\s*\d+\.\s+/.test(line)) {
+                const ol = document.createElement('ol');
+                while (i < lines.length && /^\s*\d+\.\s+/.test(lines[i])) {
+                    const li = document.createElement('li');
+                    li.innerHTML = formatInline(lines[i].replace(/^\s*\d+\.\s+/, ''));
+                    ol.appendChild(li);
+                    i++;
+                }
+                wrap.appendChild(ol); continue;
+            }
+            if (line.includes('|') && i + 1 < lines.length && /^\|?[\s:-]+\|/.test(lines[i + 1])) {
+                const table = document.createElement('table');
+                const thead = document.createElement('thead');
+                const hdrRow = document.createElement('tr');
+                line.trim().replace(/^\||\|$/g, '').split('|').forEach(cell => {
+                    const th = document.createElement('th');
+                    th.innerHTML = formatInline(cell.trim());
+                    hdrRow.appendChild(th);
+                });
+                thead.appendChild(hdrRow);
+                table.appendChild(thead);
+                i += 2;
+                const tbody = document.createElement('tbody');
+                while (i < lines.length && lines[i].includes('|')) {
+                    const tr = document.createElement('tr');
+                    lines[i].trim().replace(/^\||\|$/g, '').split('|').forEach(cell => {
+                        const td = document.createElement('td');
+                        td.innerHTML = formatInline(cell.trim());
+                        tr.appendChild(td);
+                    });
+                    tbody.appendChild(tr);
+                    i++;
+                }
+                table.appendChild(tbody);
+                wrap.appendChild(table); continue;
+            }
+            const p = document.createElement('p');
+            p.innerHTML = formatInline(line);
+            wrap.appendChild(p);
+            i++;
+        }
+        wrap.querySelectorAll('[data-cit-url]').forEach(btn => {
+            btn.addEventListener('click', e => {
+                e.stopPropagation();
+                nav(btn.getAttribute('data-cit-url'));
+            });
+        });
+        return wrap;
+    }
+
+    function buildSourceStrip(citations) {
+        const strip = document.createElement('div');
+        strip.className = 'ag-src-strip';
+        (citations || []).forEach(c => {
+            const chip = document.createElement('div');
+            chip.className = 'ag-src-chip';
+            const fav = faviconUrl(c.url);
+            chip.innerHTML = `<div class="ag-src-top"><span class="ag-src-idx">${esc(c.idx)}</span>${fav ? `<img src="${esc(fav)}" alt="" style="width:13px;height:13px;border-radius:2px" onerror="this.remove()">` : ''}<span>${esc(c.domain)}</span></div><div class="ag-src-title"></div>`;
+            chip.querySelector('.ag-src-title').textContent = c.title || c.domain;
+            chip.addEventListener('click', () => nav(c.url));
+            strip.appendChild(chip);
+        });
+        return strip;
+    }
+
+    function startSerpOverview(query) {
+        const cleanQ = String(query || '').trim();
+        if (!cleanQ || agentState.enabled === false) return;
+        const hostCol = document.querySelector('#serp-content .serp-col');
+        if (!hostCol) return;
+        if (agentState.overviewEl) agentState.overviewEl.remove();
+
+        const card = document.createElement('section');
+        card.className = 'agent-overview';
+        card.id = 'agent-overview-card';
+        card.innerHTML = `
+            <div class="ag-ov-head">
+                <span class="ag-ov-brand">✨ Grid AI Overview</span>
+                <span class="ag-ov-status" id="ag-ov-status">Researching...</span>
+            </div>
+            <div id="ag-ov-sources"></div>
+            <div id="ag-ov-body"><div class="skel-card" style="height:56px"></div></div>
+            <div class="ag-ov-foot">
+                <button type="button" class="btn-tac primary" id="ag-ov-open" style="padding:5px 11px;font-size:11.5px">Open full thread in Agent Mode →</button>
+                <button type="button" class="text-link-btn" id="ag-ov-off">Turn off</button>
+            </div>`;
+        const iaCard = hostCol.querySelector('.ia-card');
+        if (iaCard && iaCard.nextSibling) hostCol.insertBefore(card, iaCard.nextSibling);
+        else hostCol.insertBefore(card, hostCol.firstChild);
+
+        card.querySelector('#ag-ov-off').addEventListener('click', () => toggleAgentOverviewEnabled());
+        card.querySelector('#ag-ov-open').addEventListener('click', () => {
+            openAgentMode(cleanQ, agentState.overviewData);
+        });
+
+        agentState.overviewEl = card;
+        agentState.overviewData = { query: cleanQ, citations: [], answer_md: '', follow_ups: [], steps: [] };
+        agentState.reqSeq += 1;
+        agentState.overviewReqId = `aov-${agentState.reqSeq}-${Date.now()}`;
+        post({
+            type: 'agent_execute',
+            req_id: agentState.overviewReqId,
+            query: cleanQ,
+            mode: 'overview',
+            focus: 'all',
+            history: [],
+        });
+    }
+
+    function openAgentMode(seedQuery, seedData) {
+        setMode('agent', true);
+        renderAgentSidebar();
+        if (seedQuery && seedData && seedData.answer_md) {
+            const tid = `th-${Date.now()}`;
+            agentState.activeThreadId = tid;
+            agentState.turns = [{
+                query: seedQuery,
+                answer_md: seedData.answer_md,
+                citations: seedData.citations || [],
+                follow_ups: seedData.follow_ups || [],
+                steps: seedData.steps || [],
+                provider_label: seedData.provider_label || 'Grid Native Agent',
+                loading: false,
+            }];
+            saveCurrentAgentThread();
+            renderAgentStream();
+        } else if (seedQuery) {
+            agentState.activeThreadId = `th-${Date.now()}`;
+            agentState.turns = [];
+            renderAgentStream();
+            submitAgentQuery(seedQuery);
+        } else {
+            renderAgentStream();
+            setTimeout(() => document.getElementById('ag-comp-inp').focus(), 40);
+        }
+    }
+
+    function saveCurrentAgentThread() {
+        const doneTurns = agentState.turns.filter(t => !t.loading && t.answer_md);
+        if (!agentState.activeThreadId || doneTurns.length === 0) return;
+        const thread = {
+            id: agentState.activeThreadId,
+            title: (doneTurns[0].query || 'Research Thread').slice(0, 72),
+            focus: agentState.focus,
+            mode: agentState.mode,
+            updated_at: new Date().toISOString(),
+            turns: doneTurns.map(t => ({
+                query: t.query,
+                answer_md: t.answer_md,
+                citations: t.citations || [],
+                follow_ups: t.follow_ups || [],
+                steps: t.steps || [],
+                provider_label: t.provider_label || '',
+            })),
+        };
+        agentState.threads = [thread, ...agentState.threads.filter(x => x.id !== thread.id)].slice(0, 20);
+        SEARCH_STATE.agent_threads = agentState.threads;
+        post({ type: 'agent_save_thread', thread });
+        renderAgentSidebar();
+    }
+
+    function renderAgentSidebar() {
+        const list = document.getElementById('ag-thread-list');
+        const cnt = document.getElementById('ag-thread-count');
+        if (!list) return;
+        list.innerHTML = '';
+        if (cnt) cnt.textContent = `${agentState.threads.length} ${agentState.threads.length === 1 ? 'thread' : 'threads'}`;
+        agentState.threads.forEach(th => {
+            const row = document.createElement('div');
+            row.className = `ag-thread-item${th.id === agentState.activeThreadId ? ' active' : ''}`;
+            row.innerHTML = `<div class="ag-thread-txt"><div class="ag-thread-title"></div><div class="ag-thread-meta">${esc(th.focus || 'all')} · ${(th.turns || []).length}</div></div><button type="button" class="s-icon-btn" title="Delete thread" style="width:20px;height:20px;font-size:12px">×</button>`;
+            row.querySelector('.ag-thread-title').textContent = th.title || 'Untitled';
+            row.addEventListener('click', () => {
+                agentState.activeThreadId = th.id;
+                agentState.turns = (th.turns || []).map(t => ({ ...t, loading: false }));
+                agentState.focus = th.focus || 'all';
+                agentState.mode = th.mode === 'deep' ? 'deep' : 'quick';
+                syncAgentToggles();
+                renderAgentSidebar();
+                renderAgentStream();
+                document.getElementById('ag-sidebar').classList.remove('open');
+                document.getElementById('ag-sb-backdrop').classList.remove('open');
+            });
+            row.querySelector('button').addEventListener('click', e => {
+                e.stopPropagation();
+                agentState.threads = agentState.threads.filter(x => x.id !== th.id);
+                if (agentState.activeThreadId === th.id) {
+                    agentState.activeThreadId = '';
+                    agentState.turns = [];
+                    renderAgentStream();
+                }
+                post({ type: 'agent_delete_thread', id: th.id });
+                renderAgentSidebar();
+            });
+            list.appendChild(row);
+        });
+    }
+
+    function exportThreadMarkdown() {
+        if (!agentState.turns.length) return;
+        const chunks = agentState.turns.map(t => {
+            const srcs = (t.citations || []).map(c => `- [${c.idx}] [${c.title || c.domain}](${c.url})`).join('\n');
+            return `# ${t.query}\n\n${t.answer_md || ''}\n\n## Sources\n${srcs}`;
+        });
+        const blob = new Blob([chunks.join('\n\n---\n\n')], { type: 'text/markdown' });
+        const a = document.createElement('a');
+        a.href = URL.createObjectURL(blob);
+        a.download = `grid-agent-${(agentState.turns[0].query || 'research').slice(0, 32).replace(/[^a-z0-9]+/gi, '-')}.md`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+    }
+
+    function renderAgentStream() {
+        const stream = document.getElementById('ag-stream');
+        if (!stream) return;
+        stream.innerHTML = '';
+        if (agentState.turns.length === 0) {
+            const empty = document.createElement('div');
+            empty.className = 'ag-empty';
+            const starters = [
+                'Compare top mechanical keyboards for programming in 2027',
+                'Explain quantum computing breakthroughs simply with sources',
+                'Rust vs Go for high-throughput network services',
+                'Latest AI browser agent architectures and privacy trade-offs',
+            ];
+            empty.innerHTML = `
+                <div class="ag-hero">GRID <span>AGENT</span></div>
+                <p style="color:var(--ink-2);max-width:520px;font-size:14.5px">Multi-source live research with inline citations, page reading, and follow-up threads. Works natively with zero API keys — or connect Gemini, Claude, OpenAI, or Ollama.</p>
+                ${agentState.pageCtx && agentState.pageCtx.url ? `<button type="button" class="btn-tac primary" id="ag-sum-page">📄 Summarize current page: ${esc((agentState.pageCtx.title || agentState.pageCtx.url).slice(0, 44))}</button>` : ''}
+                <div class="ag-starters" id="ag-starters"></div>`;
+            const sp = empty.querySelector('#ag-sum-page');
+            if (sp) sp.addEventListener('click', () => submitAgentQuery(`Summarize the key points from ${agentState.pageCtx.title || agentState.pageCtx.url}`));
+            const st = empty.querySelector('#ag-starters');
+            starters.forEach(s => {
+                const b = document.createElement('button');
+                b.type = 'button'; b.className = 'ag-starter'; b.textContent = s;
+                b.addEventListener('click', () => submitAgentQuery(s));
+                st.appendChild(b);
+            });
+            stream.appendChild(empty);
+            return;
+        }
+
+        agentState.turns.forEach((turn, idx) => {
+            const card = document.createElement('article');
+            card.className = 'ag-turn';
+            const qEl = document.createElement('h2');
+            qEl.className = 'ag-turn-q';
+            qEl.textContent = turn.query;
+            card.appendChild(qEl);
+
+            const det = document.createElement('details');
+            det.className = 'ag-steps';
+            if (turn.loading) det.open = true;
+            const sum = document.createElement('summary');
+            sum.textContent = turn.loading
+                ? `◌ ${(turn.steps && turn.steps[turn.steps.length - 1]) || 'Thinking...'}`
+                : `✓ Researched · ${(turn.citations || []).length} sources · ${turn.provider_label || 'Grid Native Agent'}${turn.elapsed_ms ? ` · ${(turn.elapsed_ms / 1000).toFixed(1)}s` : ''}`;
+            det.appendChild(sum);
+            const sb = document.createElement('div');
+            sb.className = 'ag-steps-body';
+            (turn.steps || []).forEach(s => {
+                const ln = document.createElement('div');
+                ln.textContent = `• ${s}`;
+                sb.appendChild(ln);
+            });
+            det.appendChild(sb);
+            card.appendChild(det);
+
+            if (turn.citations && turn.citations.length > 0) {
+                card.appendChild(buildSourceStrip(turn.citations));
+            }
+            if (turn.loading && !turn.answer_md) {
+                const sk = document.createElement('div');
+                sk.className = 'skel-card';
+                sk.style.height = '96px';
+                card.appendChild(sk);
+            } else if (turn.answer_md) {
+                card.appendChild(renderAgentMarkdown(turn.answer_md, turn.citations));
+            }
+
+            if (!turn.loading && turn.answer_md) {
+                const acts = document.createElement('div');
+                acts.className = 'ag-turn-acts';
+                const cp = document.createElement('button');
+                cp.type = 'button'; cp.className = 'btn-tac'; cp.style.cssText = 'padding:4px 10px;font-size:11px'; cp.textContent = 'Copy Markdown';
+                cp.addEventListener('click', () => copyText(turn.answer_md, cp));
+                const dp = document.createElement('button');
+                dp.type = 'button'; dp.className = 'btn-tac'; dp.style.cssText = 'padding:4px 10px;font-size:11px'; dp.textContent = '↻ Deep Rewrite';
+                dp.addEventListener('click', () => {
+                    agentState.mode = 'deep';
+                    syncAgentToggles();
+                    submitAgentQuery(turn.query, true);
+                });
+                const ex = document.createElement('button');
+                ex.type = 'button'; ex.className = 'btn-tac'; ex.style.cssText = 'padding:4px 10px;font-size:11px'; ex.textContent = 'Export .md';
+                ex.addEventListener('click', exportThreadMarkdown);
+                acts.append(cp, dp, ex);
+                card.appendChild(acts);
+
+                if (idx === agentState.turns.length - 1 && turn.follow_ups && turn.follow_ups.length > 0) {
+                    const fuWrap = document.createElement('div');
+                    fuWrap.className = 'ag-followups';
+                    const head = document.createElement('div');
+                    head.className = 'section-head';
+                    head.style.padding = '4px 0 0';
+                    head.innerHTML = '<span>Related Follow-ups</span>';
+                    fuWrap.appendChild(head);
+                    turn.follow_ups.forEach(fq => {
+                        const b = document.createElement('button');
+                        b.type = 'button'; b.className = 'ag-fu-btn';
+                        b.innerHTML = `<span></span><span style="color:var(--accent-2);font-weight:700">+</span>`;
+                        b.querySelector('span').textContent = fq;
+                        b.addEventListener('click', () => submitAgentQuery(fq));
+                        fuWrap.appendChild(b);
+                    });
+                    card.appendChild(fuWrap);
+                }
+            }
+            stream.appendChild(card);
+        });
+    }
+
+    function submitAgentQuery(rawQ, replaceLast = false) {
+        const q = String(rawQ || '').trim();
+        if (!q) return;
+        if (!agentState.activeThreadId) agentState.activeThreadId = `th-${Date.now()}`;
+        const history = agentState.turns
+            .filter(t => !t.loading && t.answer_md)
+            .slice(-3)
+            .map(t => ({ query: t.query, answer_summary: t.answer_md.slice(0, 260) }));
+        const newTurn = { query: q, answer_md: '', citations: [], follow_ups: [], steps: ['Starting research...'], provider_label: '', loading: true };
+        if (replaceLast && agentState.turns.length > 0) agentState.turns[agentState.turns.length - 1] = newTurn;
+        else agentState.turns.push(newTurn);
+        renderAgentStream();
+        window.scrollTo({ top: document.body.scrollHeight, behavior: 'smooth' });
+
+        agentState.reqSeq += 1;
+        agentState.activeReqId = `ag-${agentState.reqSeq}-${Date.now()}`;
+        post({
+            type: 'agent_execute',
+            req_id: agentState.activeReqId,
+            query: q,
+            mode: agentState.mode,
+            focus: agentState.focus,
+            history,
+            page_context: agentState.turns.length === 1 ? agentState.pageCtx : null,
+        });
+    }
+
+    window.__onGridAgentEvent = (reqId, ev) => {
+        if (!ev) return;
+        if (reqId === agentState.overviewReqId && agentState.overviewEl) {
+            const stEl = agentState.overviewEl.querySelector('#ag-ov-status');
+            const srcEl = agentState.overviewEl.querySelector('#ag-ov-sources');
+            const bdEl = agentState.overviewEl.querySelector('#ag-ov-body');
+            if (ev.kind === 'step' && stEl) stEl.textContent = ev.step;
+            else if (ev.kind === 'sources' && srcEl) {
+                agentState.overviewData.citations = ev.sources || [];
+                srcEl.innerHTML = '';
+                if ((ev.sources || []).length > 0) srcEl.appendChild(buildSourceStrip(ev.sources));
+            } else if (ev.kind === 'done') {
+                agentState.overviewData = { ...agentState.overviewData, ...ev };
+                if (stEl) stEl.textContent = `${ev.provider_label || 'Grid Native Agent'} · ${((ev.elapsed_ms || 0) / 1000).toFixed(1)}s`;
+                if (srcEl && (ev.citations || []).length > 0) {
+                    srcEl.innerHTML = '';
+                    srcEl.appendChild(buildSourceStrip(ev.citations));
+                }
+                if (bdEl) {
+                    bdEl.innerHTML = '';
+                    bdEl.appendChild(renderAgentMarkdown(ev.answer_md || '', ev.citations || []));
+                }
+            } else if (ev.kind === 'error' && stEl) {
+                stEl.textContent = ev.message || 'Unavailable';
+            }
+            return;
+        }
+        if (reqId !== agentState.activeReqId || agentState.turns.length === 0) return;
+        const turn = agentState.turns[agentState.turns.length - 1];
+        if (ev.kind === 'step') {
+            turn.steps.push(ev.step);
+        } else if (ev.kind === 'sources') {
+            turn.citations = ev.sources || [];
+        } else if (ev.kind === 'done') {
+            turn.loading = false;
+            turn.answer_md = ev.answer_md || '';
+            turn.citations = ev.citations || turn.citations;
+            turn.follow_ups = ev.follow_ups || [];
+            turn.steps = ev.steps || turn.steps;
+            turn.provider_label = ev.provider_label || 'Grid Native Agent';
+            turn.elapsed_ms = ev.elapsed_ms || 0;
+            saveCurrentAgentThread();
+        } else if (ev.kind === 'error') {
+            turn.loading = false;
+            turn.answer_md = `> **Error:** ${ev.message || 'Agent request failed.'}`;
+        }
+        renderAgentStream();
+    };
+
+    // Wire Agent Mode UI controls
+    document.getElementById('ag-back-search').addEventListener('click', () => {
+        if (state.query) setMode('results', true);
+        else setMode('home', true);
+    });
+    document.getElementById('ag-new-thread').addEventListener('click', () => {
+        agentState.activeThreadId = `th-${Date.now()}`;
+        agentState.turns = [];
+        agentState.pageCtx = null;
+        syncAgentToggles();
+        renderAgentSidebar();
+        renderAgentStream();
+        document.getElementById('ag-comp-inp').focus();
+    });
+    document.getElementById('ag-clear-threads').addEventListener('click', () => {
+        agentState.threads = [];
+        agentState.activeThreadId = '';
+        agentState.turns = [];
+        post({ type: 'agent_clear_threads' });
+        renderAgentSidebar();
+        renderAgentStream();
+    });
+    document.getElementById('ag-drawer-btn').addEventListener('click', () => {
+        document.getElementById('ag-sidebar').classList.toggle('open');
+        document.getElementById('ag-sb-backdrop').classList.toggle('open');
+    });
+    document.getElementById('ag-sb-backdrop').addEventListener('click', () => {
+        document.getElementById('ag-sidebar').classList.remove('open');
+        document.getElementById('ag-sb-backdrop').classList.remove('open');
+    });
+    document.querySelectorAll('#ag-focus-bar .ag-focus-chip').forEach(btn => {
+        btn.addEventListener('click', () => {
+            agentState.focus = btn.getAttribute('data-focus') || 'all';
+            syncAgentToggles();
+            post({ type: 'search_save_pref', agent_focus: agentState.focus });
+        });
+    });
+    const toggleDeep = () => {
+        agentState.mode = agentState.mode === 'deep' ? 'quick' : 'deep';
+        syncAgentToggles();
+        post({ type: 'search_save_pref', agent_mode: agentState.mode });
+    };
+    document.getElementById('ag-mode-toggle').addEventListener('click', toggleDeep);
+    document.getElementById('ag-comp-deep').addEventListener('click', toggleDeep);
+
+    const engPop = document.getElementById('ag-engine-pop');
+    const syncEngPop = () => {
+        document.getElementById('ag-prov-sel').value = SEARCH_STATE.agent_provider || 'auto';
+        document.getElementById('ag-key-inp').value = SEARCH_STATE.agent_api_key || '';
+        document.getElementById('ag-model-inp').value = SEARCH_STATE.agent_model || '';
+        document.getElementById('ag-ep-inp').value = SEARCH_STATE.agent_endpoint || '';
+    };
+    document.getElementById('ag-engine-btn').addEventListener('click', e => {
+        e.stopPropagation();
+        syncEngPop();
+        engPop.classList.toggle('open');
+    });
+    document.getElementById('ag-eng-close').addEventListener('click', () => engPop.classList.remove('open'));
+    document.getElementById('ag-eng-save').addEventListener('click', () => {
+        const p = document.getElementById('ag-prov-sel').value;
+        const k = document.getElementById('ag-key-inp').value.trim();
+        const m = document.getElementById('ag-model-inp').value.trim();
+        const ep = document.getElementById('ag-ep-inp').value.trim();
+        SEARCH_STATE.agent_provider = p;
+        SEARCH_STATE.agent_api_key = k;
+        SEARCH_STATE.agent_model = m;
+        SEARCH_STATE.agent_endpoint = ep;
+        post({ type: 'search_save_pref', agent_provider: p, agent_api_key: k, agent_model: m, agent_endpoint: ep });
+        engPop.classList.remove('open');
+    });
+
+    const agTa = document.getElementById('ag-comp-inp');
+    agTa.addEventListener('input', () => {
+        agTa.style.height = 'auto';
+        agTa.style.height = Math.min(150, agTa.scrollHeight) + 'px';
+    });
+    agTa.addEventListener('keydown', e => {
+        if (e.key === 'Enter' && !e.shiftKey) {
+            e.preventDefault();
+            document.getElementById('ag-composer-form').dispatchEvent(new Event('submit'));
+        }
+    });
+    document.getElementById('ag-composer-form').addEventListener('submit', e => {
+        e.preventDefault();
+        const q = agTa.value.trim();
+        if (!q) return;
+        agTa.value = '';
+        agTa.style.height = 'auto';
+        submitAgentQuery(q);
+    });
 
     // ---------- Rendering Search Results ----------
     window.__onGridSearchResult = (reqId, payload) => {
@@ -2546,6 +3423,9 @@
 
         renderPager(payload);
         renderFooter(payload.query || state.query);
+        if (state.vertical === 'all' && state.page === 1 && agentState.enabled !== false && (payload.query || state.query)) {
+            startSerpOverview(payload.query || state.query);
+        }
     };
 
     function renderAllVertical(container, p) {
@@ -3723,7 +4603,9 @@
     const urlParams = new URLSearchParams(location.search);
     const bootQ = (INIT_QUERY || urlParams.get('q') || '').trim();
     const bootT = (INIT_VERTICAL || urlParams.get('t') || 'all').trim().toLowerCase();
-    if (bootQ || (location.pathname.includes('search') && bootT === 'news')) {
+    if (INIT_MODE === 'agent' || location.pathname.includes('agent')) {
+        openAgentMode(bootQ, null);
+    } else if (bootQ || (location.pathname.includes('search') && bootT === 'news')) {
         runSearch(bootQ, bootT, 1, false, false);
     } else {
         setMode('home', false);
