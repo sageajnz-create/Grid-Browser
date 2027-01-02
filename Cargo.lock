@@ -1835,7 +1835,7 @@ dependencies = [
 
 [[package]]
 name = "grid"
-version = "0.8.7"
+version = "0.8.8"
 dependencies = [
  "aes",
  "axum",

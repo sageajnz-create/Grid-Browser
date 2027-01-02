@@ -7575,6 +7575,8 @@ mod tests {
             "data-mode=\"light\"",
             "work-mode",
             "no-crt",
+            "home-bg-canvas",
+            "HOME_BG_THEMES",
             "/*ICON_DATA_URI*/",
             "/*THEME_JSON*/{}",
             "/*BOOKMARKS_JSON*/[]",

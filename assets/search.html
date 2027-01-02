@@ -87,7 +87,12 @@
     html[data-mode="light"][data-theme="midnight"] { --c-void:#d5d8dc;--c-chassis:#dfe2e6;--c-panel:#e9ecf0;--c-panel-hi:#dae0e6;--accent:#1d5b82;--accent-2:#464e59;--rule-hi:rgba(29,91,130,.42);--accent-soft:rgba(29,91,130,.11);--accent-bd:rgba(29,91,130,.42);--accent-2-soft:rgba(70,78,89,.11);--accent-2-bd:rgba(70,78,89,.42); }
 
     * { box-sizing: border-box; margin: 0; padding: 0; }
-    html, body {
+    html {
+        width: 100%;
+        min-height: 100%;
+        background-color: var(--c-void);
+    }
+    body {
         width: 100%;
         min-height: 100%;
         background-color: var(--c-void);
@@ -101,13 +106,33 @@
         font-family: var(--font-ui);
         line-height: 1.45;
     }
+    body.mode-home {
+        background-image: var(--halftone);
+        background-size: 8px 8px;
+        background-position: 0 0;
+    }
+    #home-bg-canvas {
+        display: none;
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        z-index: 0;
+        pointer-events: none;
+        will-change: transform;
+        transform: translateZ(0);
+        contain: layout paint;
+    }
+    body.mode-home #home-bg-canvas {
+        display: block;
+    }
     body::before {
         content: "";
         position: fixed;
         inset: 0;
         pointer-events: none;
         background: radial-gradient(ellipse 85% 60% at 50% 0%, transparent 35%, rgba(0, 0, 0, 0.34) 100%);
-        z-index: 0;
+        z-index: 1;
     }
     html[data-mode="light"] body::before {
         background: radial-gradient(ellipse 85% 60% at 50% 0%, transparent 45%, rgba(25, 23, 20, 0.08) 100%);
@@ -124,12 +149,12 @@
             transparent 1px,
             transparent 3px
         );
-        z-index: 1;
+        z-index: 2;
     }
     html[data-mode="light"]:not(.no-crt) body::after { display: none; }
 
     /* Ensure content sits above decorative layers */
-    .app-shell { position: relative; z-index: 2; min-height: 100vh; display: flex; flex-direction: column; }
+    .app-shell { position: relative; z-index: 3; min-height: 100vh; display: flex; flex-direction: column; }
     body.mode-home #results-view { display: none; }
     body.mode-results #home-view { display: none; }
     body.work-mode .arcade-deck,
@@ -1050,6 +1075,7 @@
 </style>
 </head>
 <body class="mode-home">
+<canvas id="home-bg-canvas" aria-hidden="true"></canvas>
 <div class="app-shell">
     <!-- ==================== HOME VIEW ==================== -->
     <div id="home-view">
@@ -1326,7 +1352,7 @@
 
     let curTheme = INIT_THEME || {};
     let state = {
-        mode: 'home',
+        mode: 'boot',
         query: '',
         vertical: 'all',
         timeframe: '',
@@ -1359,6 +1385,338 @@
         }
         return mode === 'light' ? 'light' : 'dark';
     }
+    // Interactive theme-matched ASCII canvas background (active on Home view only)
+    const homeBgCanvas = document.getElementById('home-bg-canvas');
+    const homeBgCtx = homeBgCanvas ? homeBgCanvas.getContext('2d', { alpha: true, desynchronized: true }) : null;
+    let bgRafId = null;
+    let bgLastFrame = 0;
+    let bgCols = 0;
+    let bgRows = 0;
+    const BG_STEP = 48;
+    const BG_FONT = '600 26px "Cascadia Mono", "Fira Code", Consolas, monospace';
+    const BG_ALPHA_LEVELS = [0.12, 0.22, 0.32, 0.42, 0.52, 0.64, 0.76, 0.90];
+    const bgPointer = { x: -9999, y: -9999, active: false, last: 0 };
+    const bgRipples = [];
+    let bgGlyphCache = null;
+    let bgGlyphKey = '';
+    let bgGlowCache = null;
+    let bgGlowKey = '';
+    let bgColSin = new Float32Array(1);
+    let bgColCos = new Float32Array(1);
+    let bgColAux = new Float32Array(1);
+    let bgRowSin = new Float32Array(1);
+    let bgRowCos = new Float32Array(1);
+    let bgRainDrops = [];
+
+    const HOME_BG_THEMES = {
+        arcade:   { chars: '·•◦◇✦○+*:', c1: '#df7d44', c2: '#52b8ae', light1: '#a34717', light2: '#126862', mode: 'wave' },
+        cyber:    { chars: '░▒▓◈△◇╱╲+*·', c1: '#cc6d9b', c2: '#4aaeb8', light1: '#8f3060', light2: '#186470', mode: 'wave' },
+        emerald:  { chars: '01ｱｲｳｴｶｷｻｼ*:·', c1: '#5ba87f', c2: '#a8b55c', light1: '#226646', light2: '#54661e', mode: 'rain' },
+        crimson:  { chars: '✦*+~°·^•', c1: '#c96266', c2: '#cfa04e', light1: '#942b33', light2: '#8a5e18', mode: 'embers' },
+        midnight: { chars: '+·-|/\\○□', c1: '#5c9cc4', c2: '#a6aeb8', light1: '#1d5b82', light2: '#464e59', mode: 'grid' },
+    };
+
+    function hexToRgba(hex, alpha) {
+        const clean = String(hex || '').replace('#', '');
+        if (clean.length !== 6) return `rgba(82,184,174,${alpha})`;
+        const r = parseInt(clean.slice(0, 2), 16);
+        const g = parseInt(clean.slice(2, 4), 16);
+        const b = parseInt(clean.slice(4, 6), 16);
+        return `rgba(${r},${g},${b},${alpha})`;
+    }
+
+    function buildHomeBgGlyphs(chars, col1, col2) {
+        const key = chars + '|' + col1 + '|' + col2;
+        if (bgGlyphKey === key && bgGlyphCache) return bgGlyphCache;
+        const size = BG_STEP;
+        const make = (color) => BG_ALPHA_LEVELS.map((alpha) => {
+            const c = document.createElement('canvas');
+            c.width = size * chars.length;
+            c.height = size;
+            const g = c.getContext('2d');
+            g.globalAlpha = alpha;
+            g.font = BG_FONT;
+            g.textAlign = 'center';
+            g.textBaseline = 'middle';
+            g.fillStyle = color;
+            for (let i = 0; i < chars.length; i++) g.fillText(chars[i], i * size + size / 2, size / 2);
+            return c;
+        });
+        bgGlyphCache = { col1: make(col1), col2: make(col2) };
+        bgGlyphKey = key;
+        return bgGlyphCache;
+    }
+
+    function buildHomeBgGlow(isLight, col2) {
+        const key = (isLight ? 'light' : 'dark') + '|' + col2;
+        if (bgGlowKey === key && bgGlowCache) return bgGlowCache;
+        const size = 320;
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const g = c.getContext('2d');
+        const grad = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+        grad.addColorStop(0, hexToRgba(col2, isLight ? 0.10 : 0.13));
+        grad.addColorStop(1, 'transparent');
+        g.fillStyle = grad;
+        g.fillRect(0, 0, size, size);
+        bgGlowCache = c;
+        bgGlowKey = key;
+        return c;
+    }
+
+    function resizeHomeBgCanvas() {
+        if (!homeBgCanvas) return;
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        homeBgCanvas.width = w;
+        homeBgCanvas.height = h;
+        if (homeBgCtx) {
+            homeBgCtx.setTransform(1, 0, 0, 1, 0, 0);
+            homeBgCtx.font = BG_FONT;
+            homeBgCtx.textAlign = 'center';
+            homeBgCtx.textBaseline = 'middle';
+        }
+        bgCols = Math.ceil(w / BG_STEP) + 1;
+        bgRows = Math.ceil(h / BG_STEP) + 1;
+        if (bgColSin.length < bgCols + 1) {
+            bgColSin = new Float32Array(bgCols + 1);
+            bgColCos = new Float32Array(bgCols + 1);
+            bgColAux = new Float32Array(bgCols + 1);
+        }
+        if (bgRowSin.length < bgRows + 1) {
+            bgRowSin = new Float32Array(bgRows + 1);
+            bgRowCos = new Float32Array(bgRows + 1);
+        }
+        bgRainDrops = Array.from({ length: bgCols }, (_, i) => ((i * 7) % 35) * BG_STEP);
+    }
+
+    function spawnHomeBgRipple(x, y) {
+        if (state.mode !== 'home' || document.hidden) return;
+        bgRipples.push({ x, y, r: 0, alpha: 1.0 });
+        if (bgRipples.length > 3) bgRipples.shift();
+    }
+
+    function drawHomeBgFrame(now) {
+        if (state.mode !== 'home' || !homeBgCtx || !homeBgCanvas || document.hidden) {
+            bgRafId = null;
+            return;
+        }
+        bgRafId = requestAnimationFrame(drawHomeBgFrame);
+        const pointerActive = bgPointer.active && (now - bgPointer.last < 1200);
+        const interactive = pointerActive || bgRipples.length > 0;
+        const frameBudget = interactive ? 41 : 66;
+        if (bgLastFrame !== 0 && now - bgLastFrame < frameBudget) return;
+        bgLastFrame = now;
+
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const rawAccent = curTheme.theme_accent || 'arcade';
+        const themeKey = THEME_ALIASES[rawAccent] || rawAccent;
+        const cfg = HOME_BG_THEMES[themeKey] || HOME_BG_THEMES.arcade;
+        const isLight = document.documentElement.getAttribute('data-mode') === 'light';
+        const col1 = isLight ? cfg.light1 : cfg.c1;
+        const col2 = isLight ? cfg.light2 : cfg.c2;
+        const glyphs = buildHomeBgGlyphs(cfg.chars, col1, col2);
+        const mode = cfg.mode;
+        const t = now * 0.0012;
+        const pulse = 0.82 + 0.18 * Math.sin(t * 0.9);
+
+        homeBgCtx.clearRect(0, 0, w, h);
+
+        // Subtle cassette registration-grid hairlines + intersection ticks
+        const gridStep = 96;
+        homeBgCtx.save();
+        homeBgCtx.strokeStyle = isLight
+            ? `rgba(25,23,20,${(0.055 * pulse).toFixed(3)})`
+            : `rgba(232,226,212,${(0.042 * pulse).toFixed(3)})`;
+        homeBgCtx.lineWidth = 1;
+        homeBgCtx.beginPath();
+        for (let gx = gridStep / 2; gx < w; gx += gridStep) {
+            const x = Math.floor(gx) + 0.5;
+            homeBgCtx.moveTo(x, 0);
+            homeBgCtx.lineTo(x, h);
+        }
+        for (let gy = gridStep / 2; gy < h; gy += gridStep) {
+            const y = Math.floor(gy) + 0.5;
+            homeBgCtx.moveTo(0, y);
+            homeBgCtx.lineTo(w, y);
+        }
+        homeBgCtx.stroke();
+        homeBgCtx.strokeStyle = hexToRgba(col1, (isLight ? 0.14 : 0.16) * pulse);
+        homeBgCtx.beginPath();
+        for (let gy = gridStep / 2; gy < h; gy += gridStep) {
+            const y = Math.floor(gy) + 0.5;
+            for (let gx = gridStep / 2; gx < w; gx += gridStep) {
+                const x = Math.floor(gx) + 0.5;
+                homeBgCtx.moveTo(x - 3, y);
+                homeBgCtx.lineTo(x + 3, y);
+                homeBgCtx.moveTo(x, y - 3);
+                homeBgCtx.lineTo(x, y + 3);
+            }
+        }
+        homeBgCtx.stroke();
+        homeBgCtx.restore();
+
+        if (pointerActive) {
+            const glow = buildHomeBgGlow(isLight, col2);
+            homeBgCtx.drawImage(glow, bgPointer.x - 160, bgPointer.y - 160);
+        }
+
+        for (let i = bgRipples.length - 1; i >= 0; i--) {
+            const rp = bgRipples[i];
+            rp.r += 12;
+            rp.alpha *= 0.94;
+            if (rp.alpha < 0.05 || rp.r > Math.max(w, h)) bgRipples.splice(i, 1);
+        }
+
+        const step = BG_STEP;
+        const cols = bgCols;
+        const rows = bgRows;
+        const chars = cfg.chars;
+        const charLen = chars.length;
+        const px = bgPointer.x;
+        const py = bgPointer.y;
+        const pointerR2 = 150 * 150;
+
+        if (mode === 'rain') {
+            for (let c = 0; c < cols; c++) bgRainDrops[c] = ((bgRainDrops[c] || 0) + 6) % (h + 260);
+        } else if (mode === 'wave') {
+            for (let c = 0; c <= cols; c++) {
+                const a = c * 0.24 + t * 1.6;
+                bgColSin[c] = Math.sin(a);
+                bgColCos[c] = Math.cos(a);
+                bgColAux[c] = Math.sin(c * 0.3 + t * 1.8) * 3;
+            }
+            for (let r = 0; r <= rows; r++) {
+                const b = r * 0.18;
+                bgRowSin[r] = Math.sin(b);
+                bgRowCos[r] = Math.cos(b);
+            }
+        } else if (mode === 'embers') {
+            for (let c = 0; c <= cols; c++) {
+                const a = c * 0.35 + t * 1.4;
+                bgColSin[c] = Math.sin(a);
+                bgColCos[c] = Math.cos(a);
+                bgColAux[c] = -((t * 14 + c * 9) % 10);
+            }
+            for (let r = 0; r <= rows; r++) {
+                const b = Math.cos(r * 0.25 + t * 2.1);
+                bgRowSin[r] = Math.sin(b);
+                bgRowCos[r] = Math.cos(b);
+            }
+        } else if (mode === 'grid') {
+            for (let c = 0; c <= cols; c++) bgColSin[c] = Math.sin(c * 0.28 + t);
+            for (let r = 0; r <= rows; r++) bgRowCos[r] = Math.cos(r * 0.28 - t * 0.8);
+        }
+
+        for (let r = 0; r <= rows; r++) {
+            const baseY = r * step + step * 0.5;
+            const rowNearPointer = pointerActive && Math.abs(baseY - py) < 150;
+            for (let c = 0; c <= cols; c++) {
+                const baseX = c * step + step * 0.5;
+                let wave = 0;
+                let dyOffset = 0;
+
+                if (mode === 'rain') {
+                    const head = bgRainDrops[c] || 0;
+                    const distFromHead = head - baseY;
+                    wave = (distFromHead >= 0 && distFromHead < 220) ? (1 - distFromHead / 220) : 0.08;
+                } else if (mode === 'embers') {
+                    wave = 0.5 + 0.5 * (bgColSin[c] * bgRowCos[r] + bgColCos[c] * bgRowSin[r]);
+                    dyOffset = bgColAux[c];
+                } else if (mode === 'grid') {
+                    wave = 0.35 + 0.35 * bgColSin[c] * bgRowCos[r];
+                } else {
+                    wave = 0.5 + 0.5 * (bgColSin[c] * bgRowCos[r] + bgColCos[c] * bgRowSin[r]);
+                    dyOffset = bgColAux[c];
+                }
+
+                let boost = 0;
+                let dxOffset = 0;
+                if (rowNearPointer) {
+                    const dx = baseX - px;
+                    const dy = baseY - py;
+                    const d2 = dx * dx + dy * dy;
+                    if (d2 < pointerR2 && d2 > 0.01) {
+                        const dist = Math.sqrt(d2);
+                        const f = 1 - dist / 150;
+                        boost = f * 0.85;
+                        dxOffset = (dx / dist) * f * 10;
+                        dyOffset += (dy / dist) * f * 10;
+                    }
+                }
+
+                let rippleBoost = 0;
+                for (let k = 0; k < bgRipples.length; k++) {
+                    const rp = bgRipples[k];
+                    const dy = baseY - rp.y;
+                    if (Math.abs(dy) > rp.r + 38) continue;
+                    const dx = baseX - rp.x;
+                    const ring = Math.abs(Math.sqrt(dx * dx + dy * dy) - rp.r);
+                    if (ring < 38) {
+                        const rb = (1 - ring / 38) * rp.alpha;
+                        if (rb > rippleBoost) rippleBoost = rb;
+                    }
+                }
+
+                const energy = wave * 0.45 + boost + rippleBoost;
+                if (energy < 0.1) continue;
+                const alpha = (isLight ? (0.14 + energy * 0.65) : (0.10 + energy * 0.78)) * pulse;
+                if (alpha < 0.12) continue;
+
+                const charIdx = Math.abs(Math.floor((wave * 3.5 + energy * (charLen - 1) + (mode === 'rain' ? Math.floor(t * 4 + r) : 0))) % charLen);
+                const level = Math.min(BG_ALPHA_LEVELS.length - 1, Math.max(0, Math.floor(alpha * 8)));
+                const sheet = (boost > 0.25 || rippleBoost > 0.2 || (mode === 'rain' && wave > 0.82)) ? glyphs.col2 : glyphs.col1;
+                homeBgCtx.drawImage(sheet[level], charIdx * step, 0, step, step, baseX + dxOffset - step / 2, baseY + dyOffset - step / 2, step, step);
+            }
+        }
+    }
+
+    function syncHomeBgCanvas() {
+        if (state.mode === 'home' && !document.hidden && homeBgCanvas && homeBgCtx) {
+            if (homeBgCanvas.width !== window.innerWidth || homeBgCanvas.height !== window.innerHeight || bgCols === 0) {
+                resizeHomeBgCanvas();
+            }
+            if (bgRafId === null) {
+                bgLastFrame = 0;
+                bgRafId = requestAnimationFrame(drawHomeBgFrame);
+            }
+        } else {
+            if (bgRafId !== null) {
+                cancelAnimationFrame(bgRafId);
+                bgRafId = null;
+            }
+            if (state.mode !== 'home') {
+                bgRipples.length = 0;
+                bgPointer.active = false;
+            }
+        }
+    }
+
+    window.addEventListener('resize', () => {
+        if (state.mode === 'home' && !document.hidden) resizeHomeBgCanvas();
+    }, { passive: true });
+    window.addEventListener('pointermove', (e) => {
+        if (state.mode !== 'home' || document.hidden) return;
+        bgPointer.x = e.clientX;
+        bgPointer.y = e.clientY;
+        bgPointer.active = true;
+        bgPointer.last = performance.now();
+    }, { passive: true });
+    window.addEventListener('pointerdown', (e) => {
+        if (state.mode !== 'home' || document.hidden) return;
+        if (e.target && e.target.closest && e.target.closest('input, button, a, select, textarea, .search-box, .ac-drop, .modal-box, .dial-tile, .arcade-card, .hl-card, .status-pill')) return;
+        bgPointer.x = e.clientX;
+        bgPointer.y = e.clientY;
+        bgPointer.active = true;
+        bgPointer.last = performance.now();
+        spawnHomeBgRipple(e.clientX, e.clientY);
+    }, { passive: true });
+    window.addEventListener('pointerleave', () => { bgPointer.active = false; }, { passive: true });
+    window.addEventListener('blur', () => { bgPointer.active = false; }, { passive: true });
+    document.addEventListener('visibilitychange', () => { syncHomeBgCanvas(); });
+
     function applyTheme(t) {
         curTheme = t || curTheme || {};
         const raw = curTheme.theme_accent || 'arcade';
@@ -1368,6 +1726,7 @@
         document.documentElement.classList.toggle('no-crt', curTheme.crt_enabled === false);
         document.body.classList.toggle('work-mode', !!curTheme.work_mode);
         updateWorkClock();
+        if (state.mode === 'home') syncHomeBgCanvas();
     }
     window.__applyTheme = applyTheme;
     applyTheme(INIT_THEME);
@@ -1388,7 +1747,9 @@
         if (!t) return;
         const now = new Date();
         t.textContent = now.toTimeString().slice(0, 8);
-        if (d) d.textContent = now.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' }) + ' • Work Mode';
+        const themeName = (curTheme.theme_accent || 'arcade').toUpperCase();
+        const day = now.toLocaleDateString(undefined, { weekday: 'short', month: 'short', day: 'numeric' });
+        if (d) d.textContent = `${day} • ${themeName} ASCII • Work Mode`;
     }
     setInterval(() => { if (document.body.classList.contains('work-mode')) updateWorkClock(); }, 1000);
 
@@ -1885,6 +2246,7 @@
         state.mode = mode;
         document.body.classList.toggle('mode-home', mode === 'home');
         document.body.classList.toggle('mode-results', mode === 'results');
+        syncHomeBgCanvas();
         if (mode === 'home') {
             document.title = 'Grid Search';
             if (utilInterval) { clearInterval(utilInterval); utilInterval = null; }
