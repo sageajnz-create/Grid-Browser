@@ -70,6 +70,7 @@ object PageRenderer {
             else -> return null
         }
         val path = rawPath.substringBefore('?').substringBefore('#')
+        val rawQuery = rawPath.substringAfter('?', "").substringBefore('#')
 
         return try {
             if (path.startsWith("sfx/") && path.endsWith(".wav")) {
@@ -115,7 +116,8 @@ object PageRenderer {
                 path.ifEmpty { "newtab" },
                 data,
                 retryUrl,
-                isDefaultBrowser = isDefaultBrowser
+                isDefaultBrowser = isDefaultBrowser,
+                rawQuery = rawQuery
             ) { name ->
                 assets.open(name).bufferedReader(StandardCharsets.UTF_8).use { it.readText() }
             }
@@ -158,18 +160,23 @@ object PageRenderer {
         }
     }
 
+    fun jsonForScript(json: String): String = json.replace("</", "<\\/")
+
     fun renderFromLoader(
         page: String,
         data: BrowserData,
         retryUrl: String,
         isDefaultBrowser: Boolean = false,
+        rawQuery: String = "",
         readAsset: (String) -> String
     ): String {
-        val rawHtml = when (page) {
-            "offline" -> {
+        val isArcadeOverride = page == "newtab" &&
+            (rawQuery.contains("customize=pac") || rawQuery.contains("play="))
+        val rawHtml = when {
+            page == "offline" -> {
                 val pacCss = readAsset("pacman.css")
                 val pacJs = readAsset("pacman.js")
-                val retryJson = JSONObject.quote(retryUrl.ifBlank { "https://www.google.com" })
+                val retryJson = jsonForScript(JSONObject.quote(retryUrl.ifBlank { "https://www.google.com" }))
                 readAsset("offline.html")
                     .replace("/*PACMAN_CSS*/", pacCss)
                     .replace("/*PACMAN_JS*/", pacJs)
@@ -177,9 +184,9 @@ object PageRenderer {
                     .replace("/*HIGH_SCORE*/0", data.pacman.highScore.toString())
                     .replace("/*RETRY_URL_JSON*/\"https://www.google.com\"", retryJson)
             }
-            "settings", "bookmarks", "history", "downloads" -> {
-                val pageJson = JSONObject.quote(page)
-                val dataJson = data.toJson().toString()
+            page == "settings" || page == "bookmarks" || page == "history" || page == "downloads" -> {
+                val pageJson = jsonForScript(JSONObject.quote(page))
+                val dataJson = jsonForScript(data.toJson().toString())
                 readAsset("internal.html")
                     .replace("/*PAGE_NAME_JSON*/\"settings\"", pageJson)
                     .replace("/*BROWSER_DATA_JSON*/{}", dataJson)
@@ -188,8 +195,44 @@ object PageRenderer {
                     .replace("/*IS_DEFAULT_BROWSER_JSON*/false", if (isDefaultBrowser) "true" else "false")
                     .replace("/*EXTENSIONS_JSON*/[]", "[]")
             }
+            (page == "newtab" || page == "home" || page == "search") && !isArcadeOverride -> {
+                val bmsJson = jsonForScript(JSONArray().apply {
+                    data.bookmarks.forEach { put(it.toJson()) }
+                }.toString())
+                val histJson = jsonForScript(JSONArray().apply {
+                    data.history.take(100).forEach { put(it.toJson()) }
+                }.toString())
+                val searchJson = jsonForScript(data.toSearchStateJson())
+                val abJson = jsonForScript(JSONObject()
+                    .put("enabled", data.settings.adblockEnabled)
+                    .put("totalBlocked", data.totalAdsBlocked)
+                    .toString())
+                val arcadeSummaryJson = jsonForScript(JSONObject()
+                    .put("pacman_high", data.pacman.highScore)
+                    .put("invaders_high", data.invaders.highScore)
+                    .put("chess_high", data.chess.highScore)
+                    .put("username", data.pacman.username)
+                    .toString())
+                val themeJson = jsonForScript(data.toThemeJson(arcadeOnly = false))
+                val initialQ = BrowserData.extractQueryParam(rawQuery, "q").orEmpty()
+                val initialT = BrowserData.extractQueryParam(rawQuery, "t")?.ifBlank { "all" } ?: "all"
+                val initQJson = jsonForScript(JSONObject.quote(initialQ))
+                val initTJson = jsonForScript(JSONObject.quote(initialT))
+
+                readAsset("search.html")
+                    .replace("/*ICON_DATA_URI*/", "/icon.png")
+                    .replace("/*THEME_JSON*/{}", themeJson)
+                    .replace("/*BOOKMARKS_JSON*/[]", bmsJson)
+                    .replace("/*HISTORY_JSON*/[]", histJson)
+                    .replace("/*SEARCH_STATE_JSON*/{}", searchJson)
+                    .replace("/*ADBLOCK_JSON*/{}", abJson)
+                    .replace("/*ARCADE_SUMMARY_JSON*/{}", arcadeSummaryJson)
+                    .replace("/*RESTORE_SESSION_JSON*/[]", "[]")
+                    .replace("/*INITIAL_QUERY_JSON*/\"\"", initQJson)
+                    .replace("/*INITIAL_VERTICAL_JSON*/\"all\"", initTJson)
+            }
             else -> {
-                val arcadeOnly = page == "arcade"
+                val arcadeOnly = page == "arcade" || page == "pacman" || page == "invaders" || page == "chess"
                 val pacCss = readAsset("pacman.css")
                 val pacJs = readAsset("pacman.js")
                 val invadersJs = readAsset("invaders.js")

@@ -11,14 +11,18 @@ class PageRendererTest {
     @Test
     fun convertsInternalUrlsBackAndForth() {
         assertEquals("https://grid.app/newtab", PageRenderer.toWebViewUrl("grid://newtab"))
+        assertEquals("https://grid.app/home", PageRenderer.toWebViewUrl("grid://home"))
+        assertEquals("https://grid.app/search?q=dbz", PageRenderer.toWebViewUrl("grid://search?q=dbz"))
         assertEquals("https://grid.app/arcade", PageRenderer.toWebViewUrl("grid://arcade"))
         assertEquals(
             "https://grid.app/newtab?customize=pac",
             PageRenderer.toWebViewUrl("grid://newtab?customize=pac")
         )
         assertEquals("grid://settings", PageRenderer.toDisplayUrl("https://grid.app/settings"))
+        assertEquals("grid://search?q=dbz", PageRenderer.toDisplayUrl("https://grid.app/search?q=dbz"))
         assertEquals("grid://arcade", PageRenderer.toDisplayUrl("https://grid.app/arcade"))
         assertTrue(PageRenderer.isInternalUrl("https://grid.app/newtab"))
+        assertTrue(PageRenderer.isInternalUrl("https://grid.app/search?q=dbz"))
         assertTrue(PageRenderer.isInternalUrl("https://grid.app/arcade"))
         assertFalse(PageRenderer.isInternalUrl("https://example.com"))
     }
@@ -40,14 +44,63 @@ class PageRendererTest {
 
         val newtab = PageRenderer.renderFromLoader("newtab", data, "", readAsset = loader)
         assertTrue(newtab.contains("GridBridge.postMessage"))
+        assertTrue(newtab.contains("__onGridSearchResult"))
         assertFalse(newtab.contains("/*ICON_DATA_URI*/"))
-        assertFalse(newtab.contains("/*ARCADE_BG_DATA_URI*/"))
-        assertFalse(newtab.contains("/*PACMAN_JS*/"))
-        assertFalse(newtab.contains("/*PACMAN_CSS*/"))
-        assertFalse(newtab.contains("/*PACMAN_STATS_JSON*/{}"))
-        assertFalse(newtab.contains("/*CHESS_JS*/"))
-        assertFalse(newtab.contains("/*CHESS_STATS_JSON*/{}"))
-        assertTrue(newtab.contains("\"arcade_only\":false"))
+        assertFalse(newtab.contains("/*THEME_JSON*/{}"))
+        assertFalse(newtab.contains("/*BOOKMARKS_JSON*/[]"))
+        assertFalse(newtab.contains("/*HISTORY_JSON*/[]"))
+        assertFalse(newtab.contains("/*SEARCH_STATE_JSON*/{}"))
+        assertFalse(newtab.contains("/*ADBLOCK_JSON*/{}"))
+        assertFalse(newtab.contains("/*ARCADE_SUMMARY_JSON*/{}"))
+        assertFalse(newtab.contains("/*RESTORE_SESSION_JSON*/[]"))
+        assertFalse(newtab.contains("/*INITIAL_QUERY_JSON*/\"\""))
+        assertFalse(newtab.contains("/*INITIAL_VERTICAL_JSON*/\"all\""))
+        assertTrue(newtab.contains("\"work_mode\":true"))
+
+        val searchPage = PageRenderer.renderFromLoader(
+            "search",
+            data,
+            "",
+            rawQuery = "q=dragon+ball+z&t=videos",
+            readAsset = loader
+        )
+        assertTrue(searchPage.contains("GridBridge.postMessage"))
+        assertTrue(searchPage.contains("\"dragon ball z\""))
+        assertTrue(searchPage.contains("\"videos\""))
+
+        val homePage = PageRenderer.renderFromLoader("home", data, "", readAsset = loader)
+        assertTrue(homePage.contains("__onGridSearchResult"))
+
+        val customizePac = PageRenderer.renderFromLoader(
+            "newtab",
+            data,
+            "",
+            rawQuery = "customize=pac",
+            readAsset = loader
+        )
+        assertTrue(customizePac.contains("GridBridge.postMessage"))
+        assertFalse(customizePac.contains("/*PACMAN_JS*/"))
+        assertFalse(customizePac.contains("/*ARCADE_BG_DATA_URI*/"))
+        assertTrue(customizePac.contains("\"arcade_only\":false"))
+
+        val playGame = PageRenderer.renderFromLoader(
+            "newtab",
+            data,
+            "",
+            rawQuery = "play=1&game=pacman",
+            readAsset = loader
+        )
+        assertFalse(playGame.contains("/*PACMAN_JS*/"))
+
+        val scriptEscape = PageRenderer.renderFromLoader(
+            "search",
+            data,
+            "",
+            rawQuery = "q=%3C%2Fscript%3Ealert(1)",
+            readAsset = loader
+        )
+        assertFalse(scriptEscape.contains("\"</script>alert(1)\""))
+        assertTrue(scriptEscape.contains("<\\/script>alert(1)"))
 
         val arcade = PageRenderer.renderFromLoader("arcade", data, "", readAsset = loader)
         assertTrue(arcade.contains("GridBridge.postMessage"))

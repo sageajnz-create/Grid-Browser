@@ -159,6 +159,8 @@ class MainActivity : AppCompatActivity() {
     private val stateLock = Any()
     private val closedTabs = mutableListOf<ClosedTabInfo>()
     private var activeTabIndex = -1
+    private var omniboxSuggestSeq = 0L
+    private var pendingOmniboxSuggestRunnable: Runnable? = null
     @Volatile
     private var lastFailedUrl = "https://www.google.com"
 
@@ -704,7 +706,13 @@ class MainActivity : AppCompatActivity() {
                 btnOmniboxAction.visibility = View.GONE
                 suppressOmniboxTextWatcher = true
                 val rawUrl = tab?.url ?: ""
-                val editText = if (rawUrl == "grid://newtab" || rawUrl == "pacbrowse://newtab") "" else rawUrl
+                val editText = when {
+                    rawUrl == "grid://newtab" || rawUrl == "pacbrowse://newtab" ||
+                        rawUrl == "grid://home" || rawUrl == "pacbrowse://home" -> ""
+                    rawUrl.startsWith("grid://search") || rawUrl.startsWith("pacbrowse://search") ->
+                        BrowserData.extractQueryParam(rawUrl.substringAfter('?', ""), "q").orEmpty()
+                    else -> rawUrl
+                }
                 omniboxInput.setText(editText)
                 omniboxInput.selectAll()
                 suppressOmniboxTextWatcher = false
@@ -847,17 +855,117 @@ class MainActivity : AppCompatActivity() {
 
     private fun refreshOmniboxSuggestions(query: String) {
         if (!omniboxInput.hasFocus() || isTvDevice()) return
+        pendingOmniboxSuggestRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingOmniboxSuggestRunnable = null
+        val seq = ++omniboxSuggestSeq
+
         val tab = currentTab()
+        val currentUrl = tab?.url.orEmpty()
+        val currentTitle = tab?.title.orEmpty()
+        val pal = resolveThemePalette()
+        val anchorBottom = data.settings.bottomAddressBar && !isTvDevice()
+        val engine = data.settings.searchEngine
+        val bmsSnapshot = synchronized(stateLock) { data.bookmarks.toList() }
+        val histSnapshot = synchronized(stateLock) { data.history.take(40).toList() }
+
         suggestionsController.show(
             query = query,
-            currentUrl = tab?.url.orEmpty(),
-            currentTitle = tab?.title.orEmpty(),
-            bookmarks = data.bookmarks.toList(),
-            history = data.history.take(40).toList(),
-            searchEngine = data.settings.searchEngine,
-            pal = resolveThemePalette(),
-            anchorBottom = data.settings.bottomAddressBar && !isTvDevice()
+            currentUrl = currentUrl,
+            currentTitle = currentTitle,
+            bookmarks = bmsSnapshot,
+            history = histSnapshot,
+            searchEngine = engine,
+            pal = pal,
+            anchorBottom = anchorBottom
         )
+
+        val trimmed = query.trim()
+        val isUrlLike = trimmed.startsWith("http://") ||
+            trimmed.startsWith("https://") ||
+            trimmed.startsWith("grid://") ||
+            trimmed.startsWith("pacbrowse://")
+        if (trimmed.isEmpty() || trimmed == currentUrl || isUrlLike) return
+
+        val recentSnapshot = synchronized(stateLock) { data.search.recentQueries.toList() }
+        val langSnapshot = synchronized(stateLock) { data.search.language }
+        val runnable = Runnable {
+            if (seq != omniboxSuggestSeq || !omniboxInput.hasFocus()) return@Runnable
+            val req = GridSearchEngine.SuggestRequest(
+                query = trimmed,
+                bookmarks = bmsSnapshot.map { GridSearchEngine.LocalItem(it.title, it.url, "bookmark") },
+                history = histSnapshot.map { GridSearchEngine.LocalItem(it.title, it.url, "history") },
+                recentQueries = recentSnapshot,
+                language = langSnapshot
+            )
+            GridSearchEngine.suggestAsync(req) { resp ->
+                mainHandler.post {
+                    if (seq != omniboxSuggestSeq || !omniboxInput.hasFocus()) return@post
+                    val itemsArr = resp.optJSONArray("items") ?: return@post
+                    val engineLabel = if (engine.equals("grid", ignoreCase = true)) {
+                        "Grid"
+                    } else {
+                        engine.replaceFirstChar { it.uppercase(java.util.Locale.US) }
+                    }
+                    val remote = mutableListOf<OmniboxSuggestion>()
+                    for (i in 0 until itemsArr.length()) {
+                        val itObj = itemsArr.optJSONObject(i) ?: continue
+                        val kind = itObj.optString("kind")
+                        val text = itObj.optString("text").trim()
+                        val subtitle = itObj.optString("subtitle").trim()
+                        if (text.isEmpty()) continue
+                        when (kind) {
+                            "calc", "unit" -> remote.add(
+                                OmniboxSuggestion(
+                                    kind = SuggestionKind.SEARCH,
+                                    title = text,
+                                    subtitle = subtitle.ifEmpty { "Instant Answer" },
+                                    url = BrowserData.searchUrl(trimmed, engine),
+                                    insertText = trimmed
+                                )
+                            )
+                            "bang" -> {
+                                val bangUrl = itObj.optString("url").trim()
+                                if (bangUrl.isNotEmpty()) {
+                                    remote.add(
+                                        OmniboxSuggestion(
+                                            kind = SuggestionKind.SEARCH,
+                                            title = text,
+                                            subtitle = subtitle.ifEmpty { "Shortcut" },
+                                            url = bangUrl,
+                                            insertText = "$text "
+                                        )
+                                    )
+                                }
+                            }
+                            "query" -> remote.add(
+                                OmniboxSuggestion(
+                                    kind = SuggestionKind.SEARCH,
+                                    title = text,
+                                    subtitle = "Search with $engineLabel",
+                                    url = BrowserData.searchUrl(text, engine),
+                                    insertText = text
+                                )
+                            )
+                        }
+                    }
+                    if (remote.isEmpty()) return@post
+                    val active = currentTab()
+                    suggestionsController.show(
+                        query = query,
+                        currentUrl = active?.url.orEmpty(),
+                        currentTitle = active?.title.orEmpty(),
+                        bookmarks = synchronized(stateLock) { data.bookmarks.toList() },
+                        history = synchronized(stateLock) { data.history.take(40).toList() },
+                        searchEngine = data.settings.searchEngine,
+                        pal = resolveThemePalette(),
+                        anchorBottom = data.settings.bottomAddressBar && !isTvDevice(),
+                        remoteSuggestions = remote
+                    )
+                }
+            }
+        }
+        pendingOmniboxSuggestRunnable = runnable
+        mainHandler.postDelayed(runnable, 150L)
     }
 
     private fun copyTextToClipboard(text: String, toastMsg: String) {
@@ -1497,6 +1605,17 @@ class MainActivity : AppCompatActivity() {
 
             override fun doUpdateVisitedHistory(view: WebView?, url: String?, isReload: Boolean) {
                 super.doUpdateVisitedHistory(view, url, isReload)
+                if (url != null && PageRenderer.isInternalUrl(url)) {
+                    val tab = tabs.find { it.id == tabId }
+                    if (tab != null) {
+                        val displayUrl = PageRenderer.toDisplayUrl(url)
+                        tab.url = displayUrl
+                        tabUrls[tabId] = displayUrl
+                        if (currentTab()?.id == tabId && !omniboxInput.hasFocus()) {
+                            updateOmnibox(displayUrl)
+                        }
+                    }
+                }
                 if (currentTab()?.id == tabId) {
                     updateNavButtonsState()
                 }
@@ -2757,6 +2876,17 @@ class MainActivity : AppCompatActivity() {
         tabs.forEach { if (PageRenderer.isInternalUrl(it.url)) it.webView.evaluateJavascript(js, null) }
     }
 
+    private fun isInternalTab(tabId: String): Boolean {
+        val url = tabUrls[tabId] ?: tabs.find { it.id == tabId }?.url ?: return false
+        return PageRenderer.isInternalUrl(url)
+    }
+
+    private fun pushSearchStateToPages() {
+        val safeJson = PageRenderer.jsonForScript(data.toSearchStateJson())
+        val js = "window.__onGridSearchStateUpdated && window.__onGridSearchStateUpdated($safeJson);"
+        tabs.forEach { if (PageRenderer.isInternalUrl(it.url)) it.webView.evaluateJavascript(js, null) }
+    }
+
     private fun saveData() {
         data.saveToFile(dataFile)
     }
@@ -3029,6 +3159,183 @@ class MainActivity : AppCompatActivity() {
             }
             "load_from_documents" -> {
                 importSaveLauncher.launch(arrayOf("*/*"))
+            }
+            "search_execute" -> {
+                if (!isInternalTab(tabId)) return
+                val reqId = obj.optString("req_id")
+                val query = obj.optString("query")
+                val vertical = obj.optString("vertical", "all")
+                val timeframe = obj.optString("timeframe", "")
+                val reqSafe = obj.optString("safesearch", "")
+                val page = obj.optInt("page", 1).coerceIn(1, 5)
+                val feelingLucky = obj.optBoolean("feeling_lucky", false)
+                val req = synchronized(stateLock) {
+                    if (query.trim().isNotEmpty() && !query.trim().startsWith("!") && page == 1) {
+                        data.recordSearchQuery(query)
+                    }
+                    GridSearchEngine.SearchRequest(
+                        query = query,
+                        vertical = vertical,
+                        timeframe = timeframe,
+                        safesearch = reqSafe.ifBlank { data.search.safeSearch },
+                        page = page,
+                        feelingLucky = feelingLucky,
+                        bookmarks = data.bookmarks.map { GridSearchEngine.LocalItem(it.title, it.url, "bookmark") },
+                        history = data.history.take(150).map { GridSearchEngine.LocalItem(it.title, it.url, "history") },
+                        boostedDomains = data.search.boostedDomains.toList(),
+                        blockedDomains = data.search.blockedDomains.toList(),
+                        defaultWeatherCity = data.search.defaultWeatherCity,
+                        language = data.search.language,
+                        googleApiKey = data.search.googleApiKey,
+                        googleCx = data.search.googleCx,
+                        searxngUrl = data.search.searxngUrl
+                    )
+                }
+                if (query.trim().isNotEmpty() && !query.trim().startsWith("!") && page == 1) {
+                    saveData()
+                }
+                GridSearchEngine.executeAsync(req) { resp ->
+                    mainHandler.post {
+                        val target = tabs.find { it.id == tabId } ?: return@post
+                        if (!PageRenderer.isInternalUrl(target.url)) return@post
+                        val reqJson = PageRenderer.jsonForScript(JSONObject.quote(reqId))
+                        val payJson = PageRenderer.jsonForScript(resp.toString())
+                        target.webView.evaluateJavascript(
+                            "window.__onGridSearchResult && window.__onGridSearchResult($reqJson, $payJson);",
+                            null
+                        )
+                    }
+                }
+            }
+            "search_suggest" -> {
+                if (!isInternalTab(tabId)) return
+                val reqId = obj.optString("req_id")
+                val query = obj.optString("query")
+                val req = synchronized(stateLock) {
+                    GridSearchEngine.SuggestRequest(
+                        query = query,
+                        bookmarks = data.bookmarks.map { GridSearchEngine.LocalItem(it.title, it.url, "bookmark") },
+                        history = data.history.take(100).map { GridSearchEngine.LocalItem(it.title, it.url, "history") },
+                        recentQueries = data.search.recentQueries.toList(),
+                        language = data.search.language
+                    )
+                }
+                GridSearchEngine.suggestAsync(req) { resp ->
+                    mainHandler.post {
+                        val target = tabs.find { it.id == tabId } ?: return@post
+                        if (!PageRenderer.isInternalUrl(target.url)) return@post
+                        val reqJson = PageRenderer.jsonForScript(JSONObject.quote(reqId))
+                        val qJson = PageRenderer.jsonForScript(JSONObject.quote(query))
+                        val payJson = PageRenderer.jsonForScript(resp.toString())
+                        target.webView.evaluateJavascript(
+                            "window.__onGridSearchSuggestions && window.__onGridSearchSuggestions($reqJson, $qJson, $payJson);",
+                            null
+                        )
+                    }
+                }
+            }
+            "search_fetch_headlines" -> {
+                if (!isInternalTab(tabId)) return
+                val lang = synchronized(stateLock) { data.search.language }
+                GridSearchEngine.fetchHeadlinesAsync(lang) { items ->
+                    mainHandler.post {
+                        val target = tabs.find { it.id == tabId } ?: return@post
+                        if (!PageRenderer.isInternalUrl(target.url)) return@post
+                        val payJson = PageRenderer.jsonForScript(items.toString())
+                        target.webView.evaluateJavascript(
+                            "window.__onGridSearchHeadlines && window.__onGridSearchHeadlines($payJson);",
+                            null
+                        )
+                    }
+                }
+            }
+            "search_save_pref" -> {
+                if (!isInternalTab(tabId)) return
+                synchronized(stateLock) {
+                    if (obj.has("safe_search")) {
+                        val norm = when (obj.optString("safe_search").trim().lowercase(java.util.Locale.US)) {
+                            "strict" -> "strict"
+                            "off" -> "off"
+                            else -> "moderate"
+                        }
+                        data.search.safeSearch = norm
+                    }
+                    if (obj.has("show_discover_strip")) {
+                        data.search.showDiscoverStrip = obj.optBoolean("show_discover_strip", true)
+                    }
+                    if (obj.has("default_weather_city")) {
+                        data.search.defaultWeatherCity = obj.optString("default_weather_city").trim().take(60)
+                    }
+                    if (obj.has("language")) {
+                        val cleaned = obj.optString("language").trim().replace('_', '-')
+                        if (cleaned.isEmpty() || cleaned.equals("auto", ignoreCase = true)) {
+                            data.search.language = "auto"
+                        } else if (cleaned.length <= 16 && cleaned.all { it.isLetterOrDigit() || it == '-' }) {
+                            data.search.language = cleaned
+                        }
+                    }
+                    if (obj.has("google_api_key")) {
+                        data.search.googleApiKey = obj.optString("google_api_key").trim().take(256)
+                    }
+                    if (obj.has("google_cx")) {
+                        data.search.googleCx = obj.optString("google_cx").trim().take(128)
+                    }
+                    if (obj.has("searxng_url")) {
+                        val t = obj.optString("searxng_url").trim()
+                        if (t.isEmpty() || t.startsWith("https://") || t.startsWith("http://")) {
+                            data.search.searxngUrl = t.take(256)
+                        }
+                    }
+                }
+                saveData()
+                pushSearchStateToPages()
+            }
+            "search_domain_rule" -> {
+                if (!isInternalTab(tabId)) return
+                val domain = obj.optString("domain")
+                val action = obj.optString("action")
+                synchronized(stateLock) { data.setSearchDomainRule(domain, action) }
+                saveData()
+                pushSearchStateToPages()
+            }
+            "search_remove_recent" -> {
+                if (!isInternalTab(tabId)) return
+                val q = obj.optString("query")
+                synchronized(stateLock) { data.removeSearchQuery(q) }
+                saveData()
+                pushSearchStateToPages()
+            }
+            "search_clear_recent" -> {
+                if (!isInternalTab(tabId)) return
+                synchronized(stateLock) { data.clearSearchQueries() }
+                saveData()
+                pushSearchStateToPages()
+            }
+            "search_clear_domain_rules" -> {
+                if (!isInternalTab(tabId)) return
+                synchronized(stateLock) { data.clearSearchDomainRules() }
+                saveData()
+                pushSearchStateToPages()
+            }
+            "search_save_shortcuts" -> {
+                if (!isInternalTab(tabId)) return
+                val arr = obj.optJSONArray("shortcuts")
+                val list = mutableListOf<SearchShortcut>()
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        arr.optJSONObject(i)?.let { list.add(SearchShortcut.fromJson(it)) }
+                    }
+                }
+                synchronized(stateLock) { data.saveSearchShortcuts(list) }
+                saveData()
+                pushSearchStateToPages()
+            }
+            "open_split_url" -> {
+                val rawUrl = obj.optString("url").trim()
+                if (rawUrl.isNotEmpty()) {
+                    val url = BrowserData.resolveOmniboxInput(rawUrl, data.settings.searchEngine)
+                    createTab(url, select = true)
+                }
             }
         }
     }

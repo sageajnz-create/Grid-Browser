@@ -3,6 +3,7 @@ package com.grid.app
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
+import java.net.URLDecoder
 import java.net.URLEncoder
 import java.text.SimpleDateFormat
 import java.util.Date
@@ -235,12 +236,111 @@ data class DownloadEntry(
     }
 }
 
+data class SearchShortcut(
+    val title: String,
+    val url: String
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("title", title)
+        .put("url", url)
+
+    companion object {
+        fun fromJson(obj: JSONObject): SearchShortcut = SearchShortcut(
+            title = obj.optString("title", "").trim(),
+            url = obj.optString("url", "").trim()
+        )
+    }
+}
+
+data class SearchState(
+    var safeSearch: String = "moderate",
+    val recentQueries: MutableList<String> = mutableListOf(),
+    val pinnedShortcuts: MutableList<SearchShortcut> = mutableListOf(),
+    val boostedDomains: MutableList<String> = mutableListOf(),
+    val blockedDomains: MutableList<String> = mutableListOf(),
+    var showDiscoverStrip: Boolean = true,
+    var defaultWeatherCity: String = "",
+    var language: String = "auto",
+    var googleApiKey: String = "",
+    var googleCx: String = "",
+    var searxngUrl: String = ""
+) {
+    fun toJson(): JSONObject = JSONObject()
+        .put("safe_search", safeSearch)
+        .put("recent_queries", JSONArray().apply { recentQueries.forEach { put(it) } })
+        .put("pinned_shortcuts", JSONArray().apply { pinnedShortcuts.forEach { put(it.toJson()) } })
+        .put("boosted_domains", JSONArray().apply { boostedDomains.forEach { put(it) } })
+        .put("blocked_domains", JSONArray().apply { blockedDomains.forEach { put(it) } })
+        .put("show_discover_strip", showDiscoverStrip)
+        .put("default_weather_city", defaultWeatherCity)
+        .put("language", language)
+        .put("google_api_key", googleApiKey)
+        .put("google_cx", googleCx)
+        .put("searxng_url", searxngUrl)
+
+    companion object {
+        fun fromJson(obj: JSONObject?): SearchState {
+            if (obj == null) return SearchState()
+            val recent = mutableListOf<String>()
+            obj.optJSONArray("recent_queries")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i).trim()
+                    if (v.isNotEmpty()) recent.add(v)
+                }
+            }
+            val shortcuts = mutableListOf<SearchShortcut>()
+            obj.optJSONArray("pinned_shortcuts")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    arr.optJSONObject(i)?.let {
+                        val sc = SearchShortcut.fromJson(it)
+                        if (sc.url.isNotEmpty()) shortcuts.add(sc)
+                    }
+                }
+            }
+            val boosted = mutableListOf<String>()
+            obj.optJSONArray("boosted_domains")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i).trim()
+                    if (v.isNotEmpty()) boosted.add(v)
+                }
+            }
+            val blocked = mutableListOf<String>()
+            obj.optJSONArray("blocked_domains")?.let { arr ->
+                for (i in 0 until arr.length()) {
+                    val v = arr.optString(i).trim()
+                    if (v.isNotEmpty()) blocked.add(v)
+                }
+            }
+            val safe = when (obj.optString("safe_search", "moderate").trim().lowercase(Locale.US)) {
+                "strict" -> "strict"
+                "off" -> "off"
+                else -> "moderate"
+            }
+            val lang = obj.optString("language", "auto").trim().ifEmpty { "auto" }
+            return SearchState(
+                safeSearch = safe,
+                recentQueries = recent,
+                pinnedShortcuts = shortcuts,
+                boostedDomains = boosted,
+                blockedDomains = blocked,
+                showDiscoverStrip = obj.optBoolean("show_discover_strip", true),
+                defaultWeatherCity = obj.optString("default_weather_city", ""),
+                language = lang,
+                googleApiKey = obj.optString("google_api_key", ""),
+                googleCx = obj.optString("google_cx", ""),
+                searxngUrl = obj.optString("searxng_url", "")
+            )
+        }
+    }
+}
+
 data class Settings(
     var adblockEnabled: Boolean = true,
     var cosmeticFiltering: Boolean = true,
     var blockPopups: Boolean = true,
     var showBookmarksBar: Boolean = true,
-    var searchEngine: String = "google",
+    var searchEngine: String = "grid",
+    var searchEngineMigratedToGrid: Boolean = true,
     var leaderboardEndpoint: String = DEFAULT_LEADERBOARD_ENDPOINT,
     var themeAccent: String = "arcade",
     var themeMode: String = "dark",
@@ -256,6 +356,7 @@ data class Settings(
         .put("block_popups", blockPopups)
         .put("show_bookmarks_bar", showBookmarksBar)
         .put("search_engine", searchEngine)
+        .put("search_engine_migrated_to_grid", searchEngineMigratedToGrid)
         .put("leaderboard_endpoint", leaderboardEndpoint)
         .put("theme_accent", themeAccent)
         .put("theme_mode", themeMode)
@@ -285,7 +386,8 @@ data class Settings(
                 cosmeticFiltering = obj.optBoolean("cosmetic_filtering", true),
                 blockPopups = obj.optBoolean("block_popups", true),
                 showBookmarksBar = obj.optBoolean("show_bookmarks_bar", true),
-                searchEngine = obj.optString("search_engine", "google"),
+                searchEngine = obj.optString("search_engine", "grid"),
+                searchEngineMigratedToGrid = obj.optBoolean("search_engine_migrated_to_grid", false),
                 leaderboardEndpoint = normalizeLeaderboardEndpoint(
                     obj.optString("leaderboard_endpoint", DEFAULT_LEADERBOARD_ENDPOINT)
                 ),
@@ -311,7 +413,8 @@ class BrowserData(
     var totalAdsBlocked: Long = 0L,
     val pacman: PacManStats = PacManStats(),
     val invaders: GameStats = GameStats(),
-    val chess: GameStats = GameStats()
+    val chess: GameStats = GameStats(),
+    val search: SearchState = SearchState()
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("settings", settings.toJson())
@@ -324,6 +427,7 @@ class BrowserData(
         .put("pacman", pacman.toJson())
         .put("invaders", invaders.toJson())
         .put("chess", chess.toJson())
+        .put("search", search.toJson())
 
     fun toPacJson(): String = pacman.toJson().toString()
 
@@ -343,6 +447,8 @@ class BrowserData(
         downloads.forEach { put(it.toJson()) }
     }.toString()
 
+    fun toSearchStateJson(): String = search.toJson().toString()
+
     fun toSaveJson(): String = JSONObject()
         .put("format", "grid-save-v1")
         .put("exported_at", nowTimestamp())
@@ -351,6 +457,7 @@ class BrowserData(
         .put("chess", chess.toJson())
         .put("bookmarks", JSONArray().apply { bookmarks.forEach { put(it.toJson()) } })
         .put("settings", settings.toJson())
+        .put("search", search.toJson())
         .put("whitelist", JSONArray().apply { whitelist.forEach { put(it) } })
         .put("custom_rules", JSONArray().apply { customRules.forEach { put(it) } })
         .toString(2)
@@ -419,6 +526,24 @@ class BrowserData(
                     if (v.isNotBlank()) customRules.add(v)
                 }
             }
+            obj.optJSONObject("search")?.let { sc ->
+                val parsed = SearchState.fromJson(sc)
+                search.safeSearch = parsed.safeSearch
+                search.recentQueries.clear()
+                search.recentQueries.addAll(parsed.recentQueries)
+                search.pinnedShortcuts.clear()
+                search.pinnedShortcuts.addAll(parsed.pinnedShortcuts)
+                search.boostedDomains.clear()
+                search.boostedDomains.addAll(parsed.boostedDomains)
+                search.blockedDomains.clear()
+                search.blockedDomains.addAll(parsed.blockedDomains)
+                search.showDiscoverStrip = parsed.showDiscoverStrip
+                search.defaultWeatherCity = parsed.defaultWeatherCity
+                search.language = parsed.language
+                search.googleApiKey = parsed.googleApiKey
+                search.googleCx = parsed.googleCx
+                search.searxngUrl = parsed.searxngUrl
+            }
             true
         } catch (_: Exception) {
             false
@@ -432,6 +557,66 @@ class BrowserData(
         if (history.size > 500) {
             history.subList(500, history.size).clear()
         }
+    }
+
+    fun recordSearchQuery(query: String) {
+        val clean = query.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+        if (clean.isEmpty() || clean.length > 240) return
+        val lower = clean.lowercase(Locale.US)
+        search.recentQueries.removeAll { it.lowercase(Locale.US) == lower }
+        search.recentQueries.add(0, clean)
+        if (search.recentQueries.size > 30) {
+            search.recentQueries.subList(30, search.recentQueries.size).clear()
+        }
+    }
+
+    fun removeSearchQuery(query: String) {
+        val needle = query.trim().lowercase(Locale.US)
+        search.recentQueries.removeAll { it.trim().lowercase(Locale.US) == needle }
+    }
+
+    fun clearSearchQueries() {
+        search.recentQueries.clear()
+    }
+
+    fun setSearchDomainRule(domain: String, action: String) {
+        val clean = normalizeSearchDomain(domain)
+        if (clean.isEmpty() || !clean.contains('.')) return
+        search.boostedDomains.removeAll { it == clean }
+        search.blockedDomains.removeAll { it == clean }
+        when (action.trim().lowercase(Locale.US)) {
+            "boost" -> {
+                search.boostedDomains.add(clean)
+                search.boostedDomains.sort()
+            }
+            "block" -> {
+                search.blockedDomains.add(clean)
+                search.blockedDomains.sort()
+            }
+        }
+    }
+
+    fun clearSearchDomainRules() {
+        search.boostedDomains.clear()
+        search.blockedDomains.clear()
+    }
+
+    fun saveSearchShortcuts(shortcuts: List<SearchShortcut>) {
+        val out = mutableListOf<SearchShortcut>()
+        val seen = mutableSetOf<String>()
+        for (sc in shortcuts) {
+            val url = sc.url.trim()
+            val validUrl = url.startsWith("http://") || url.startsWith("https://") || url.startsWith("grid://")
+            if (!validUrl) continue
+            val key = url.lowercase(Locale.US)
+            if (!seen.add(key)) continue
+            val fallbackTitle = url.substringAfter("://", url).substringBefore('/').removePrefix("www.")
+            val title = sc.title.trim().ifEmpty { fallbackTitle }.take(40)
+            out.add(SearchShortcut(title = title, url = url))
+            if (out.size >= 12) break
+        }
+        search.pinnedShortcuts.clear()
+        search.pinnedShortcuts.addAll(out)
     }
 
     fun recordPacScore(score: Long, level: Int) {
@@ -570,6 +755,13 @@ class BrowserData(
                 val pacman = PacManStats.fromJson(obj.optJSONObject("pacman"))
                 val invaders = GameStats.fromJson(obj.optJSONObject("invaders"))
                 val chess = GameStats.fromJson(obj.optJSONObject("chess"))
+                val search = SearchState.fromJson(obj.optJSONObject("search"))
+                if (!settings.searchEngineMigratedToGrid) {
+                    if (settings.searchEngine.equals("google", ignoreCase = true) || settings.searchEngine.isBlank()) {
+                        settings.searchEngine = "grid"
+                    }
+                    settings.searchEngineMigratedToGrid = true
+                }
                 BrowserData(
                     settings = settings,
                     bookmarks = if (bookmarks.isEmpty()) defaultBookmarks() else bookmarks,
@@ -580,7 +772,8 @@ class BrowserData(
                     totalAdsBlocked = totalAdsBlocked,
                     pacman = pacman,
                     invaders = invaders,
-                    chess = chess
+                    chess = chess,
+                    search = search
                 )
             } catch (_: Exception) {
                 BrowserData()
@@ -620,11 +813,38 @@ class BrowserData(
         fun searchUrl(query: String, engine: String): String {
             val encoded = URLEncoder.encode(query, "UTF-8")
             return when (engine.lowercase(Locale.US)) {
+                "grid" -> "grid://search?q=$encoded"
                 "duckduckgo" -> "https://duckduckgo.com/?q=$encoded"
                 "bing" -> "https://www.bing.com/search?q=$encoded"
                 "brave" -> "https://search.brave.com/search?q=$encoded"
                 else -> "https://www.google.com/search?q=$encoded"
             }
+        }
+
+        fun normalizeSearchDomain(raw: String): String {
+            val trimmed = raw.trim().lowercase(Locale.US)
+            val withoutScheme = trimmed.substringAfter("://", trimmed)
+            val host = withoutScheme.substringBefore('/').substringBefore('?').substringBefore('#')
+                .substringAfterLast('@').substringBefore(':')
+            return host.removePrefix("www.")
+        }
+
+        fun extractQueryParam(rawQuery: String, name: String): String? {
+            if (rawQuery.isBlank()) return null
+            val parts = rawQuery.trimStart('?').split('&')
+            for (part in parts) {
+                val eq = part.indexOf('=')
+                val k = if (eq >= 0) part.substring(0, eq) else part
+                if (k == name) {
+                    val v = if (eq >= 0) part.substring(eq + 1) else ""
+                    return try {
+                        URLDecoder.decode(v, "UTF-8")
+                    } catch (_: Exception) {
+                        v
+                    }
+                }
+            }
+            return null
         }
     }
 }

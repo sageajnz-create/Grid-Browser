@@ -988,6 +988,9 @@
     @media (prefers-reduced-motion: reduce) {
         .skel-card { animation: none; }
     }
+    body.is-android .act-split,
+    body.is-android #vm-split,
+    body.is-android [data-nav="grid://couch"] { display: none !important; }
 </style>
 </head>
 <body class="mode-home">
@@ -1303,6 +1306,9 @@
     }
     window.__applyTheme = applyTheme;
     applyTheme(INIT_THEME);
+    if (/Android/i.test(navigator.userAgent || '')) {
+        document.body.classList.add('is-android');
+    }
     if (window.matchMedia) {
         window.matchMedia('(prefers-color-scheme: light)').addEventListener('change', () => {
             if ((curTheme.theme_mode || 'dark') === 'system') {
@@ -2750,7 +2756,7 @@
                 meta.appendChild(tg);
             });
             const spBtn = document.createElement('button');
-            spBtn.type = 'button'; spBtn.className = 'res-act-btn'; spBtn.style.marginLeft = 'auto';
+            spBtn.type = 'button'; spBtn.className = 'res-act-btn act-split'; spBtn.style.marginLeft = 'auto';
             spBtn.title = 'Open side-by-side in Split View'; spBtn.textContent = '⫼ Split';
             spBtn.addEventListener('click', e => { e.stopPropagation(); splitOpen(it.url); });
             meta.appendChild(spBtn);
@@ -2789,7 +2795,7 @@
                 meta.appendChild(cb);
             }
             const spBtn = document.createElement('button');
-            spBtn.type = 'button'; spBtn.className = 'res-act-btn'; spBtn.style.marginLeft = 'auto';
+            spBtn.type = 'button'; spBtn.className = 'res-act-btn act-split'; spBtn.style.marginLeft = 'auto';
             spBtn.title = 'Open side-by-side in Split View'; spBtn.textContent = '⫼ Split';
             spBtn.addEventListener('click', e => { e.stopPropagation(); splitOpen(it.url); });
             meta.appendChild(spBtn);

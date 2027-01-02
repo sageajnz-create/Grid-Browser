@@ -9,7 +9,11 @@ class OmniboxSuggestionsTest {
     @Test
     fun formatsDisplayUrlsCleanly() {
         assertEquals("", OmniboxFormatter.formatDisplayUrl("grid://newtab"))
+        assertEquals("", OmniboxFormatter.formatDisplayUrl("grid://home"))
         assertEquals("", OmniboxFormatter.formatDisplayUrl(""))
+        assertEquals("dragon ball z", OmniboxFormatter.formatDisplayUrl("grid://search?q=dragon+ball+z&t=all"))
+        assertEquals("Grid Search", OmniboxFormatter.formatDisplayUrl("grid://search"))
+        assertEquals("Grid Arcade", OmniboxFormatter.formatDisplayUrl("grid://arcade"))
         assertEquals("Grid Settings", OmniboxFormatter.formatDisplayUrl("grid://settings"))
         assertEquals("Bookmarks", OmniboxFormatter.formatDisplayUrl("grid://bookmarks"))
         assertEquals("History", OmniboxFormatter.formatDisplayUrl("grid://history"))
@@ -47,5 +51,21 @@ class OmniboxSuggestionsTest {
         val domainResults = OmniboxFormatter.buildSuggestions("rust-lang.org", bookmarks, history, "google", maxItems = 5)
         assertEquals("https://rust-lang.org", domainResults[0].url)
         assertEquals("Go to site", domainResults[0].subtitle)
+
+        val gridResults = OmniboxFormatter.buildSuggestions(
+            "2+2",
+            bookmarks,
+            history,
+            "grid",
+            maxItems = 6,
+            remoteSuggestions = listOf(
+                OmniboxSuggestion(SuggestionKind.SEARCH, "= 4", "Calculator", "grid://search?q=2%2B2", "2+2"),
+                OmniboxSuggestion(SuggestionKind.SEARCH, "2+2 equals", "Search with Grid", "grid://search?q=2%2B2+equals", "2+2 equals")
+            )
+        )
+        assertEquals("Search with Grid", gridResults[0].subtitle)
+        assertEquals("grid://search?q=2%2B2", gridResults[0].url)
+        assertEquals("= 4", gridResults[1].title)
+        assertTrue(gridResults.any { it.title == "2+2 equals" })
     }
 }

@@ -9,14 +9,71 @@ class BrowserStateTest {
 
     @Test
     fun resolvesOmniboxInputsCorrectly() {
-        assertEquals("grid://newtab", BrowserData.resolveOmniboxInput("   ", "google"))
-        assertEquals("grid://settings", BrowserData.resolveOmniboxInput("grid://settings", "google"))
-        assertEquals("https://github.com", BrowserData.resolveOmniboxInput("github.com", "google"))
-        assertEquals("http://localhost:8080", BrowserData.resolveOmniboxInput("localhost:8080", "google"))
+        assertEquals("grid://newtab", BrowserData.resolveOmniboxInput("   ", "grid"))
+        assertEquals("grid://settings", BrowserData.resolveOmniboxInput("grid://settings", "grid"))
+        assertEquals("https://github.com", BrowserData.resolveOmniboxInput("github.com", "grid"))
+        assertEquals("http://localhost:8080", BrowserData.resolveOmniboxInput("localhost:8080", "grid"))
+        assertEquals(
+            "grid://search?q=grid+android",
+            BrowserData.resolveOmniboxInput("grid android", "grid")
+        )
         assertEquals(
             "https://duckduckgo.com/?q=grid+android",
             BrowserData.resolveOmniboxInput("grid android", "duckduckgo")
         )
+        assertEquals("dragon ball z", BrowserData.extractQueryParam("q=dragon+ball+z&t=all", "q"))
+    }
+
+    @Test
+    fun defaultsToGridSearchAndMigratesLegacyGoogleSetting() {
+        assertEquals("grid", Settings().searchEngine)
+        assertTrue(Settings().searchEngineMigratedToGrid)
+
+        val tmp = java.io.File.createTempFile("grid-state-", ".json")
+        try {
+            tmp.writeText("""{"settings":{"search_engine":"google"}}""")
+            val loaded = BrowserData.loadFromFile(tmp)
+            assertEquals("grid", loaded.settings.searchEngine)
+            assertTrue(loaded.settings.searchEngineMigratedToGrid)
+
+            // Once migrated, explicit choice of Google is preserved on next load
+            loaded.settings.searchEngine = "google"
+            loaded.saveToFile(tmp)
+            val reloaded = BrowserData.loadFromFile(tmp)
+            assertEquals("google", reloaded.settings.searchEngine)
+        } finally {
+            tmp.delete()
+        }
+    }
+
+    @Test
+    fun managesSearchStateHelpers() {
+        val data = BrowserData()
+        data.recordSearchQuery("  Dragon   Ball Z ")
+        data.recordSearchQuery("rust")
+        data.recordSearchQuery("dragon ball z")
+        assertEquals(listOf("dragon ball z", "rust"), data.search.recentQueries)
+
+        data.removeSearchQuery("RUST")
+        assertEquals(listOf("dragon ball z"), data.search.recentQueries)
+
+        data.setSearchDomainRule("https://www.Example.COM/page", "boost")
+        assertEquals(listOf("example.com"), data.search.boostedDomains)
+        data.setSearchDomainRule("example.com", "block")
+        assertTrue(data.search.boostedDomains.isEmpty())
+        assertEquals(listOf("example.com"), data.search.blockedDomains)
+        data.clearSearchDomainRules()
+        assertTrue(data.search.blockedDomains.isEmpty())
+
+        data.saveSearchShortcuts(
+            listOf(
+                SearchShortcut("GitHub", "https://github.com"),
+                SearchShortcut("Dup", "https://GITHUB.com"),
+                SearchShortcut("Bad", "javascript:alert(1)")
+            )
+        )
+        assertEquals(1, data.search.pinnedShortcuts.size)
+        assertEquals("GitHub", data.search.pinnedShortcuts[0].title)
     }
 
     @Test

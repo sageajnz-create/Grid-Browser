@@ -1001,7 +1001,7 @@
                         <div class="row-desc">Used by the address bar and New Tab search.</div>
                     </div>
                     <select id="set-engine">
-                        ${isDesktop ? `<option value="grid" ${s.search_engine === 'grid' ? 'selected' : ''}>Grid Search (Built-in)</option>` : ''}
+                        <option value="grid" ${s.search_engine === 'grid' ? 'selected' : ''}>Grid Search (Built-in)</option>
                         <option value="google" ${s.search_engine === 'google' ? 'selected' : ''}>Google</option>
                         <option value="duckduckgo" ${s.search_engine === 'duckduckgo' ? 'selected' : ''}>DuckDuckGo</option>
                         <option value="bing" ${s.search_engine === 'bing' ? 'selected' : ''}>Bing</option>
@@ -1053,7 +1053,6 @@
                     </div>
                     <label class="switch"><input type="checkbox" id="set-crt" ${s.crt_enabled !== false ? 'checked' : ''}><span class="slider"></span></label>
                 </div>
-                ${isDesktop ? `
                 <div class="row row-mobile-stack">
                     <div>
                         <div class="row-label">Grid Search Language &amp; Region</div>
@@ -1113,7 +1112,6 @@
                     </div>
                     <input type="text" class="settings-text-input" id="set-gs-searxng" value="${esc((DATA.search && DATA.search.searxng_url) || '')}" placeholder="https://your-searxng.example.com">
                 </div>
-                ` : ''}
                 <div class="row row-mobile-stack">
                     <div>
                         <div class="row-label">Default Browser</div>

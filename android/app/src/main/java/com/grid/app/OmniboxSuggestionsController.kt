@@ -38,10 +38,15 @@ object OmniboxFormatter {
             return ""
         }
         if (trimmed.startsWith("grid://") || trimmed.startsWith("pacbrowse://")) {
-            val path = trimmed.removePrefix("grid://").removePrefix("pacbrowse://")
-                .substringBefore('?').substringBefore('#').trimStart('/')
+            val rawPath = trimmed.removePrefix("grid://").removePrefix("pacbrowse://")
+            val path = rawPath.substringBefore('?').substringBefore('#').trimStart('/')
+            val rawQuery = rawPath.substringAfter('?', "").substringBefore('#')
             return when (path) {
-                "", "newtab" -> ""
+                "", "newtab", "home" -> ""
+                "search" -> {
+                    val q = BrowserData.extractQueryParam(rawQuery, "q")?.trim().orEmpty()
+                    q.ifEmpty { "Grid Search" }
+                }
                 "settings" -> "Grid Settings"
                 "bookmarks" -> "Bookmarks"
                 "history" -> "History"
@@ -72,7 +77,8 @@ object OmniboxFormatter {
         bookmarks: List<Bookmark>,
         history: List<HistoryEntry>,
         searchEngine: String,
-        maxItems: Int = 6
+        maxItems: Int = 6,
+        remoteSuggestions: List<OmniboxSuggestion> = emptyList()
     ): List<OmniboxSuggestion> {
         val query = rawQuery.trim()
         val results = mutableListOf<OmniboxSuggestion>()
@@ -130,15 +136,29 @@ object OmniboxFormatter {
             }
         } else {
             val searchUrl = BrowserData.searchUrl(query, searchEngine)
+            val engineLabel = if (searchEngine.equals("grid", ignoreCase = true)) {
+                "Grid"
+            } else {
+                searchEngine.replaceFirstChar { it.uppercase(Locale.US) }
+            }
+            seenUrls.add(searchUrl)
             results.add(
                 OmniboxSuggestion(
                     kind = SuggestionKind.SEARCH,
                     title = query,
-                    subtitle = "Search with ${searchEngine.replaceFirstChar { it.uppercase(Locale.US) }}",
+                    subtitle = "Search with $engineLabel",
                     url = searchUrl,
                     insertText = query
                 )
             )
+        }
+
+        // Surface instant calc / unit previews immediately beneath the primary search action.
+        val instantRemote = remoteSuggestions.filter { it.title.startsWith("=") || it.subtitle == "Color" }
+        val queryRemote = remoteSuggestions.filterNot { it.title.startsWith("=") || it.subtitle == "Color" }
+        for (item in instantRemote) {
+            if (results.size >= maxItems) break
+            results.add(item)
         }
 
         for (bm in bookmarks) {
@@ -175,6 +195,15 @@ object OmniboxFormatter {
             }
         }
 
+        val seenRemoteTitles = mutableSetOf(q)
+        for (item in queryRemote) {
+            if (results.size >= maxItems) break
+            val key = item.title.trim().lowercase(Locale.US)
+            if (key.isNotEmpty() && seenRemoteTitles.add(key) && seenUrls.add(item.url)) {
+                results.add(item)
+            }
+        }
+
         return results
     }
 }
@@ -207,7 +236,8 @@ class OmniboxSuggestionsController(
         history: List<HistoryEntry>,
         searchEngine: String,
         pal: AndroidThemePalette,
-        anchorBottom: Boolean
+        anchorBottom: Boolean,
+        remoteSuggestions: List<OmniboxSuggestion> = emptyList()
     ) {
         overlay.removeAllViews()
         overlay.setBackgroundColor(ColorUtils.setAlphaComponent(Color.BLACK, if (pal.isLight) 60 else 135))
@@ -238,7 +268,8 @@ class OmniboxSuggestionsController(
             bookmarks = bookmarks,
             history = history,
             searchEngine = searchEngine,
-            maxItems = 6
+            maxItems = if (remoteSuggestions.isNotEmpty()) 8 else 6,
+            remoteSuggestions = remoteSuggestions
         )
 
         if (effectiveQuery.isEmpty() && bookmarks.isNotEmpty()) {
