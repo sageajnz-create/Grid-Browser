@@ -51,7 +51,7 @@ object GridSearchEngine {
 
     private const val STD_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-    private const val API_UA = "GridBrowser/0.8.5 (+https://github.com/sageajnz-create/Grid-Browser)"
+    private const val API_UA = "GridBrowser/0.8.6 (+https://github.com/sageajnz-create/Grid-Browser)"
 
     private const val MAX_CACHE_ENTRIES = 128
     private const val WEB_CACHE_TTL_MS = 600_000L

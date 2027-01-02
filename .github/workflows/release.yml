@@ -27,16 +27,12 @@ jobs:
           mkdir dist
           Copy-Item target\release\grid-setup.exe dist\GridSetup.exe
           Copy-Item target\release\grid.exe dist\grid-windows-x86_64.exe
-          Copy-Item target\release\grid-setup.exe dist\PacBrowseSetup.exe
-          Copy-Item target\release\grid.exe dist\pacbrowse-windows-x86_64.exe
       - uses: actions/upload-artifact@v4
         with:
           name: windows-dist
           path: |
             dist/GridSetup.exe
             dist/grid-windows-x86_64.exe
-            dist/PacBrowseSetup.exe
-            dist/pacbrowse-windows-x86_64.exe
 
   build-linux:
     runs-on: ubuntu-24.04
@@ -58,7 +54,6 @@ jobs:
           path: |
             dist/GridSetup-linux-x86_64
             dist/Grid-linux-x86_64.tar.gz
-            dist/PacBrowse-linux-x86_64.tar.gz
 
   build-android:
     name: Build Android APK
@@ -123,7 +118,7 @@ jobs:
           merge-multiple: true
       - name: Generate SHA-256 checksums
         working-directory: artifacts
-        run: sha256sum GridSetup.exe grid-windows-x86_64.exe PacBrowseSetup.exe pacbrowse-windows-x86_64.exe GridSetup-linux-x86_64 Grid-linux-x86_64.tar.gz PacBrowse-linux-x86_64.tar.gz Grid-android.apk > SHA256SUMS.txt
+        run: sha256sum GridSetup.exe grid-windows-x86_64.exe GridSetup-linux-x86_64 Grid-linux-x86_64.tar.gz Grid-android.apk > SHA256SUMS.txt
       - name: Create GitHub Release
         uses: softprops/action-gh-release@v2
         with:
@@ -131,10 +126,7 @@ jobs:
           files: |
             artifacts/GridSetup.exe
             artifacts/grid-windows-x86_64.exe
-            artifacts/PacBrowseSetup.exe
-            artifacts/pacbrowse-windows-x86_64.exe
             artifacts/GridSetup-linux-x86_64
             artifacts/Grid-linux-x86_64.tar.gz
-            artifacts/PacBrowse-linux-x86_64.tar.gz
             artifacts/Grid-android.apk
             artifacts/SHA256SUMS.txt
