@@ -921,6 +921,7 @@
     <main class="main" id="content"></main>
 
 <script>
+/*GRID_FX_JS*/
     const PAGE = /*PAGE_NAME_JSON*/"settings";
     const DATA = /*BROWSER_DATA_JSON*/{};
     const DETECTED_BROWSERS = /*DETECTED_BROWSERS_JSON*/[];
@@ -935,11 +936,38 @@
     }
     const THEME_ALIASES = { matrix: 'emerald', amber: 'crimson', frost: 'midnight' };
     window.__applyTheme = (t) => {
-        const rawTheme = (t && t.theme_accent) || 'arcade';
+        const merged = Object.assign({}, DATA.settings || {}, t || {});
+        DATA.settings = merged;
+        const rawTheme = merged.theme_accent || 'arcade';
         const theme = THEME_ALIASES[rawTheme] || rawTheme;
-        const mode = (t && t.theme_mode) || 'dark';
-        document.documentElement.setAttribute('data-theme', theme);
-        document.documentElement.setAttribute('data-mode', resolveColorMode(mode));
+        const mode = merged.theme_mode || 'dark';
+        if (window.__gridFx) {
+            const cfg = window.__gridFx.applyThemePalette(merged);
+            window.__gridFx.applyCursor(merged);
+            const c1 = document.getElementById('set-custom-accent');
+            const c2 = document.getElementById('set-custom-accent-2');
+            const cbg = document.getElementById('set-custom-bg');
+            if (c1 && document.activeElement !== c1) c1.value = cfg.accent;
+            if (c2 && document.activeElement !== c2) c2.value = cfg.accent2;
+            if (cbg && document.activeElement !== cbg) cbg.value = cfg.bg;
+            const cs = document.getElementById('set-cursor-style');
+            if (cs) cs.value = cfg.cursorChoice;
+            const csz = document.getElementById('set-cursor-size');
+            if (csz) csz.value = cfg.cursorSize;
+            const cow = document.getElementById('set-cursor-web');
+            if (cow) cow.checked = cfg.cursorOnWeb;
+            const ts = document.getElementById('set-trail-style');
+            if (ts) ts.value = cfg.trailChoice;
+            const tt = document.getElementById('set-trail-trigger');
+            if (tt) tt.value = cfg.trailTrigger;
+            const ti = document.getElementById('set-trail-intensity');
+            if (ti) ti.value = cfg.trailIntensity;
+            const tc = document.getElementById('set-trail-color');
+            if (tc) tc.value = cfg.trailColor;
+        } else {
+            document.documentElement.setAttribute('data-theme', theme);
+            document.documentElement.setAttribute('data-mode', resolveColorMode(mode));
+        }
         const sel = document.getElementById('set-theme');
         if (sel) sel.value = theme;
         const mSel = document.getElementById('set-mode');
@@ -1031,6 +1059,76 @@
                         <option value="crimson" ${s.theme_accent === 'crimson' ? 'selected' : ''}>Ghost Crimson</option>
                         <option value="midnight" ${s.theme_accent === 'midnight' ? 'selected' : ''}>Stealth Slate</option>
                     </select>
+                </div>
+                <div class="row row-mobile-stack">
+                    <div style="flex:1">
+                        <div class="row-label">Theme Editor (Custom Palette)</div>
+                        <div class="row-desc">Override primary accent, secondary accent, and base surface colors across Grid.</div>
+                    </div>
+                    <div style="display:flex;align-items:center;gap:10px;flex-wrap:wrap">
+                        <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px">Acc 1 <input type="color" id="set-custom-accent" value="${esc(s.custom_accent || '#df7d44')}"></label>
+                        <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px">Acc 2 <input type="color" id="set-custom-accent-2" value="${esc(s.custom_accent_2 || '#52b8ae')}"></label>
+                        <label style="display:inline-flex;align-items:center;gap:5px;font-size:12px">Base <input type="color" id="set-custom-bg" value="${esc(s.custom_bg || '#0c0d10')}"></label>
+                        <button type="button" class="btn btn-secondary" id="btn-reset-custom-colors" style="padding:5px 10px;font-size:11.5px">Reset</button>
+                    </div>
+                </div>
+                <div class="row row-mobile-stack">
+                    <div style="flex:1">
+                        <div class="row-label">Custom Mouse Cursor</div>
+                        <div class="row-desc">Theme-matched SVG cursor styles and sizes for Grid and optionally external websites.</div>
+                    </div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;align-items:center">
+                        <select id="set-cursor-style">
+                            <option value="theme" ${(!s.cursor_style || s.cursor_style === 'theme') ? 'selected' : ''}>Auto (Match Theme)</option>
+                            <option value="cassette" ${s.cursor_style === 'cassette' ? 'selected' : ''}>Cassette</option>
+                            <option value="reticle" ${s.cursor_style === 'reticle' ? 'selected' : ''}>Reticle</option>
+                            <option value="pixel" ${s.cursor_style === 'pixel' ? 'selected' : ''}>Pixel</option>
+                            <option value="neon" ${s.cursor_style === 'neon' ? 'selected' : ''}>Neon</option>
+                            <option value="dot" ${s.cursor_style === 'dot' ? 'selected' : ''}>Dot</option>
+                            <option value="system" ${s.cursor_style === 'system' ? 'selected' : ''}>System Default</option>
+                        </select>
+                        <select id="set-cursor-size">
+                            <option value="small" ${s.cursor_size === 'small' ? 'selected' : ''}>Small</option>
+                            <option value="medium" ${(!s.cursor_size || s.cursor_size === 'medium') ? 'selected' : ''}>Medium</option>
+                            <option value="large" ${s.cursor_size === 'large' ? 'selected' : ''}>Large</option>
+                        </select>
+                        <label style="display:inline-flex;align-items:center;gap:6px;font-size:12px"><span>On websites</span><label class="switch"><input type="checkbox" id="set-cursor-web" ${s.cursor_on_web !== false ? 'checked' : ''}><span class="slider"></span></label></label>
+                    </div>
+                </div>
+                <div class="row row-mobile-stack">
+                    <div style="flex:1">
+                        <div class="row-label">Cursor Trails</div>
+                        <div class="row-desc">Customize animated cursor trails on Grid Search, Grid Agent, and New Tab.</div>
+                    </div>
+                    <div style="display:flex;gap:8px;flex-wrap:wrap;width:340px;max-width:100%">
+                        <select id="set-trail-style">
+                            <option value="theme" ${(!s.trail_style || s.trail_style === 'theme') ? 'selected' : ''}>Auto (Match Theme)</option>
+                            <option value="ribbon" ${s.trail_style === 'ribbon' ? 'selected' : ''}>Wake Ribbon</option>
+                            <option value="sparks" ${s.trail_style === 'sparks' ? 'selected' : ''}>Sparks</option>
+                            <option value="glyphs" ${s.trail_style === 'glyphs' ? 'selected' : ''}>Glyphs</option>
+                            <option value="constellation" ${s.trail_style === 'constellation' ? 'selected' : ''}>Constellation</option>
+                            <option value="pixel" ${s.trail_style === 'pixel' ? 'selected' : ''}>Pixel</option>
+                            <option value="rings" ${s.trail_style === 'rings' ? 'selected' : ''}>Rings</option>
+                            <option value="stardust" ${s.trail_style === 'stardust' ? 'selected' : ''}>Stardust</option>
+                            <option value="off" ${s.trail_style === 'off' ? 'selected' : ''}>Off</option>
+                        </select>
+                        <select id="set-trail-trigger">
+                            <option value="always" ${(!s.trail_trigger || s.trail_trigger === 'always') ? 'selected' : ''}>Trigger: Always</option>
+                            <option value="drag" ${s.trail_trigger === 'drag' ? 'selected' : ''}>Trigger: Click-Drag</option>
+                            <option value="click" ${s.trail_trigger === 'click' ? 'selected' : ''}>Trigger: Clicks Only</option>
+                        </select>
+                        <select id="set-trail-intensity">
+                            <option value="subtle" ${s.trail_intensity === 'subtle' ? 'selected' : ''}>Intensity: Subtle</option>
+                            <option value="medium" ${(!s.trail_intensity || s.trail_intensity === 'medium') ? 'selected' : ''}>Intensity: Medium</option>
+                            <option value="bold" ${s.trail_intensity === 'bold' ? 'selected' : ''}>Intensity: Bold</option>
+                        </select>
+                        <select id="set-trail-color">
+                            <option value="theme" ${(!s.trail_color || s.trail_color === 'theme') ? 'selected' : ''}>Color: Theme</option>
+                            <option value="accent" ${s.trail_color === 'accent' ? 'selected' : ''}>Color: Accent 1</option>
+                            <option value="accent2" ${s.trail_color === 'accent2' ? 'selected' : ''}>Color: Accent 2</option>
+                            <option value="rainbow" ${s.trail_color === 'rainbow' ? 'selected' : ''}>Color: Rainbow</option>
+                        </select>
+                    </div>
                 </div>
                 <div class="row">
                     <div>
@@ -1349,9 +1447,17 @@
         const sendSettings = () => {
             const theme = document.getElementById('set-theme').value;
             const mode = document.getElementById('set-mode').value;
-            document.documentElement.setAttribute('data-theme', theme);
-            document.documentElement.setAttribute('data-mode', resolveColorMode(mode));
-            sendIpc({
+            const cAcc1 = document.getElementById('set-custom-accent');
+            const cAcc2 = document.getElementById('set-custom-accent-2');
+            const cBg = document.getElementById('set-custom-bg');
+            const curStyle = document.getElementById('set-cursor-style');
+            const curSize = document.getElementById('set-cursor-size');
+            const curWeb = document.getElementById('set-cursor-web');
+            const trStyle = document.getElementById('set-trail-style');
+            const trTrig = document.getElementById('set-trail-trigger');
+            const trInt = document.getElementById('set-trail-intensity');
+            const trCol = document.getElementById('set-trail-color');
+            const payload = {
                 type: 'update_settings',
                 adblock_enabled: document.getElementById('set-adblock').checked,
                 cosmetic_filtering: document.getElementById('set-cosmetic').checked,
@@ -1363,9 +1469,28 @@
                 theme_mode: mode,
                 crt_enabled: document.getElementById('set-crt').checked,
                 work_mode: document.getElementById('set-workmode').checked,
+                custom_accent: DATA.settings.custom_accent || '',
+                custom_accent_2: DATA.settings.custom_accent_2 || '',
+                custom_bg: DATA.settings.custom_bg || '',
+                cursor_style: curStyle ? curStyle.value : 'theme',
+                cursor_size: curSize ? curSize.value : 'medium',
+                cursor_on_web: curWeb ? curWeb.checked : true,
+                trail_style: trStyle ? trStyle.value : 'theme',
+                trail_trigger: trTrig ? trTrig.value : 'always',
+                trail_intensity: trInt ? trInt.value : 'medium',
+                trail_color: trCol ? trCol.value : 'theme',
                 diagnostics_remote_debugging: document.getElementById('set-diag-debug') ? document.getElementById('set-diag-debug').checked : undefined,
                 diagnostics_chrome_user_agent: document.getElementById('set-diag-chrome-ua') ? document.getElementById('set-diag-chrome-ua').checked : undefined,
-            });
+            };
+            Object.assign(DATA.settings, payload);
+            if (window.__gridFx) {
+                window.__gridFx.applyThemePalette(DATA.settings);
+                window.__gridFx.applyCursor(DATA.settings);
+            } else {
+                document.documentElement.setAttribute('data-theme', theme);
+                document.documentElement.setAttribute('data-mode', resolveColorMode(mode));
+            }
+            sendIpc(payload);
             const diagBadge = document.getElementById('diag-status-badge');
             if (diagBadge) {
                 const dbg = document.getElementById('set-diag-debug');
@@ -1373,9 +1498,32 @@
                 diagBadge.textContent = ((dbg && dbg.checked) || (cua && cua.checked)) ? 'ON (NEXT START)' : 'OFF';
             }
         };
-        ['set-adblock', 'set-cosmetic', 'set-popups', 'set-bmbar', 'set-engine', 'set-lb-endpoint', 'set-theme', 'set-mode', 'set-crt', 'set-workmode', 'set-diag-debug', 'set-diag-chrome-ua'].forEach(id => {
+        ['set-adblock', 'set-cosmetic', 'set-popups', 'set-bmbar', 'set-engine', 'set-lb-endpoint', 'set-theme', 'set-mode', 'set-crt', 'set-workmode', 'set-cursor-style', 'set-cursor-size', 'set-cursor-web', 'set-trail-style', 'set-trail-trigger', 'set-trail-intensity', 'set-trail-color', 'set-diag-debug', 'set-diag-chrome-ua'].forEach(id => {
             const el = document.getElementById(id);
             if (el) el.addEventListener('change', sendSettings);
+        });
+        [['set-custom-accent', 'custom_accent'], ['set-custom-accent-2', 'custom_accent_2'], ['set-custom-bg', 'custom_bg']].forEach(([id, key]) => {
+            const el = document.getElementById(id);
+            if (!el) return;
+            el.addEventListener('input', () => {
+                DATA.settings[key] = el.value;
+                if (window.__gridFx) {
+                    window.__gridFx.applyThemePalette(DATA.settings);
+                    window.__gridFx.applyCursor(DATA.settings);
+                }
+            });
+            el.addEventListener('change', () => {
+                DATA.settings[key] = el.value;
+                sendSettings();
+            });
+        });
+        const resetCustomBtn = document.getElementById('btn-reset-custom-colors');
+        if (resetCustomBtn) resetCustomBtn.addEventListener('click', () => {
+            DATA.settings.custom_accent = '';
+            DATA.settings.custom_accent_2 = '';
+            DATA.settings.custom_bg = '';
+            window.__applyTheme(DATA.settings);
+            sendSettings();
         });
         const gsLangEl = document.getElementById('set-gs-lang');
         if (gsLangEl) {

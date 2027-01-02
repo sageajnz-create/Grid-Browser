@@ -203,4 +203,47 @@ class BrowserStateTest {
         assertEquals(listOf("web:perplexity"), data.search.agentConnectedAccounts)
         assertEquals("auto", data.search.agentProvider)
     }
+
+    @Test
+    fun roundTripsCustomThemeCursorAndTrailSettings() {
+        val legacy = Settings.fromJson(org.json.JSONObject().put("theme_accent", "cyber"))
+        assertEquals("", legacy.customAccent)
+        assertEquals("theme", legacy.cursorStyle)
+        assertEquals("medium", legacy.cursorSize)
+        assertTrue(legacy.cursorOnWeb)
+        assertEquals("theme", legacy.trailStyle)
+        assertEquals("always", legacy.trailTrigger)
+        assertEquals("medium", legacy.trailIntensity)
+        assertEquals("theme", legacy.trailColor)
+
+        val custom = Settings(
+            customAccent = "#ff5500",
+            customAccent2 = "#00ccaa",
+            customBg = "#101218",
+            cursorStyle = "reticle",
+            cursorSize = "large",
+            cursorOnWeb = false,
+            trailStyle = "constellation",
+            trailTrigger = "drag",
+            trailIntensity = "bold",
+            trailColor = "rainbow"
+        )
+        val parsed = Settings.fromJson(custom.toJson())
+        assertEquals("#ff5500", parsed.customAccent)
+        assertEquals("#00ccaa", parsed.customAccent2)
+        assertEquals("#101218", parsed.customBg)
+        assertEquals("reticle", parsed.cursorStyle)
+        assertEquals("large", parsed.cursorSize)
+        assertFalse(parsed.cursorOnWeb)
+        assertEquals("constellation", parsed.trailStyle)
+        assertEquals("drag", parsed.trailTrigger)
+        assertEquals("bold", parsed.trailIntensity)
+        assertEquals("rainbow", parsed.trailColor)
+
+        assertEquals("", Settings.sanitizeHexColor("invalid"))
+        val themeJson = BrowserData(settings = parsed).toThemeJson()
+        assertTrue(themeJson.contains("\"cursor_style\":\"reticle\""))
+        assertTrue(themeJson.contains("\"trail_style\":\"constellation\""))
+        assertTrue(themeJson.contains("\"trail_color\":\"rainbow\""))
+    }
 }

@@ -1642,6 +1642,7 @@
     </div>
 
 <script>
+/*GRID_FX_JS*/
     window.__GRID_HIGH_SCORE = /*HIGH_SCORE*/0;
     let initPacStats = /*PACMAN_STATS_JSON*/{};
     let initInvadersStats = /*INVADERS_STATS_JSON*/{};
@@ -1738,6 +1739,7 @@
     };
     const workRipples = [];
     const workTrail = [];
+    const workTrailEngine = window.__gridFx ? window.__gridFx.createTrailEngine() : null;
     let workGlyphCache = null;
     let workGlyphKey = '';
     let workGlowCache = null;
@@ -1887,10 +1889,20 @@
         workRipples.push(rp);
         if (workRipples.length > 8) workRipples.shift();
     }
-    function pushWorkTrail(x, y, vx = 0, vy = 0, alpha = 0.95) {
+    function pushWorkTrail(x, y, vx = 0, vy = 0, alpha = 0.95, isDrag = false) {
         if (!window.__gridWorkMode || isWorkReducedMotion()) return;
         const cvx = Math.max(-28, Math.min(28, vx));
         const cvy = Math.max(-28, Math.min(28, vy));
+        if (workTrailEngine && window.__gridFx) {
+            const fx = window.__gridFx.resolveConfig(currentThemeCfg);
+            workTrailEngine.emit(x, y, cvx, cvy, {
+                style: fx.trailStyle,
+                scale: fx.trailScale,
+                chars: fx.chars,
+                dragging: isDrag,
+            });
+            return;
+        }
         workTrail.push({ x, y, vx: cvx, vy: cvy, r: 44, alpha });
         if (workTrail.length > 20) workTrail.shift();
     }
@@ -1951,6 +1963,17 @@
                 workPointer.lastRippleX = e.clientX;
                 workPointer.lastRippleY = e.clientY;
                 workPointer.lastRippleAt = now;
+            }
+        } else {
+            const trigger = (currentThemeCfg && currentThemeCfg.trail_trigger) || 'always';
+            if (trigger === 'always') {
+                const tdx = e.clientX - workPointer.lastTrailX;
+                const tdy = e.clientY - workPointer.lastTrailY;
+                if (Math.hypot(tdx, tdy) >= 16) {
+                    pushWorkTrail(e.clientX, e.clientY, tdx * 0.35, tdy * 0.35, 0.72, false);
+                    workPointer.lastTrailX = e.clientX;
+                    workPointer.lastTrailY = e.clientY;
+                }
             }
         }
     }, { passive: true });
@@ -2028,10 +2051,11 @@
         }
         const staticMode = forceStatic || isWorkReducedMotion();
         const pointerActive = !staticMode && ((workPointer.active && (now - workPointer.last < 1200)) || workPointer.dragging);
+        const trailActive = workTrailEngine ? workTrailEngine.nodes.length > 0 : workTrail.length > 0;
         if (!staticMode) {
             workRafId = requestAnimationFrame(drawWorkFrame);
-            const interactive = pointerActive || workRipples.length > 0 || workTrail.length > 0 || workPointer.dragEnergy > 0.02;
-            const frameBudget = (workPointer.dragging || workTrail.length > 0 || workRipples.length > 0) ? 33 : (interactive ? 41 : 66);
+            const interactive = pointerActive || workRipples.length > 0 || trailActive || workPointer.dragEnergy > 0.02;
+            const frameBudget = (workPointer.dragging || trailActive || workRipples.length > 0) ? 33 : (interactive ? 41 : 66);
             if (now - workLastFrame < frameBudget) return;
             workLastFrame = now;
         } else {
@@ -2040,11 +2064,12 @@
 
         const w = window.innerWidth;
         const h = window.innerHeight;
+        const fxCfg = window.__gridFx ? window.__gridFx.resolveConfig(currentThemeCfg) : null;
         const themeKey = normalizeThemeAccent(currentThemeCfg.theme_accent || 'arcade');
         const cfg = WORK_THEMES[themeKey] || WORK_THEMES.arcade;
-        const isLight = document.documentElement.getAttribute('data-mode') === 'light';
-        const col1 = isLight ? cfg.light1 : cfg.c1;
-        const col2 = isLight ? cfg.light2 : cfg.c2;
+        const isLight = fxCfg ? fxCfg.isLight : (document.documentElement.getAttribute('data-mode') === 'light');
+        const col1 = fxCfg ? fxCfg.accent : (isLight ? cfg.light1 : cfg.c1);
+        const col2 = fxCfg ? fxCfg.accent2 : (isLight ? cfg.light2 : cfg.c2);
         const glyphs = buildWorkGlyphs(cfg.chars, col1, col2);
         const mode = cfg.mode;
         const t = staticMode ? 0.8 : now * 0.0012;
@@ -2104,7 +2129,22 @@
 
         let trailMinY = Infinity;
         let trailMaxY = -Infinity;
-        if (!staticMode) {
+        let activeTrailNodes = workTrail;
+        const glow = (!staticMode && (pointerActive || trailActive)) ? buildWorkGlow(isLight, col2) : null;
+        if (!staticMode && workTrailEngine && fxCfg) {
+            const res = workTrailEngine.stepAndDraw(workCtx, now, {
+                style: fxCfg.trailStyle,
+                isLight,
+                accent: col1,
+                accent2: col2,
+                colorMode: fxCfg.trailColor,
+                scale: fxCfg.trailScale,
+                glow,
+            });
+            trailMinY = res.minY;
+            trailMaxY = res.maxY;
+            activeTrailNodes = res.nodes;
+        } else if (!staticMode) {
             for (let i = workTrail.length - 1; i >= 0; i--) {
                 const pt = workTrail[i];
                 pt.r += 2.2;
@@ -2119,42 +2159,6 @@
                     if (pt.y + pad > trailMaxY) trailMaxY = pt.y + pad;
                 }
             }
-        }
-
-        const glow = (!staticMode && (pointerActive || workTrail.length > 0)) ? buildWorkGlow(isLight, col2) : null;
-        if (!staticMode && workTrail.length >= 2) {
-            workCtx.save();
-            workCtx.lineCap = 'round';
-            workCtx.lineJoin = 'round';
-            for (let i = 1; i < workTrail.length; i++) {
-                const a = workTrail[i - 1];
-                const b = workTrail[i];
-                const segAlpha = Math.min(a.alpha, b.alpha);
-                if (segAlpha < 0.04) continue;
-                workCtx.strokeStyle = hexToRgba(col2, segAlpha * (isLight ? 0.16 : 0.22));
-                workCtx.lineWidth = 4 + segAlpha * 16;
-                workCtx.beginPath();
-                workCtx.moveTo(a.x, a.y);
-                workCtx.lineTo(b.x, b.y);
-                workCtx.stroke();
-                workCtx.strokeStyle = hexToRgba(col2, segAlpha * (isLight ? 0.24 : 0.34));
-                workCtx.lineWidth = 1.5 + segAlpha * 3;
-                workCtx.beginPath();
-                workCtx.moveTo(a.x, a.y);
-                workCtx.lineTo(b.x, b.y);
-                workCtx.stroke();
-            }
-            workCtx.restore();
-        }
-        if (!staticMode && workTrail.length > 0 && glow) {
-            workCtx.save();
-            for (let i = 0; i < workTrail.length; i += 2) {
-                const pt = workTrail[i];
-                const gSize = 150 + pt.r * 1.1;
-                workCtx.globalAlpha = pt.alpha * (isLight ? 0.35 : 0.48);
-                workCtx.drawImage(glow, pt.x - gSize / 2, pt.y - gSize / 2, gSize, gSize);
-            }
-            workCtx.restore();
         }
 
         if (pointerActive && glow) {
@@ -2226,7 +2230,7 @@
         for (let r = 0; r <= rows; r++) {
             const baseY = r * step + step * 0.5;
             const rowNearPointer = pointerActive && Math.abs(baseY - py) < pointerR;
-            const rowNearTrail = !staticMode && workTrail.length > 0 && baseY >= trailMinY && baseY <= trailMaxY;
+            const rowNearTrail = !staticMode && activeTrailNodes.length > 0 && baseY >= trailMinY && baseY <= trailMaxY;
             for (let c = 0; c <= cols; c++) {
                 const baseX = c * step + step * 0.5;
                 let wave = 0;
@@ -2263,8 +2267,8 @@
 
                 let trailBoost = 0;
                 if (rowNearTrail) {
-                    for (let k = 0; k < workTrail.length; k++) {
-                        const pt = workTrail[k];
+                    for (let k = 0; k < activeTrailNodes.length; k++) {
+                        const pt = activeTrailNodes[k];
                         const tr = pt.r + 56;
                         const dy = baseY - pt.y;
                         if (Math.abs(dy) > tr) continue;
@@ -2357,6 +2361,7 @@
             if (!on) {
                 workRipples.length = 0;
                 workTrail.length = 0;
+                if (workTrailEngine) workTrailEngine.clear();
                 workPointer.active = false;
                 workPointer.dragging = false;
                 workPointer.pointerId = null;
@@ -2403,18 +2408,25 @@
     };
 
     window.__applyTheme = (t) => {
-        currentThemeCfg = t || currentThemeCfg || {};
+        currentThemeCfg = Object.assign({}, currentThemeCfg || {}, t || {});
         const isArcadeOnly = !!currentThemeCfg.arcade_only;
         document.body.classList.toggle('arcade-only', isArcadeOnly);
         // Symmetric add/remove so a later arcade_only:false clears it and the
         // work-mode landing box (body.game-active hides .landing-hub) reappears.
         document.body.classList.toggle('game-active', isArcadeOnly);
-        const theme = normalizeThemeAccent(currentThemeCfg.theme_accent || 'arcade');
-        const mode = currentThemeCfg.theme_mode || 'dark';
         const crtOn = currentThemeCfg.crt_enabled !== false;
-        document.documentElement.setAttribute('data-theme', theme);
-        document.documentElement.setAttribute('data-mode', resolveColorMode(mode));
-        document.documentElement.classList.toggle('no-crt', !crtOn);
+        if (window.__gridFx) {
+            window.__gridFx.applyThemePalette(currentThemeCfg);
+            window.__gridFx.applyCursor(currentThemeCfg);
+        } else {
+            const theme = normalizeThemeAccent(currentThemeCfg.theme_accent || 'arcade');
+            const mode = currentThemeCfg.theme_mode || 'dark';
+            document.documentElement.setAttribute('data-theme', theme);
+            document.documentElement.setAttribute('data-mode', resolveColorMode(mode));
+            document.documentElement.classList.toggle('no-crt', !crtOn);
+        }
+        workGlyphKey = '';
+        workGlowKey = '';
         if (window.__syncPacCrt) window.__syncPacCrt(crtOn);
         syncWorkMode(isArcadeOnly ? false : !!currentThemeCfg.work_mode);
     };

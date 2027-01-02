@@ -905,6 +905,83 @@
         background: var(--accent-2);
         color: var(--btn-ink);
     }
+    .workmode-btn.modes-btn {
+        border-color: var(--accent-2-bd);
+        background: var(--accent-2-soft);
+        color: var(--ink-1);
+        gap: 6px;
+    }
+    .workmode-btn.modes-btn.mode-agent { border-color: var(--accent-2-bd); background: var(--accent-2-soft); color: var(--accent-2); }
+    .workmode-btn.modes-btn.mode-couch { border-color: var(--accent-bd); background: var(--accent-soft); color: var(--accent); }
+    .workmode-btn.modes-btn.mode-arcade { border-color: var(--accent-bd); background: var(--accent-soft); color: var(--accent); }
+    .workmode-btn.modes-btn.mode-search { border-color: var(--rule-hi); background: var(--c-panel); color: var(--ink-1); }
+    .workmode-btn.theme-studio-btn { gap: 6px; border-color: var(--rule-hi); color: var(--ink-1); }
+    .ts-swatches { display: inline-flex; align-items: center; gap: 3px; }
+    .ts-dot { width: 9px; height: 9px; border-radius: 2px; border: 1px solid var(--btn-bd); background: var(--accent); }
+    .ts-dot.d2 { background: var(--accent-2); }
+
+    /* Unified Modes Dropdown & Theme/Cursor Studio */
+    .modes-panel, .theme-studio-panel {
+        display: none;
+        position: fixed;
+        top: 84px;
+        right: 44px;
+        background-color: var(--c-panel);
+        background-image: var(--crosshatch);
+        border: 1px solid var(--rule-hi);
+        border-top: 2px solid var(--accent);
+        border-radius: 5px;
+        padding: 8px;
+        box-shadow: inset 0 1px 0 var(--inset-hi), var(--shadow-panel);
+        flex-direction: column;
+        gap: 6px;
+        z-index: 57;
+    }
+    .modes-panel { width: 292px; }
+    .theme-studio-panel { width: 344px; max-height: 540px; overflow-y: auto; border-top-color: var(--accent-2); }
+    .modes-panel.visible, .theme-studio-panel.visible { display: flex; animation: popIn 0.12s ease-out; }
+    .mode-opt {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        padding: 8px 10px; border-radius: 4px; border: 1px solid var(--rule);
+        background: var(--c-key); color: var(--ink-1); cursor: pointer; text-align: left;
+        box-shadow: inset 0 1px 0 var(--inset-hi);
+        transition: border-color 0.12s ease, background-color 0.12s ease;
+    }
+    .mode-opt:hover { background: var(--accent-2-soft); border-color: var(--accent-2-bd); }
+    .mode-opt.active { border-color: var(--accent); background: var(--accent-soft); box-shadow: inset 2px 0 0 var(--accent); }
+    .mode-opt-left { display: flex; align-items: center; gap: 9px; min-width: 0; }
+    .mode-opt-ico { font-size: 14px; width: 18px; text-align: center; flex-shrink: 0; }
+    .mode-opt-txt { display: flex; flex-direction: column; min-width: 0; }
+    .mode-opt-txt strong { font-size: 12.5px; font-weight: 700; line-height: 1.2; }
+    .mode-opt-txt span { font-size: 10.5px; color: var(--ink-3); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .mode-opt-key { font-family: var(--font-mono); font-size: 10px; color: var(--ink-3); flex-shrink: 0; }
+    .mode-sub-chips { display: flex; gap: 4px; padding: 0 2px 2px 28px; flex-wrap: wrap; }
+    .mode-mini-chip {
+        padding: 3px 8px; border-radius: 3px; border: 1px solid var(--rule);
+        background: var(--c-void); color: var(--ink-2); font-family: var(--font-mono);
+        font-size: 10px; font-weight: 700; cursor: pointer;
+    }
+    .mode-mini-chip:hover { border-color: var(--accent); color: var(--accent); }
+    .modes-foot {
+        display: flex; align-items: center; justify-content: space-between; gap: 8px;
+        padding-top: 6px; border-top: 1px solid var(--rule); font-size: 11.5px; color: var(--ink-2);
+    }
+    .ts-sec { display: flex; flex-direction: column; gap: 5px; padding-bottom: 6px; border-bottom: 1px solid var(--rule); }
+    .ts-sec:last-child { border-bottom: none; padding-bottom: 2px; }
+    .ts-head { display: flex; align-items: center; justify-content: space-between; font-family: var(--font-mono); font-size: 10px; font-weight: 700; letter-spacing: 0.08em; text-transform: uppercase; color: var(--accent-2); }
+    .ts-grid { display: flex; flex-wrap: wrap; gap: 4px; }
+    .ts-chip {
+        padding: 4px 8px; border-radius: 3px; border: 1px solid var(--rule);
+        background: var(--c-key); color: var(--ink-2); font-family: var(--font-mono);
+        font-size: 10.5px; font-weight: 600; cursor: pointer;
+    }
+    .ts-chip:hover { border-color: var(--accent-2); color: var(--ink-1); }
+    .ts-chip.active { border-color: var(--accent); background: var(--accent-soft); color: var(--ink-1); font-weight: 700; }
+    .ts-color-row { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+    .ts-color-item { display: flex; align-items: center; justify-content: space-between; gap: 4px; padding: 4px 6px; border-radius: 3px; background: var(--c-void); border: 1px solid var(--rule); font-family: var(--font-mono); font-size: 10px; color: var(--ink-2); }
+    .ts-color-item input[type="color"] { width: 22px; height: 20px; border: none; background: transparent; padding: 0; cursor: pointer; }
+    .ts-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 11.5px; color: var(--ink-2); }
+    .ts-seg { display: inline-flex; gap: 3px; }
 
     /* Bookmarks Bar */
     .bookmarks-bar {
@@ -2245,9 +2322,8 @@
             <span class="ext-count-badge hidden" id="ext-count-badge">0</span>
         </button>
 
-        <button class="workmode-btn agent-btn" id="btn-agent" title="Grid Agent Mode (Alt+A)">✨ Agent</button>
-        <button class="workmode-btn couch-btn" id="btn-couch" title="Couch Streamer Mode (Alt+C)">🛋 Couch</button>
-        <button class="workmode-btn to-arcade" id="btn-workmode" title="Switch to Arcade Mode">🕹️ Arcade</button>
+        <button class="workmode-btn modes-btn mode-search" id="btn-modes" title="Switch Grid Mode (Search, Agent, Couch, Arcade)">◈ Search ▾</button>
+        <button class="workmode-btn theme-studio-btn" id="btn-theme-studio" title="Theme Editor, Custom Cursor &amp; Trails"><span class="ts-swatches"><span class="ts-dot" id="ts-dot-1"></span><span class="ts-dot d2" id="ts-dot-2"></span></span><span>Theme ▾</span></button>
 
         <button class="update-btn hidden" id="btn-update" title="Click to install update & restart">⬆ Update</button>
 
@@ -2322,6 +2398,103 @@
         </div>
         <div class="ext-panel-list" id="ext-panel-list"></div>
         <button type="button" class="ext-manage-btn" id="ext-panel-manage">Manage extensions</button>
+    </div>
+
+    <!-- Unified Modes Dropdown -->
+    <div class="modes-panel" id="modes-panel" role="menu" aria-label="Grid Modes">
+        <div class="pm-sub-title" style="padding:2px 4px 1px">Grid Modes</div>
+        <button type="button" class="mode-opt" id="btn-search-mode">
+            <div class="mode-opt-left"><span class="mode-opt-ico">◈</span><div class="mode-opt-txt"><strong>Grid Search</strong><span>Federated search &amp; speed dial</span></div></div>
+            <span class="mode-opt-key">Home</span>
+        </button>
+        <button type="button" class="mode-opt" id="btn-agent">
+            <div class="mode-opt-left"><span class="mode-opt-ico">✨</span><div class="mode-opt-txt"><strong>Grid Agent</strong><span>AI research, Muse &amp; web accounts</span></div></div>
+            <span class="mode-opt-key">Alt+A</span>
+        </button>
+        <button type="button" class="mode-opt" id="btn-couch">
+            <div class="mode-opt-left"><span class="mode-opt-ico">🛋</span><div class="mode-opt-txt"><strong>Couch Streamer</strong><span>Big-screen media &amp; controller UI</span></div></div>
+            <span class="mode-opt-key">Alt+C</span>
+        </button>
+        <button type="button" class="mode-opt" id="btn-workmode">
+            <div class="mode-opt-left"><span class="mode-opt-ico">🕹️</span><div class="mode-opt-txt"><strong>Grid Arcade</strong><span>Pac-Man DX+, Invaders &amp; Chess</span></div></div>
+            <span class="mode-opt-key">Alt+W</span>
+        </button>
+        <div class="mode-sub-chips">
+            <button type="button" class="mode-mini-chip" data-arcade-play="pacman">Pac-Man</button>
+            <button type="button" class="mode-mini-chip" data-arcade-play="invaders">Invaders</button>
+            <button type="button" class="mode-mini-chip" data-arcade-play="chess">Chess</button>
+        </div>
+        <div class="modes-foot">
+            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
+                <span>Work Mode</span>
+                <label class="sd-switch"><input type="checkbox" id="modes-workmode"><span class="sd-slider"></span></label>
+            </label>
+            <button type="button" class="dl-mini-link" id="modes-open-settings">Settings ↗</button>
+        </div>
+    </div>
+
+    <!-- Theme, Cursor & Trails Studio -->
+    <div class="theme-studio-panel" id="theme-studio-panel" role="dialog" aria-label="Theme, Cursor & Trails Studio">
+        <div class="ts-sec">
+            <div class="ts-head"><span>Color Mode</span><label style="display:inline-flex;align-items:center;gap:5px;color:var(--ink-2);text-transform:none;letter-spacing:0;cursor:pointer"><span>CRT</span><label class="sd-switch"><input type="checkbox" id="ts-crt" checked><span class="sd-slider"></span></label></label></div>
+            <div class="pm-mode-row">
+                <button type="button" class="pm-mode-btn" data-mode="dark">Dark</button>
+                <button type="button" class="pm-mode-btn" data-mode="light">Light</button>
+                <button type="button" class="pm-mode-btn" data-mode="system">System</button>
+            </div>
+        </div>
+        <div class="ts-sec">
+            <div class="ts-head"><span>Theme Preset</span></div>
+            <div class="pm-theme-grid">
+                <button type="button" class="pm-theme-chip" data-theme="arcade"><span>Classic Arcade</span><span class="pm-theme-dots"><span class="pm-theme-dot" style="background:#0e1014"></span><span class="pm-theme-dot" style="background:#df7d44"></span></span></button>
+                <button type="button" class="pm-theme-chip" data-theme="cyber"><span>Cyber Neon</span><span class="pm-theme-dots"><span class="pm-theme-dot" style="background:#100e17"></span><span class="pm-theme-dot" style="background:#cc6d9b"></span></span></button>
+                <button type="button" class="pm-theme-chip" data-theme="emerald"><span>Retro Matrix</span><span class="pm-theme-dots"><span class="pm-theme-dot" style="background:#0c120f"></span><span class="pm-theme-dot" style="background:#5ba87f"></span></span></button>
+                <button type="button" class="pm-theme-chip" data-theme="crimson"><span>Ghost Crimson</span><span class="pm-theme-dots"><span class="pm-theme-dot" style="background:#150e10"></span><span class="pm-theme-dot" style="background:#c96266"></span></span></button>
+                <button type="button" class="pm-theme-chip" data-theme="midnight"><span>Stealth Slate</span><span class="pm-theme-dots"><span class="pm-theme-dot" style="background:#0f1014"></span><span class="pm-theme-dot" style="background:#5c9cc4"></span></span></button>
+            </div>
+        </div>
+        <div class="ts-sec">
+            <div class="ts-head"><span>Theme Editor</span><button type="button" class="dl-mini-link" id="ts-reset-colors">Reset</button></div>
+            <div class="ts-color-row">
+                <label class="ts-color-item"><span>Acc 1</span><input type="color" id="ts-accent-1" value="#df7d44"></label>
+                <label class="ts-color-item"><span>Acc 2</span><input type="color" id="ts-accent-2" value="#52b8ae"></label>
+                <label class="ts-color-item"><span>Base</span><input type="color" id="ts-bg" value="#0c0d10"></label>
+            </div>
+        </div>
+        <div class="ts-sec">
+            <div class="ts-head"><span>Mouse Cursor</span><div class="ts-seg"><button type="button" class="ts-chip" data-cursor-size="small">S</button><button type="button" class="ts-chip" data-cursor-size="medium">M</button><button type="button" class="ts-chip" data-cursor-size="large">L</button></div></div>
+            <div class="ts-grid">
+                <button type="button" class="ts-chip" data-cursor-style="theme">Auto</button>
+                <button type="button" class="ts-chip" data-cursor-style="cassette">Cassette</button>
+                <button type="button" class="ts-chip" data-cursor-style="reticle">Reticle</button>
+                <button type="button" class="ts-chip" data-cursor-style="pixel">Pixel</button>
+                <button type="button" class="ts-chip" data-cursor-style="neon">Neon</button>
+                <button type="button" class="ts-chip" data-cursor-style="dot">Dot</button>
+                <button type="button" class="ts-chip" data-cursor-style="system">System</button>
+            </div>
+            <div class="ts-row"><span>Apply on websites</span><label class="sd-switch"><input type="checkbox" id="ts-cursor-web" checked><span class="sd-slider"></span></label></div>
+        </div>
+        <div class="ts-sec">
+            <div class="ts-head"><span>Cursor Trails</span></div>
+            <div class="ts-grid">
+                <button type="button" class="ts-chip" data-trail-style="theme">Auto</button>
+                <button type="button" class="ts-chip" data-trail-style="ribbon">Wake</button>
+                <button type="button" class="ts-chip" data-trail-style="sparks">Sparks</button>
+                <button type="button" class="ts-chip" data-trail-style="glyphs">Glyphs</button>
+                <button type="button" class="ts-chip" data-trail-style="constellation">Constellation</button>
+                <button type="button" class="ts-chip" data-trail-style="pixel">Pixel</button>
+                <button type="button" class="ts-chip" data-trail-style="rings">Rings</button>
+                <button type="button" class="ts-chip" data-trail-style="stardust">Stardust</button>
+                <button type="button" class="ts-chip" data-trail-style="off">Off</button>
+            </div>
+            <div class="ts-row"><span>Trigger</span><div class="ts-seg"><button type="button" class="ts-chip" data-trail-trigger="always">Always</button><button type="button" class="ts-chip" data-trail-trigger="drag">Drag</button><button type="button" class="ts-chip" data-trail-trigger="click">Click</button></div></div>
+            <div class="ts-row"><span>Intensity</span><div class="ts-seg"><button type="button" class="ts-chip" data-trail-intensity="subtle">Subtle</button><button type="button" class="ts-chip" data-trail-intensity="medium">Medium</button><button type="button" class="ts-chip" data-trail-intensity="bold">Bold</button></div></div>
+            <div class="ts-row"><span>Color</span><div class="ts-seg"><button type="button" class="ts-chip" data-trail-color="theme">Theme</button><button type="button" class="ts-chip" data-trail-color="accent">Acc 1</button><button type="button" class="ts-chip" data-trail-color="accent2">Acc 2</button><button type="button" class="ts-chip" data-trail-color="rainbow">Rainbow</button></div></div>
+        </div>
+        <div class="modes-foot" style="padding-top:2px;border-top:none">
+            <span style="font-size:10.5px;color:var(--ink-3)">Live preview on Search, Agent &amp; New Tab</span>
+            <button type="button" class="dl-mini-link" id="ts-open-settings">Full Settings ↗</button>
+        </div>
     </div>
 
     <!-- Omnibox Suggestions -->
@@ -2573,6 +2746,7 @@
 </div>
 
 <script>
+/*GRID_FX_JS*/
     function sendIpc(msg) {
         if (window.ipc && typeof window.ipc.postMessage === 'function') {
             window.ipc.postMessage(JSON.stringify(msg));
@@ -2614,7 +2788,7 @@
                 '#settings-dropdown.visible', '#downloads-dropdown.visible', '#omnibox-dropdown.visible',
                 '#bm-overflow-menu.visible', '#bm-ctx-menu.visible', '#pm-prompt-backdrop.visible .pm-prompt-box',
                 '#ctrl-osk-backdrop.visible .ctrl-osk-panel', '#ctrl-cmd-backdrop.visible .ctrl-cmd-panel',
-                '#ext-panel.visible', '#ext-toast.visible'
+                '#ext-panel.visible', '#modes-panel.visible', '#theme-studio-panel.visible', '#ext-toast.visible'
             ];
             for (const sel of candidates) {
                 const c = document.querySelector(sel);
@@ -2708,10 +2882,81 @@
     }
     const pmVpnCfg = document.getElementById('pm-vpn-config');
     if (pmVpnCfg) pmVpnCfg.addEventListener('click', () => { closeSettingsDropdown(); sendIpc({ type: 'navigate', url: 'grid://settings' }); });
+    const btnModes = document.getElementById('btn-modes');
+    const modesPanel = document.getElementById('modes-panel');
+    const btnThemeStudio = document.getElementById('btn-theme-studio');
+    const themeStudioPanel = document.getElementById('theme-studio-panel');
+    function positionAnchoredPanel(btn, panel) {
+        if (!btn || !panel) return;
+        const rect = btn.getBoundingClientRect();
+        const rightPx = Math.max(8, Math.round(window.innerWidth - rect.right));
+        panel.style.top = Math.round(rect.bottom + 8) + 'px';
+        panel.style.right = rightPx + 'px';
+    }
+    function closeModesPanel(skipCollapse) {
+        if (modesPanel && modesPanel.classList.contains('visible')) {
+            modesPanel.classList.remove('visible');
+            if (skipCollapse !== true) sendDropdown(0);
+        }
+    }
+    function closeThemeStudioPanel(skipCollapse) {
+        if (themeStudioPanel && themeStudioPanel.classList.contains('visible')) {
+            themeStudioPanel.classList.remove('visible');
+            if (skipCollapse !== true) sendDropdown(0);
+        }
+    }
+    if (btnModes && modesPanel) {
+        btnModes.addEventListener('click', (e) => {
+            e.stopPropagation();
+            closeOtherPopups('modes');
+            const open = modesPanel.classList.toggle('visible');
+            if (open) {
+                positionAnchoredPanel(btnModes, modesPanel);
+                const h = Math.max(220, Math.min(480, modesPanel.offsetHeight + 36));
+                sendDropdown(h, modesPanel);
+            } else {
+                sendDropdown(0);
+            }
+        });
+        modesPanel.addEventListener('click', (e) => e.stopPropagation());
+    }
+    if (btnThemeStudio && themeStudioPanel) {
+        btnThemeStudio.addEventListener('click', (e) => {
+            e.stopPropagation();
+            closeOtherPopups('theme');
+            const open = themeStudioPanel.classList.toggle('visible');
+            if (open) {
+                positionAnchoredPanel(btnThemeStudio, themeStudioPanel);
+                const h = Math.max(320, Math.min(620, themeStudioPanel.offsetHeight + 36));
+                sendDropdown(h, themeStudioPanel);
+            } else {
+                sendDropdown(0);
+            }
+        });
+        themeStudioPanel.addEventListener('click', (e) => e.stopPropagation());
+    }
+    const btnSearchMode = document.getElementById('btn-search-mode');
+    if (btnSearchMode) btnSearchMode.addEventListener('click', () => { closeModesPanel(); sendIpc({ type: 'navigate', url: 'grid://newtab' }); });
     const btnAgent = document.getElementById('btn-agent');
-    if (btnAgent) btnAgent.addEventListener('click', () => sendIpc({ type: 'open_agent_mode' }));
-    document.getElementById('btn-couch').addEventListener('click', () => sendIpc({ type: 'open_couch_mode' }));
-    document.getElementById('btn-workmode').addEventListener('click', () => sendIpc({ type: 'toggle_work_mode' }));
+    if (btnAgent) btnAgent.addEventListener('click', () => { closeModesPanel(); sendIpc({ type: 'open_agent_mode' }); });
+    document.getElementById('btn-couch').addEventListener('click', () => { closeModesPanel(); sendIpc({ type: 'open_couch_mode' }); });
+    document.getElementById('btn-workmode').addEventListener('click', () => { closeModesPanel(); sendIpc({ type: 'toggle_work_mode' }); });
+    document.querySelectorAll('[data-arcade-play]').forEach(btn => {
+        btn.addEventListener('click', () => {
+            closeModesPanel();
+            sendIpc({ type: 'navigate', url: 'grid://arcade?play=' + encodeURIComponent(btn.getAttribute('data-arcade-play')) });
+        });
+    });
+    const modesWm = document.getElementById('modes-workmode');
+    if (modesWm) modesWm.addEventListener('change', () => {
+        const sdWm = document.getElementById('sd-workmode');
+        if (sdWm) sdWm.checked = modesWm.checked;
+        pushQuickSettings({ work_mode: modesWm.checked });
+    });
+    const modesOpenSet = document.getElementById('modes-open-settings');
+    if (modesOpenSet) modesOpenSet.addEventListener('click', () => { closeModesPanel(); sendIpc({ type: 'navigate', url: 'grid://settings' }); });
+    const tsOpenSet = document.getElementById('ts-open-settings');
+    if (tsOpenSet) tsOpenSet.addEventListener('click', () => { closeThemeStudioPanel(); sendIpc({ type: 'navigate', url: 'grid://settings' }); });
     const btnBmNav = document.getElementById('btn-bookmarks');
     if (btnBmNav) btnBmNav.addEventListener('click', () => sendIpc({ type: 'navigate', url: 'grid://bookmarks' }));
     const btnHistNav = document.getElementById('btn-history');
@@ -2983,6 +3228,8 @@
     function hasAnyPopupVisible() {
         const ids = [
             'ext-panel',
+            'modes-panel',
+            'theme-studio-panel',
             'settings-dropdown',
             'downloads-dropdown',
             'omnibox-dropdown',
@@ -3001,6 +3248,12 @@
     function closeOtherPopups(except) {
         if (except !== 'ext' && typeof closeExtPanel === 'function') {
             closeExtPanel(true);
+        }
+        if (except !== 'modes' && typeof closeModesPanel === 'function') {
+            closeModesPanel(true);
+        }
+        if (except !== 'theme' && typeof closeThemeStudioPanel === 'function') {
+            closeThemeStudioPanel(true);
         }
         if (except !== 'downloads' && typeof closeDownloadsDropdown === 'function') {
             closeDownloadsDropdown(true);
@@ -3447,6 +3700,12 @@
         if (downloadsDrop.classList.contains('visible') && !downloadsDrop.contains(e.target) && !downloadsBtn.contains(e.target)) {
             closeDownloadsDropdown();
         }
+        if (modesPanel && modesPanel.classList.contains('visible') && !modesPanel.contains(e.target) && (!btnModes || !btnModes.contains(e.target))) {
+            closeModesPanel();
+        }
+        if (themeStudioPanel && themeStudioPanel.classList.contains('visible') && !themeStudioPanel.contains(e.target) && (!btnThemeStudio || !btnThemeStudio.contains(e.target))) {
+            closeThemeStudioPanel();
+        }
     });
 
     function resolveColorMode(mode) {
@@ -3464,18 +3723,60 @@
     }
 
     function pushQuickSettings(overrides = {}) {
-        sendIpc({
+        const next = {
+            theme_accent: overrides.theme_accent !== undefined ? overrides.theme_accent : (cachedSettings.theme_accent || 'arcade'),
+            theme_mode: overrides.theme_mode !== undefined ? overrides.theme_mode : (cachedSettings.theme_mode || 'dark'),
+            crt_enabled: overrides.crt_enabled !== undefined ? overrides.crt_enabled : document.getElementById('sd-crt').checked,
+            work_mode: overrides.work_mode !== undefined ? overrides.work_mode : document.getElementById('sd-workmode').checked,
+            custom_accent: overrides.custom_accent !== undefined ? overrides.custom_accent : (cachedSettings.custom_accent || ''),
+            custom_accent_2: overrides.custom_accent_2 !== undefined ? overrides.custom_accent_2 : (cachedSettings.custom_accent_2 || ''),
+            custom_bg: overrides.custom_bg !== undefined ? overrides.custom_bg : (cachedSettings.custom_bg || ''),
+            cursor_style: overrides.cursor_style !== undefined ? overrides.cursor_style : (cachedSettings.cursor_style || 'theme'),
+            cursor_size: overrides.cursor_size !== undefined ? overrides.cursor_size : (cachedSettings.cursor_size || 'medium'),
+            cursor_on_web: overrides.cursor_on_web !== undefined ? overrides.cursor_on_web : (cachedSettings.cursor_on_web !== false),
+            trail_style: overrides.trail_style !== undefined ? overrides.trail_style : (cachedSettings.trail_style || 'theme'),
+            trail_trigger: overrides.trail_trigger !== undefined ? overrides.trail_trigger : (cachedSettings.trail_trigger || 'always'),
+            trail_intensity: overrides.trail_intensity !== undefined ? overrides.trail_intensity : (cachedSettings.trail_intensity || 'medium'),
+            trail_color: overrides.trail_color !== undefined ? overrides.trail_color : (cachedSettings.trail_color || 'theme'),
+        };
+        Object.assign(cachedSettings, next);
+        if (window.__gridFx) {
+            const resolved = window.__gridFx.applyThemePalette(cachedSettings);
+            window.__gridFx.applyCursor(cachedSettings);
+            syncThemeStudioUi(resolved);
+        }
+        sendIpc(Object.assign({
             type: 'update_settings',
             adblock_enabled: document.getElementById('sd-adblock').checked,
             cosmetic_filtering: document.getElementById('sd-cosmetic').checked,
             block_popups: document.getElementById('sd-popups').checked,
             show_bookmarks_bar: overrides.show_bookmarks_bar !== undefined ? overrides.show_bookmarks_bar : (cachedSettings.show_bookmarks_bar !== false),
             search_engine: overrides.search_engine !== undefined ? overrides.search_engine : document.getElementById('sd-engine').value,
-            theme_accent: overrides.theme_accent !== undefined ? overrides.theme_accent : (cachedSettings.theme_accent || 'arcade'),
-            theme_mode: overrides.theme_mode !== undefined ? overrides.theme_mode : (cachedSettings.theme_mode || 'dark'),
-            crt_enabled: overrides.crt_enabled !== undefined ? overrides.crt_enabled : document.getElementById('sd-crt').checked,
-            work_mode: overrides.work_mode !== undefined ? overrides.work_mode : document.getElementById('sd-workmode').checked,
-        });
+        }, next));
+    }
+    function syncThemeStudioUi(resolved) {
+        const cfg = resolved || (window.__gridFx ? window.__gridFx.resolveConfig(cachedSettings) : null);
+        if (!cfg) return;
+        const d1 = document.getElementById('ts-dot-1');
+        const d2 = document.getElementById('ts-dot-2');
+        if (d1) d1.style.background = cfg.accent;
+        if (d2) d2.style.background = cfg.accent2;
+        const a1 = document.getElementById('ts-accent-1');
+        const a2 = document.getElementById('ts-accent-2');
+        const bg = document.getElementById('ts-bg');
+        if (a1 && document.activeElement !== a1) a1.value = cfg.accent;
+        if (a2 && document.activeElement !== a2) a2.value = cfg.accent2;
+        if (bg && document.activeElement !== bg) bg.value = cfg.bg;
+        const tsCrt = document.getElementById('ts-crt');
+        if (tsCrt) tsCrt.checked = cfg.crtEnabled;
+        const tsCw = document.getElementById('ts-cursor-web');
+        if (tsCw) tsCw.checked = cfg.cursorOnWeb;
+        document.querySelectorAll('[data-cursor-style]').forEach(el => el.classList.toggle('active', el.getAttribute('data-cursor-style') === cfg.cursorChoice));
+        document.querySelectorAll('[data-cursor-size]').forEach(el => el.classList.toggle('active', el.getAttribute('data-cursor-size') === cfg.cursorSize));
+        document.querySelectorAll('[data-trail-style]').forEach(el => el.classList.toggle('active', el.getAttribute('data-trail-style') === cfg.trailChoice));
+        document.querySelectorAll('[data-trail-trigger]').forEach(el => el.classList.toggle('active', el.getAttribute('data-trail-trigger') === cfg.trailTrigger));
+        document.querySelectorAll('[data-trail-intensity]').forEach(el => el.classList.toggle('active', el.getAttribute('data-trail-intensity') === cfg.trailIntensity));
+        document.querySelectorAll('[data-trail-color]').forEach(el => el.classList.toggle('active', el.getAttribute('data-trail-color') === cfg.trailColor));
     }
     ['sd-adblock', 'sd-cosmetic', 'sd-popups', 'sd-engine', 'sd-crt', 'sd-workmode'].forEach(id => {
         document.getElementById(id).addEventListener('change', () => {
@@ -3483,6 +3784,36 @@
             pushQuickSettings();
         });
     });
+    const tsCrtEl = document.getElementById('ts-crt');
+    if (tsCrtEl) tsCrtEl.addEventListener('change', () => {
+        const sdCrt = document.getElementById('sd-crt');
+        if (sdCrt) sdCrt.checked = tsCrtEl.checked;
+        pushQuickSettings({ crt_enabled: tsCrtEl.checked });
+    });
+    const tsCursorWebEl = document.getElementById('ts-cursor-web');
+    if (tsCursorWebEl) tsCursorWebEl.addEventListener('change', () => pushQuickSettings({ cursor_on_web: tsCursorWebEl.checked }));
+    ['ts-accent-1', 'ts-accent-2', 'ts-bg'].forEach(id => {
+        const el = document.getElementById(id);
+        if (!el) return;
+        const field = id === 'ts-accent-1' ? 'custom_accent' : (id === 'ts-accent-2' ? 'custom_accent_2' : 'custom_bg');
+        el.addEventListener('input', () => {
+            cachedSettings[field] = el.value;
+            if (window.__gridFx) {
+                const resolved = window.__gridFx.applyThemePalette(cachedSettings);
+                window.__gridFx.applyCursor(cachedSettings);
+                syncThemeStudioUi(resolved);
+            }
+        });
+        el.addEventListener('change', () => pushQuickSettings({ [field]: el.value }));
+    });
+    const tsResetBtn = document.getElementById('ts-reset-colors');
+    if (tsResetBtn) tsResetBtn.addEventListener('click', () => pushQuickSettings({ custom_accent: '', custom_accent_2: '', custom_bg: '' }));
+    document.querySelectorAll('[data-cursor-style]').forEach(btn => btn.addEventListener('click', () => pushQuickSettings({ cursor_style: btn.getAttribute('data-cursor-style') })));
+    document.querySelectorAll('[data-cursor-size]').forEach(btn => btn.addEventListener('click', () => pushQuickSettings({ cursor_size: btn.getAttribute('data-cursor-size') })));
+    document.querySelectorAll('[data-trail-style]').forEach(btn => btn.addEventListener('click', () => pushQuickSettings({ trail_style: btn.getAttribute('data-trail-style') })));
+    document.querySelectorAll('[data-trail-trigger]').forEach(btn => btn.addEventListener('click', () => pushQuickSettings({ trail_trigger: btn.getAttribute('data-trail-trigger') })));
+    document.querySelectorAll('[data-trail-intensity]').forEach(btn => btn.addEventListener('click', () => pushQuickSettings({ trail_intensity: btn.getAttribute('data-trail-intensity') })));
+    document.querySelectorAll('[data-trail-color]').forEach(btn => btn.addEventListener('click', () => pushQuickSettings({ trail_color: btn.getAttribute('data-trail-color') })));
     const sdEngWrap = document.getElementById('sd-engine-custom');
     const sdEngBtn = document.getElementById('sd-engine-btn');
     const sdEngMenu = document.getElementById('sd-engine-menu');
@@ -4114,8 +4445,14 @@
         cachedActiveTabId = state.activeTabId || 1;
         const theme = cachedSettings.theme_accent || 'arcade';
         const mode = cachedSettings.theme_mode || 'dark';
-        document.documentElement.setAttribute('data-theme', theme);
-        document.documentElement.setAttribute('data-mode', resolveColorMode(mode));
+        if (window.__gridFx) {
+            const resolved = window.__gridFx.applyThemePalette(cachedSettings);
+            window.__gridFx.applyCursor(cachedSettings);
+            syncThemeStudioUi(resolved);
+        } else {
+            document.documentElement.setAttribute('data-theme', theme);
+            document.documentElement.setAttribute('data-mode', resolveColorMode(mode));
+        }
         document.querySelectorAll('.pm-mode-btn').forEach(btn => {
             btn.classList.toggle('active', btn.getAttribute('data-mode') === mode);
         });
@@ -4128,23 +4465,37 @@
         const isWork = !!cachedSettings.work_mode;
         const wmEl = document.getElementById('sd-workmode');
         if (wmEl) wmEl.checked = isWork;
-        const wmBtn = document.getElementById('btn-workmode');
+        const modesWmEl = document.getElementById('modes-workmode');
+        if (modesWmEl) modesWmEl.checked = isWork;
+        const actUrl = String(state.activeUrl || '');
+        const inCouch = actUrl.startsWith('grid://couch');
+        const inAgent = actUrl.startsWith('grid://agent');
+        const inArcade = actUrl.startsWith('grid://arcade');
+        const inSearch = actUrl.startsWith('grid://newtab') || actUrl.startsWith('grid://search') || actUrl.startsWith('grid://home');
+        const searchBtn = document.getElementById('btn-search-mode');
+        if (searchBtn) searchBtn.classList.toggle('active', inSearch);
         const couchBtn = document.getElementById('btn-couch');
-        if (couchBtn) {
-            couchBtn.classList.toggle('active', String(state.activeUrl || '').startsWith('grid://couch'));
-        }
+        if (couchBtn) couchBtn.classList.toggle('active', inCouch);
         const agentBtn = document.getElementById('btn-agent');
-        if (agentBtn) {
-            agentBtn.classList.toggle('active', String(state.activeUrl || '').startsWith('grid://agent'));
-        }
-        if (wmBtn) {
-            const inArcade = String(state.activeUrl || '').startsWith('grid://arcade');
-            wmBtn.classList.toggle('to-arcade', !inArcade);
-            wmBtn.classList.toggle('to-work', inArcade);
-            wmBtn.textContent = inArcade ? '💼 Work' : '🕹️ Arcade';
-            wmBtn.title = inArcade
-                ? 'Switch to Work Mode'
-                : 'Switch to Arcade Mode';
+        if (agentBtn) agentBtn.classList.toggle('active', inAgent);
+        const wmBtn = document.getElementById('btn-workmode');
+        if (wmBtn) wmBtn.classList.toggle('active', inArcade);
+        const mBtn = document.getElementById('btn-modes');
+        if (mBtn) {
+            mBtn.classList.remove('mode-agent', 'mode-couch', 'mode-arcade', 'mode-search');
+            if (inAgent) {
+                mBtn.classList.add('mode-agent');
+                mBtn.textContent = '✨ Agent ▾';
+            } else if (inCouch) {
+                mBtn.classList.add('mode-couch');
+                mBtn.textContent = '🛋 Couch ▾';
+            } else if (inArcade) {
+                mBtn.classList.add('mode-arcade');
+                mBtn.textContent = '🕹 Arcade ▾';
+            } else {
+                mBtn.classList.add('mode-search');
+                mBtn.textContent = '◈ Search ▾';
+            }
         }
         const uname = state.username || 'Guest';
         document.getElementById('pm-username').textContent = uname;

@@ -656,6 +656,7 @@
     <div class="toast" id="couch-toast"></div>
 
 <script>
+/*GRID_FX_JS*/
 (() => {
     const INITIAL_STATE = /*COUCH_STATE_JSON*/{};
     const INITIAL_DISPLAY = /*DISPLAY_PROFILE_JSON*/{};
@@ -735,6 +736,11 @@
     }
 
     function applyTheme(t) {
+        if (window.__gridFx) {
+            window.__gridFx.applyThemePalette(t || INITIAL_THEME);
+            window.__gridFx.applyCursor(t || INITIAL_THEME);
+            return;
+        }
         const raw = (t && t.theme_accent) || 'arcade';
         const theme = THEME_ALIASES[raw] || raw;
         const mode = (t && t.theme_mode) || 'dark';

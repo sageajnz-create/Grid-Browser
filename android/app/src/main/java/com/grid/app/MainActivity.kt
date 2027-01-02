@@ -3063,6 +3063,42 @@ class MainActivity : AppCompatActivity() {
                 if (obj.has("work_mode")) {
                     data.settings.workMode = obj.optBoolean("work_mode", data.settings.workMode)
                 }
+                if (obj.has("custom_accent")) {
+                    data.settings.customAccent = com.grid.app.Settings.sanitizeHexColor(obj.optString("custom_accent"))
+                }
+                if (obj.has("custom_accent_2")) {
+                    data.settings.customAccent2 = com.grid.app.Settings.sanitizeHexColor(obj.optString("custom_accent_2"))
+                }
+                if (obj.has("custom_bg")) {
+                    data.settings.customBg = com.grid.app.Settings.sanitizeHexColor(obj.optString("custom_bg"))
+                }
+                if (obj.has("cursor_style")) {
+                    val v = obj.optString("cursor_style").trim().lowercase(java.util.Locale.US)
+                    data.settings.cursorStyle = if (v in setOf("cassette", "reticle", "pixel", "neon", "dot", "system")) v else "theme"
+                }
+                if (obj.has("cursor_size")) {
+                    val v = obj.optString("cursor_size").trim().lowercase(java.util.Locale.US)
+                    data.settings.cursorSize = if (v in setOf("small", "large")) v else "medium"
+                }
+                if (obj.has("cursor_on_web")) {
+                    data.settings.cursorOnWeb = obj.optBoolean("cursor_on_web", data.settings.cursorOnWeb)
+                }
+                if (obj.has("trail_style")) {
+                    val v = obj.optString("trail_style").trim().lowercase(java.util.Locale.US)
+                    data.settings.trailStyle = if (v in setOf("ribbon", "sparks", "glyphs", "constellation", "pixel", "rings", "stardust", "off")) v else "theme"
+                }
+                if (obj.has("trail_trigger")) {
+                    val v = obj.optString("trail_trigger").trim().lowercase(java.util.Locale.US)
+                    data.settings.trailTrigger = if (v in setOf("drag", "click")) v else "always"
+                }
+                if (obj.has("trail_intensity")) {
+                    val v = obj.optString("trail_intensity").trim().lowercase(java.util.Locale.US)
+                    data.settings.trailIntensity = if (v in setOf("subtle", "bold")) v else "medium"
+                }
+                if (obj.has("trail_color")) {
+                    val v = obj.optString("trail_color").trim().lowercase(java.util.Locale.US)
+                    data.settings.trailColor = if (v in setOf("accent", "accent2", "rainbow")) v else "theme"
+                }
                 if (obj.has("bottom_address_bar")) {
                     data.settings.bottomAddressBar = obj.optBoolean("bottom_address_bar", data.settings.bottomAddressBar)
                     applyAddressBarPosition()
@@ -3217,7 +3253,6 @@ class MainActivity : AppCompatActivity() {
                 if (!isInternalTab(tabId)) return
                 val reqId = obj.optString("req_id")
                 val query = obj.optString("query")
-                val museAction = obj.optString("muse_action")
                 val req = synchronized(stateLock) {
                     GridSearchEngine.SuggestRequest(
                         query = query,

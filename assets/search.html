@@ -1401,6 +1401,7 @@
 </div>
 
 <script>
+/*GRID_FX_JS*/
 (() => {
     const INIT_THEME = /*THEME_JSON*/{};
     const INIT_BOOKMARKS = /*BOOKMARKS_JSON*/[];
@@ -1492,6 +1493,7 @@
     };
     const bgRipples = [];
     const bgTrail = [];
+    const bgTrailEngine = window.__gridFx ? window.__gridFx.createTrailEngine() : null;
     let bgGlyphCache = null;
     let bgGlyphKey = '';
     let bgGlowCache = null;
@@ -1631,10 +1633,20 @@
         if (bgRipples.length > 8) bgRipples.shift();
     }
 
-    function pushHomeBgTrail(x, y, vx = 0, vy = 0, alpha = 0.95) {
+    function pushHomeBgTrail(x, y, vx = 0, vy = 0, alpha = 0.95, isDrag = false) {
         if (state.mode !== 'home' || document.hidden) return;
         const cvx = Math.max(-28, Math.min(28, vx));
         const cvy = Math.max(-28, Math.min(28, vy));
+        if (bgTrailEngine && window.__gridFx) {
+            const fx = window.__gridFx.resolveConfig(curTheme);
+            bgTrailEngine.emit(x, y, cvx, cvy, {
+                style: fx.trailStyle,
+                scale: fx.trailScale,
+                chars: fx.chars,
+                dragging: isDrag,
+            });
+            return;
+        }
         bgTrail.push({ x, y, vx: cvx, vy: cvy, r: 44, alpha });
         if (bgTrail.length > 20) bgTrail.shift();
     }
@@ -1658,19 +1670,21 @@
         }
         bgRafId = requestAnimationFrame(drawHomeBgFrame);
         const pointerActive = (bgPointer.active && (now - bgPointer.last < 1200)) || bgPointer.dragging;
-        const interactive = pointerActive || bgRipples.length > 0 || bgTrail.length > 0 || bgPointer.dragEnergy > 0.02;
-        const frameBudget = (bgPointer.dragging || bgTrail.length > 0 || bgRipples.length > 0) ? 33 : (pointerActive ? 41 : 66);
+        const trailActive = bgTrailEngine ? bgTrailEngine.nodes.length > 0 : bgTrail.length > 0;
+        const interactive = pointerActive || bgRipples.length > 0 || trailActive || bgPointer.dragEnergy > 0.02;
+        const frameBudget = (bgPointer.dragging || trailActive || bgRipples.length > 0) ? 33 : (pointerActive ? 41 : 66);
         if (bgLastFrame !== 0 && now - bgLastFrame < frameBudget) return;
         bgLastFrame = now;
 
         const w = window.innerWidth;
         const h = window.innerHeight;
+        const fxCfg = window.__gridFx ? window.__gridFx.resolveConfig(curTheme) : null;
         const rawAccent = curTheme.theme_accent || 'arcade';
         const themeKey = THEME_ALIASES[rawAccent] || rawAccent;
         const cfg = HOME_BG_THEMES[themeKey] || HOME_BG_THEMES.arcade;
-        const isLight = document.documentElement.getAttribute('data-mode') === 'light';
-        const col1 = isLight ? cfg.light1 : cfg.c1;
-        const col2 = isLight ? cfg.light2 : cfg.c2;
+        const isLight = fxCfg ? fxCfg.isLight : (document.documentElement.getAttribute('data-mode') === 'light');
+        const col1 = fxCfg ? fxCfg.accent : (isLight ? cfg.light1 : cfg.c1);
+        const col2 = fxCfg ? fxCfg.accent2 : (isLight ? cfg.light2 : cfg.c2);
         const glyphs = buildHomeBgGlyphs(cfg.chars, col1, col2);
         const mode = cfg.mode;
         const t = now * 0.0012;
@@ -1681,7 +1695,7 @@
             bgPointer.dragEnergy = Math.min(1, bgPointer.dragEnergy + 0.16);
             if (now - bgPointer.lastRippleAt >= 420) {
                 spawnHomeBgRipple(bgPointer.x, bgPointer.y, 'hold');
-                pushHomeBgTrail(bgPointer.x, bgPointer.y, 0, 0, 0.72);
+                pushHomeBgTrail(bgPointer.x, bgPointer.y, 0, 0, 0.72, true);
                 bgPointer.lastRippleAt = now;
             }
         } else {
@@ -1726,59 +1740,39 @@
         homeBgCtx.stroke();
         homeBgCtx.restore();
 
-        // Advance drag trail nodes and track vertical bounds for fast row early-out
+        // Advance drag/hover trail engine and render selected trail style
         let trailMinY = Infinity;
         let trailMaxY = -Infinity;
-        for (let i = bgTrail.length - 1; i >= 0; i--) {
-            const pt = bgTrail[i];
-            pt.r += 2.2;
-            pt.alpha *= 0.89;
-            pt.vx *= 0.88;
-            pt.vy *= 0.88;
-            if (pt.alpha < 0.04) {
-                bgTrail.splice(i, 1);
-            } else {
-                const pad = pt.r + 64;
-                if (pt.y - pad < trailMinY) trailMinY = pt.y - pad;
-                if (pt.y + pad > trailMaxY) trailMaxY = pt.y + pad;
-            }
-        }
-
-        // Luminous drag wake ribbon and glow stamps behind ASCII glyphs
-        const glow = (pointerActive || bgTrail.length > 0) ? buildHomeBgGlow(isLight, col2) : null;
-        if (bgTrail.length >= 2) {
-            homeBgCtx.save();
-            homeBgCtx.lineCap = 'round';
-            homeBgCtx.lineJoin = 'round';
-            for (let i = 1; i < bgTrail.length; i++) {
-                const a = bgTrail[i - 1];
-                const b = bgTrail[i];
-                const segAlpha = Math.min(a.alpha, b.alpha);
-                if (segAlpha < 0.04) continue;
-                homeBgCtx.strokeStyle = hexToRgba(col2, segAlpha * (isLight ? 0.16 : 0.22));
-                homeBgCtx.lineWidth = 4 + segAlpha * 16;
-                homeBgCtx.beginPath();
-                homeBgCtx.moveTo(a.x, a.y);
-                homeBgCtx.lineTo(b.x, b.y);
-                homeBgCtx.stroke();
-                homeBgCtx.strokeStyle = hexToRgba(col2, segAlpha * (isLight ? 0.24 : 0.34));
-                homeBgCtx.lineWidth = 1.5 + segAlpha * 3;
-                homeBgCtx.beginPath();
-                homeBgCtx.moveTo(a.x, a.y);
-                homeBgCtx.lineTo(b.x, b.y);
-                homeBgCtx.stroke();
-            }
-            homeBgCtx.restore();
-        }
-        if (bgTrail.length > 0 && glow) {
-            homeBgCtx.save();
-            for (let i = 0; i < bgTrail.length; i += 2) {
+        let activeTrailNodes = bgTrail;
+        const glow = (pointerActive || trailActive) ? buildHomeBgGlow(isLight, col2) : null;
+        if (bgTrailEngine && fxCfg) {
+            const res = bgTrailEngine.stepAndDraw(homeBgCtx, now, {
+                style: fxCfg.trailStyle,
+                isLight,
+                accent: col1,
+                accent2: col2,
+                colorMode: fxCfg.trailColor,
+                scale: fxCfg.trailScale,
+                glow,
+            });
+            trailMinY = res.minY;
+            trailMaxY = res.maxY;
+            activeTrailNodes = res.nodes;
+        } else {
+            for (let i = bgTrail.length - 1; i >= 0; i--) {
                 const pt = bgTrail[i];
-                const gSize = 150 + pt.r * 1.1;
-                homeBgCtx.globalAlpha = pt.alpha * (isLight ? 0.35 : 0.48);
-                homeBgCtx.drawImage(glow, pt.x - gSize / 2, pt.y - gSize / 2, gSize, gSize);
+                pt.r += 2.2;
+                pt.alpha *= 0.89;
+                pt.vx *= 0.88;
+                pt.vy *= 0.88;
+                if (pt.alpha < 0.04) {
+                    bgTrail.splice(i, 1);
+                } else {
+                    const pad = pt.r + 64;
+                    if (pt.y - pad < trailMinY) trailMinY = pt.y - pad;
+                    if (pt.y + pad > trailMaxY) trailMaxY = pt.y + pad;
+                }
             }
-            homeBgCtx.restore();
         }
 
         if (pointerActive && glow) {
@@ -1846,7 +1840,7 @@
         for (let r = 0; r <= rows; r++) {
             const baseY = r * step + step * 0.5;
             const rowNearPointer = pointerActive && Math.abs(baseY - py) < pointerR;
-            const rowNearTrail = bgTrail.length > 0 && baseY >= trailMinY && baseY <= trailMaxY;
+            const rowNearTrail = activeTrailNodes.length > 0 && baseY >= trailMinY && baseY <= trailMaxY;
             for (let c = 0; c <= cols; c++) {
                 const baseX = c * step + step * 0.5;
                 let wave = 0;
@@ -1883,8 +1877,8 @@
 
                 let trailBoost = 0;
                 if (rowNearTrail) {
-                    for (let k = 0; k < bgTrail.length; k++) {
-                        const pt = bgTrail[k];
+                    for (let k = 0; k < activeTrailNodes.length; k++) {
+                        const pt = activeTrailNodes[k];
                         const tr = pt.r + 56;
                         const dy = baseY - pt.y;
                         if (Math.abs(dy) > tr) continue;
@@ -1946,6 +1940,7 @@
             if (state.mode !== 'home') {
                 bgRipples.length = 0;
                 bgTrail.length = 0;
+                if (bgTrailEngine) bgTrailEngine.clear();
                 bgPointer.active = false;
                 bgPointer.dragging = false;
                 bgPointer.pointerId = null;
@@ -1990,7 +1985,8 @@
                         bgPointer.lastTrailY + tdy * frac,
                         bgPointer.vx,
                         bgPointer.vy,
-                        0.95
+                        0.95,
+                        true
                     );
                 }
                 bgPointer.lastTrailX = e.clientX;
@@ -2004,6 +2000,17 @@
                 bgPointer.lastRippleX = e.clientX;
                 bgPointer.lastRippleY = e.clientY;
                 bgPointer.lastRippleAt = now;
+            }
+        } else {
+            const trigger = (curTheme && curTheme.trail_trigger) || 'always';
+            if (trigger === 'always') {
+                const tdx = e.clientX - bgPointer.lastTrailX;
+                const tdy = e.clientY - bgPointer.lastTrailY;
+                if (Math.hypot(tdx, tdy) >= 16) {
+                    pushHomeBgTrail(e.clientX, e.clientY, tdx * 0.35, tdy * 0.35, 0.72, false);
+                    bgPointer.lastTrailX = e.clientX;
+                    bgPointer.lastTrailY = e.clientY;
+                }
             }
         }
     }, { passive: true });
@@ -2061,13 +2068,20 @@
     document.addEventListener('visibilitychange', () => { syncHomeBgCanvas(); });
 
     function applyTheme(t) {
-        curTheme = t || curTheme || {};
-        const raw = curTheme.theme_accent || 'arcade';
-        const theme = THEME_ALIASES[raw] || raw;
-        document.documentElement.setAttribute('data-theme', theme);
-        document.documentElement.setAttribute('data-mode', resolveColorMode(curTheme.theme_mode || 'dark'));
-        document.documentElement.classList.toggle('no-crt', curTheme.crt_enabled === false);
+        curTheme = Object.assign({}, curTheme || {}, t || {});
+        if (window.__gridFx) {
+            window.__gridFx.applyThemePalette(curTheme);
+            window.__gridFx.applyCursor(curTheme);
+        } else {
+            const raw = curTheme.theme_accent || 'arcade';
+            const theme = THEME_ALIASES[raw] || raw;
+            document.documentElement.setAttribute('data-theme', theme);
+            document.documentElement.setAttribute('data-mode', resolveColorMode(curTheme.theme_mode || 'dark'));
+            document.documentElement.classList.toggle('no-crt', curTheme.crt_enabled === false);
+        }
         document.body.classList.toggle('work-mode', !!curTheme.work_mode);
+        bgGlyphKey = '';
+        bgGlowKey = '';
         updateWorkClock();
         if (state.mode === 'home') syncHomeBgCanvas();
     }

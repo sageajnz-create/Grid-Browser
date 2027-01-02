@@ -95,6 +95,110 @@ pub struct Settings {
     /// has been migrated one time to `"grid"`.
     #[serde(default)]
     pub search_engine_migrated_to_grid: bool,
+    /// Optional `#rrggbb` custom theme overrides (empty = preset color).
+    #[serde(default)]
+    pub custom_accent: String,
+    #[serde(default)]
+    pub custom_accent_2: String,
+    #[serde(default)]
+    pub custom_bg: String,
+    /// Custom mouse cursor style (`theme` | `cassette` | `reticle` | `pixel` | `neon` | `dot` | `system`).
+    #[serde(default = "default_cursor_style")]
+    pub cursor_style: String,
+    /// Custom mouse cursor size (`small` | `medium` | `large`).
+    #[serde(default = "default_cursor_size")]
+    pub cursor_size: String,
+    /// Apply custom cursor on external websites (default true).
+    #[serde(default = "default_cursor_on_web")]
+    pub cursor_on_web: bool,
+    /// Canvas cursor trail style (`theme` | `ribbon` | `sparks` | `glyphs` | `constellation` | `pixel` | `rings` | `stardust` | `off`).
+    #[serde(default = "default_trail_style")]
+    pub trail_style: String,
+    /// Trail trigger mode (`always` | `drag` | `click`).
+    #[serde(default = "default_trail_trigger")]
+    pub trail_trigger: String,
+    /// Trail intensity (`subtle` | `medium` | `bold`).
+    #[serde(default = "default_trail_intensity")]
+    pub trail_intensity: String,
+    /// Trail color mode (`theme` | `accent` | `accent2` | `rainbow`).
+    #[serde(default = "default_trail_color")]
+    pub trail_color: String,
+}
+
+fn default_cursor_style() -> String {
+    "theme".to_string()
+}
+fn default_cursor_size() -> String {
+    "medium".to_string()
+}
+fn default_cursor_on_web() -> bool {
+    true
+}
+fn default_trail_style() -> String {
+    "theme".to_string()
+}
+fn default_trail_trigger() -> String {
+    "always".to_string()
+}
+fn default_trail_intensity() -> String {
+    "medium".to_string()
+}
+fn default_trail_color() -> String {
+    "theme".to_string()
+}
+
+pub fn sanitize_hex_color(raw: &str) -> String {
+    let s = raw.trim();
+    if s.len() == 7 && s.starts_with('#') && s[1..].bytes().all(|b| b.is_ascii_hexdigit()) {
+        s.to_ascii_lowercase()
+    } else {
+        String::new()
+    }
+}
+
+pub fn normalize_cursor_style(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "cassette" | "reticle" | "pixel" | "neon" | "dot" | "system" => {
+            raw.trim().to_ascii_lowercase()
+        }
+        _ => "theme".to_string(),
+    }
+}
+
+pub fn normalize_cursor_size(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "small" | "large" => raw.trim().to_ascii_lowercase(),
+        _ => "medium".to_string(),
+    }
+}
+
+pub fn normalize_trail_style(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "ribbon" | "sparks" | "glyphs" | "constellation" | "pixel" | "rings" | "stardust"
+        | "off" => raw.trim().to_ascii_lowercase(),
+        _ => "theme".to_string(),
+    }
+}
+
+pub fn normalize_trail_trigger(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "drag" | "click" => raw.trim().to_ascii_lowercase(),
+        _ => "always".to_string(),
+    }
+}
+
+pub fn normalize_trail_intensity(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "subtle" | "bold" => raw.trim().to_ascii_lowercase(),
+        _ => "medium".to_string(),
+    }
+}
+
+pub fn normalize_trail_color(raw: &str) -> String {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "accent" | "accent2" | "rainbow" => raw.trim().to_ascii_lowercase(),
+        _ => "theme".to_string(),
+    }
 }
 
 impl Settings {
@@ -139,6 +243,16 @@ impl Default for Settings {
             split_ratio: DEFAULT_SPLIT_RATIO,
             default_browser_prompt_dismissed: false,
             search_engine_migrated_to_grid: true,
+            custom_accent: String::new(),
+            custom_accent_2: String::new(),
+            custom_bg: String::new(),
+            cursor_style: default_cursor_style(),
+            cursor_size: default_cursor_size(),
+            cursor_on_web: default_cursor_on_web(),
+            trail_style: default_trail_style(),
+            trail_trigger: default_trail_trigger(),
+            trail_intensity: default_trail_intensity(),
+            trail_color: default_trail_color(),
         }
     }
 }
@@ -2402,5 +2516,56 @@ mod tests {
         d.disconnect_agent_account("muse");
         assert_eq!(d.search.agent_connected_accounts, vec!["web:perplexity".to_string()]);
         assert_eq!(d.search.agent_provider, "auto");
+    }
+
+    #[test]
+    fn test_theme_cursor_trail_settings_defaults_and_normalization() {
+        let legacy: Settings = serde_json::from_str(r#"{"theme_accent":"cyber"}"#).unwrap();
+        assert_eq!(legacy.custom_accent, "");
+        assert_eq!(legacy.cursor_style, "theme");
+        assert_eq!(legacy.cursor_size, "medium");
+        assert!(legacy.cursor_on_web);
+        assert_eq!(legacy.trail_style, "theme");
+        assert_eq!(legacy.trail_trigger, "always");
+        assert_eq!(legacy.trail_intensity, "medium");
+        assert_eq!(legacy.trail_color, "theme");
+
+        assert_eq!(sanitize_hex_color("#AA11ff"), "#aa11ff");
+        assert_eq!(sanitize_hex_color("red"), "");
+        assert_eq!(sanitize_hex_color("#123"), "");
+        assert_eq!(normalize_cursor_style("RETICLE"), "reticle");
+        assert_eq!(normalize_cursor_style("bogus"), "theme");
+        assert_eq!(normalize_cursor_size("large"), "large");
+        assert_eq!(normalize_cursor_size("xl"), "medium");
+        assert_eq!(normalize_trail_style("constellation"), "constellation");
+        assert_eq!(normalize_trail_style("nope"), "theme");
+        assert_eq!(normalize_trail_trigger("drag"), "drag");
+        assert_eq!(normalize_trail_trigger("bad"), "always");
+        assert_eq!(normalize_trail_intensity("bold"), "bold");
+        assert_eq!(normalize_trail_intensity("max"), "medium");
+        assert_eq!(normalize_trail_color("rainbow"), "rainbow");
+        assert_eq!(normalize_trail_color("pink"), "theme");
+
+        let mut s = Settings::default();
+        s.custom_accent = "#ff5500".to_string();
+        s.custom_accent_2 = "#00ccaa".to_string();
+        s.custom_bg = "#101218".to_string();
+        s.cursor_style = "pixel".to_string();
+        s.cursor_size = "large".to_string();
+        s.cursor_on_web = false;
+        s.trail_style = "sparks".to_string();
+        s.trail_trigger = "click".to_string();
+        s.trail_intensity = "bold".to_string();
+        s.trail_color = "rainbow".to_string();
+        let json = serde_json::to_string(&s).unwrap();
+        let back: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(back.custom_accent, "#ff5500");
+        assert_eq!(back.cursor_style, "pixel");
+        assert_eq!(back.cursor_size, "large");
+        assert!(!back.cursor_on_web);
+        assert_eq!(back.trail_style, "sparks");
+        assert_eq!(back.trail_trigger, "click");
+        assert_eq!(back.trail_intensity, "bold");
+        assert_eq!(back.trail_color, "rainbow");
     }
 }

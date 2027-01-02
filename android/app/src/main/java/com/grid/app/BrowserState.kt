@@ -517,7 +517,17 @@ data class Settings(
     var workMode: Boolean = true,
     var desktopSite: Boolean = false,
     var defaultBrowserPromptDismissed: Boolean = false,
-    var bottomAddressBar: Boolean = false
+    var bottomAddressBar: Boolean = false,
+    var customAccent: String = "",
+    var customAccent2: String = "",
+    var customBg: String = "",
+    var cursorStyle: String = "theme",
+    var cursorSize: String = "medium",
+    var cursorOnWeb: Boolean = true,
+    var trailStyle: String = "theme",
+    var trailTrigger: String = "always",
+    var trailIntensity: String = "medium",
+    var trailColor: String = "theme"
 ) {
     fun toJson(): JSONObject = JSONObject()
         .put("adblock_enabled", adblockEnabled)
@@ -534,10 +544,27 @@ data class Settings(
         .put("desktop_site", desktopSite)
         .put("default_browser_prompt_dismissed", defaultBrowserPromptDismissed)
         .put("bottom_address_bar", bottomAddressBar)
+        .put("custom_accent", customAccent)
+        .put("custom_accent_2", customAccent2)
+        .put("custom_bg", customBg)
+        .put("cursor_style", cursorStyle)
+        .put("cursor_size", cursorSize)
+        .put("cursor_on_web", cursorOnWeb)
+        .put("trail_style", trailStyle)
+        .put("trail_trigger", trailTrigger)
+        .put("trail_intensity", trailIntensity)
+        .put("trail_color", trailColor)
 
     companion object {
         const val DEFAULT_LEADERBOARD_ENDPOINT = "https://pacbrowse-leaderboard.pacbrowselb.workers.dev"
         private const val LEGACY_BROKEN_LEADERBOARD_ENDPOINT = "https://pacbrowse-leaderboard.pacbrowse.workers.dev"
+
+        fun sanitizeHexColor(raw: String?): String {
+            val s = raw?.trim().orEmpty()
+            return if (s.length == 7 && s.startsWith("#") && s.substring(1).all { it.isDigit() || it.lowercaseChar() in 'a'..'f' }) {
+                s.lowercase(Locale.US)
+            } else ""
+        }
 
         fun normalizeLeaderboardEndpoint(raw: String?): String {
             val clean = raw?.trim()?.trimEnd('/').orEmpty()
@@ -550,6 +577,18 @@ data class Settings(
 
         fun fromJson(obj: JSONObject?): Settings {
             if (obj == null) return Settings()
+            val curStyle = obj.optString("cursor_style", "theme").trim().lowercase(Locale.US)
+                .takeIf { it in setOf("theme", "cassette", "reticle", "pixel", "neon", "dot", "system") } ?: "theme"
+            val curSize = obj.optString("cursor_size", "medium").trim().lowercase(Locale.US)
+                .takeIf { it in setOf("small", "medium", "large") } ?: "medium"
+            val trStyle = obj.optString("trail_style", "theme").trim().lowercase(Locale.US)
+                .takeIf { it in setOf("theme", "ribbon", "sparks", "glyphs", "constellation", "pixel", "rings", "stardust", "off") } ?: "theme"
+            val trTrig = obj.optString("trail_trigger", "always").trim().lowercase(Locale.US)
+                .takeIf { it in setOf("always", "drag", "click") } ?: "always"
+            val trInt = obj.optString("trail_intensity", "medium").trim().lowercase(Locale.US)
+                .takeIf { it in setOf("subtle", "medium", "bold") } ?: "medium"
+            val trCol = obj.optString("trail_color", "theme").trim().lowercase(Locale.US)
+                .takeIf { it in setOf("theme", "accent", "accent2", "rainbow") } ?: "theme"
             return Settings(
                 adblockEnabled = obj.optBoolean("adblock_enabled", true),
                 cosmeticFiltering = obj.optBoolean("cosmetic_filtering", true),
@@ -566,7 +605,17 @@ data class Settings(
                 workMode = obj.optBoolean("work_mode", true),
                 desktopSite = obj.optBoolean("desktop_site", false),
                 defaultBrowserPromptDismissed = obj.optBoolean("default_browser_prompt_dismissed", false),
-                bottomAddressBar = obj.optBoolean("bottom_address_bar", false)
+                bottomAddressBar = obj.optBoolean("bottom_address_bar", false),
+                customAccent = sanitizeHexColor(obj.optString("custom_accent", "")),
+                customAccent2 = sanitizeHexColor(obj.optString("custom_accent_2", "")),
+                customBg = sanitizeHexColor(obj.optString("custom_bg", "")),
+                cursorStyle = curStyle,
+                cursorSize = curSize,
+                cursorOnWeb = obj.optBoolean("cursor_on_web", true),
+                trailStyle = trStyle,
+                trailTrigger = trTrig,
+                trailIntensity = trInt,
+                trailColor = trCol
             )
         }
     }
@@ -610,6 +659,16 @@ class BrowserData(
         .put("crt_enabled", settings.crtEnabled)
         .put("work_mode", if (arcadeOnly) false else settings.workMode)
         .put("arcade_only", arcadeOnly)
+        .put("custom_accent", settings.customAccent)
+        .put("custom_accent_2", settings.customAccent2)
+        .put("custom_bg", settings.customBg)
+        .put("cursor_style", settings.cursorStyle)
+        .put("cursor_size", settings.cursorSize)
+        .put("cursor_on_web", settings.cursorOnWeb)
+        .put("trail_style", settings.trailStyle)
+        .put("trail_trigger", settings.trailTrigger)
+        .put("trail_intensity", settings.trailIntensity)
+        .put("trail_color", settings.trailColor)
         .toString()
 
     fun toDownloadsJson(): String = JSONArray().apply {

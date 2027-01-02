@@ -42,6 +42,7 @@ const CHROME_HTML: &str = include_str!("../assets/chrome.html");
 const COUCH_HTML: &str = include_str!("../assets/couch.html");
 const SEARCH_HTML: &str = include_str!("../assets/search.html");
 const AGENT_HTML: &str = include_str!("../assets/agent.html");
+const FX_JS: &str = include_str!("../assets/fx.js");
 
 /// The split-view divider strip (Windows and other non-Linux
 /// platforms; Linux draws a native GTK divider instead). A thin
@@ -466,6 +467,26 @@ enum IpcMsg {
         diagnostics_remote_debugging: Option<bool>,
         #[serde(default)]
         diagnostics_chrome_user_agent: Option<bool>,
+        #[serde(default)]
+        custom_accent: Option<String>,
+        #[serde(default)]
+        custom_accent_2: Option<String>,
+        #[serde(default)]
+        custom_bg: Option<String>,
+        #[serde(default)]
+        cursor_style: Option<String>,
+        #[serde(default)]
+        cursor_size: Option<String>,
+        #[serde(default)]
+        cursor_on_web: Option<bool>,
+        #[serde(default)]
+        trail_style: Option<String>,
+        #[serde(default)]
+        trail_trigger: Option<String>,
+        #[serde(default)]
+        trail_intensity: Option<String>,
+        #[serde(default)]
+        trail_color: Option<String>,
     },
     UpdatePacStyle {
         color: String,
@@ -1017,11 +1038,151 @@ fn prebaked_offline_base() -> &'static str {
     })
 }
 
+fn prebaked_chrome_html() -> &'static str {
+    static BASE: OnceLock<String> = OnceLock::new();
+    BASE.get_or_init(|| CHROME_HTML.replace("/*GRID_FX_JS*/", FX_JS))
+}
+
+fn build_theme_json_value(s: &state::Settings) -> serde_json::Value {
+    serde_json::json!({
+        "theme_accent": s.theme_accent,
+        "theme_mode": s.theme_mode,
+        "crt_enabled": s.crt_enabled,
+        "work_mode": s.work_mode,
+        "custom_accent": s.custom_accent,
+        "custom_accent_2": s.custom_accent_2,
+        "custom_bg": s.custom_bg,
+        "cursor_style": s.cursor_style,
+        "cursor_size": s.cursor_size,
+        "cursor_on_web": s.cursor_on_web,
+        "trail_style": s.trail_style,
+        "trail_trigger": s.trail_trigger,
+        "trail_intensity": s.trail_intensity,
+        "trail_color": s.trail_color,
+    })
+}
+
+fn encode_svg_data_uri(svg: &str) -> String {
+    let mut out = String::with_capacity(svg.len() + 48);
+    out.push_str("data:image/svg+xml,");
+    for ch in svg.chars() {
+        match ch {
+            '%' => out.push_str("%25"),
+            '#' => out.push_str("%23"),
+            '<' => out.push_str("%3C"),
+            '>' => out.push_str("%3E"),
+            '"' => out.push('\''),
+            ' ' => out.push_str("%20"),
+            '\n' | '\r' | '\t' => {}
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn build_web_cursor_inject_js(s: &state::Settings) -> String {
+    let raw_style = state::normalize_cursor_style(&s.cursor_style);
+    if !s.cursor_on_web || raw_style == "system" {
+        return r#"(function(){var e=document.getElementById('c_style_9f');if(e)e.remove();})();"#.to_string();
+    }
+    let raw_theme = s.theme_accent.trim().to_ascii_lowercase();
+    let theme_key = match raw_theme.as_str() {
+        "matrix" => "emerald",
+        "amber" => "crimson",
+        "frost" => "midnight",
+        k => k,
+    };
+    let is_light = s.theme_mode.eq_ignore_ascii_case("light");
+    let (p_a, p_b, p_bg, p_cur) = match theme_key {
+        "cyber" => (
+            if is_light { "#8f3060" } else { "#cc6d9b" },
+            if is_light { "#186470" } else { "#4aaeb8" },
+            if is_light { "#dad4da" } else { "#0d0b12" },
+            "neon",
+        ),
+        "emerald" => (
+            if is_light { "#226646" } else { "#5ba87f" },
+            if is_light { "#54661e" } else { "#a8b55c" },
+            if is_light { "#d4dad3" } else { "#090e0c" },
+            "pixel",
+        ),
+        "crimson" => (
+            if is_light { "#942b33" } else { "#c96266" },
+            if is_light { "#8a5e18" } else { "#cfa04e" },
+            if is_light { "#dcd3d1" } else { "#110b0c" },
+            "neon",
+        ),
+        "midnight" => (
+            if is_light { "#1d5b82" } else { "#5c9cc4" },
+            if is_light { "#464e59" } else { "#a6aeb8" },
+            if is_light { "#d5d8dc" } else { "#0b0c0f" },
+            "reticle",
+        ),
+        _ => (
+            if is_light { "#a34717" } else { "#df7d44" },
+            if is_light { "#126862" } else { "#52b8ae" },
+            if is_light { "#dcd6c8" } else { "#0c0d10" },
+            "cassette",
+        ),
+    };
+    let ca = state::sanitize_hex_color(&s.custom_accent);
+    let cb = state::sanitize_hex_color(&s.custom_accent_2);
+    let cbg = state::sanitize_hex_color(&s.custom_bg);
+    let a = if ca.is_empty() { p_a } else { &ca };
+    let b = if cb.is_empty() { p_b } else { &cb };
+    let bg = if cbg.is_empty() { p_bg } else { &cbg };
+    let ink = if is_light { "#191714" } else { "#e8e2d4" };
+    let style = if raw_style == "theme" { p_cur } else { raw_style.as_str() };
+    let sz: u32 = match state::normalize_cursor_size(&s.cursor_size).as_str() {
+        "small" => 20,
+        "large" => 32,
+        _ => 26,
+    };
+    let h = |n: f64| -> u32 { ((n * sz as f64) / 26.0).round().clamp(0.0, (sz - 1) as f64) as u32 };
+    let (def_svg, ptr_svg, dx, dy, px, py) = match style {
+        "reticle" => (
+            format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{sz}" height="{sz}" viewBox="0 0 26 26"><circle cx="13" cy="13" r="7" fill="none" stroke="{a}" stroke-width="1.8"/><line x1="13" y1="2" x2="13" y2="8" stroke="{b}" stroke-width="1.8"/><line x1="13" y1="18" x2="13" y2="24" stroke="{b}" stroke-width="1.8"/><line x1="2" y1="13" x2="8" y2="13" stroke="{b}" stroke-width="1.8"/><line x1="18" y1="13" x2="24" y2="13" stroke="{b}" stroke-width="1.8"/><circle cx="13" cy="13" r="2" fill="{ink}"/></svg>"#),
+            format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{sz}" height="{sz}" viewBox="0 0 26 26"><circle cx="13" cy="13" r="8" fill="{a}" fill-opacity="0.22" stroke="{b}" stroke-width="2"/><polygon points="13,5 15.5,10.5 21,13 15.5,15.5 13,21 10.5,15.5 5,13 10.5,10.5" fill="none" stroke="{a}" stroke-width="1.4"/><circle cx="13" cy="13" r="2.2" fill="{ink}"/></svg>"#),
+            h(13.0), h(13.0), h(13.0), h(13.0),
+        ),
+        "pixel" => (
+            format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{sz}" height="{sz}" viewBox="0 0 26 26" shape-rendering="crispEdges"><path d="M3 2h4v3h3v3h3v3h3v3h3v4h-6v4h-3v-4H7v3H3z" fill="{bg}"/><path d="M4 3h2v3h3v3h3v3h3v3h3v2h-6v4h-1v-4H6v3H4z" fill="{b}"/><rect x="4" y="3" width="2" height="2" fill="{a}"/></svg>"#),
+            format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{sz}" height="{sz}" viewBox="0 0 26 26" shape-rendering="crispEdges"><path d="M4 2h5v4h4v4h4v4h4v4h-6v4h-4v-4H8v3H4z" fill="{bg}"/><path d="M5 3h3v4h4v4h4v4h4v2h-6v4h-2v-4H7v3H5z" fill="{a}"/><rect x="5" y="3" width="3" height="3" fill="{b}"/></svg>"#),
+            h(4.0), h(3.0), h(5.0), h(3.0),
+        ),
+        "neon" => (
+            format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{sz}" height="{sz}" viewBox="0 0 26 26"><path d="M4 3L20 12L12.5 14L10 21.5Z" fill="{bg}" stroke="{b}" stroke-width="2" stroke-linejoin="round"/><path d="M6.2 5.7L17.2 11.9L11.6 13.4L9.9 18.6Z" fill="{a}" fill-opacity="0.88"/></svg>"#),
+            format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{sz}" height="{sz}" viewBox="0 0 26 26"><path d="M4 3L20 12L12.5 14L10 21.5Z" fill="{b}" stroke="{ink}" stroke-width="1.6" stroke-linejoin="round"/><circle cx="19" cy="19" r="3.6" fill="{a}" stroke="{bg}" stroke-width="1.4"/></svg>"#),
+            h(4.0), h(3.0), h(4.0), h(3.0),
+        ),
+        "dot" => (
+            format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{sz}" height="{sz}" viewBox="0 0 26 26"><circle cx="13" cy="13" r="6.5" fill="none" stroke="{a}" stroke-width="1.8"/><circle cx="13" cy="13" r="2.8" fill="{b}"/></svg>"#),
+            format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{sz}" height="{sz}" viewBox="0 0 26 26"><circle cx="13" cy="13" r="8.5" fill="{b}" fill-opacity="0.22" stroke="{b}" stroke-width="2"/><circle cx="13" cy="13" r="3.4" fill="{a}"/></svg>"#),
+            h(13.0), h(13.0), h(13.0), h(13.0),
+        ),
+        _ => (
+            format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{sz}" height="{sz}" viewBox="0 0 26 26"><path d="M3 3L19.5 10.5L12.2 13L9.8 20.5Z" fill="{bg}" stroke="{ink}" stroke-width="1.6" stroke-linejoin="round"/><path d="M5.4 5.4L16.3 10.4L11 12.2L9.3 17.4Z" fill="{a}"/><rect x="14.5" y="15.5" width="4" height="4" rx="0.8" fill="{b}" stroke="{bg}" stroke-width="1"/></svg>"#),
+            format!(r#"<svg xmlns="http://www.w3.org/2000/svg" width="{sz}" height="{sz}" viewBox="0 0 26 26"><path d="M3 3L19.5 10.5L12.2 13L9.8 20.5Z" fill="{b}" stroke="{bg}" stroke-width="1.8" stroke-linejoin="round"/><path d="M5.4 5.4L16.3 10.4L11 12.2L9.3 17.4Z" fill="{a}"/><circle cx="19" cy="19" r="3" fill="{ink}" stroke="{bg}" stroke-width="1.2"/></svg>"#),
+            h(3.0), h(3.0), h(3.0), h(3.0),
+        ),
+    };
+    let def_uri = encode_svg_data_uri(&def_svg);
+    let ptr_uri = encode_svg_data_uri(&ptr_svg);
+    let css = format!(
+        "@media (hover: hover) and (pointer: fine){{html,body{{cursor:url(\"{def_uri}\") {dx} {dy},auto;}}a,button,[role=\"button\"],select,summary{{cursor:url(\"{ptr_uri}\") {px} {py},pointer;}}}}"
+    );
+    let css_json = json_for_script(&css);
+    format!(
+        "(function(){{var id='c_style_9f',e=document.getElementById(id);if(!e){{e=document.createElement('style');e.id=id;if(document.head)document.head.appendChild(e);}}e.textContent={css_json};}})();"
+    )
+}
+
 fn prebaked_newtab_base() -> &'static str {
     static BASE: OnceLock<String> = OnceLock::new();
     BASE.get_or_init(|| {
         let _s = perf::span("prebaked_newtab_base");
         newtab_html()
+            .replace("/*GRID_FX_JS*/", FX_JS)
             .replace("/*PACMAN_CSS*/", PACMAN_CSS)
             .replace("/*PACMAN_JS*/", PACMAN_JS)
             .replace("/*INVADERS_JS*/", INVADERS_JS)
@@ -1231,15 +1392,11 @@ fn render_custom_page(
         "couch" => {
             let couch_json = json_for_script(&data.couch);
             let display_json = json_for_script(display);
-            let theme_json = json_for_script(&serde_json::json!({
-                "theme_accent": data.settings.theme_accent,
-                "theme_mode": data.settings.theme_mode,
-                "crt_enabled": data.settings.crt_enabled,
-                "work_mode": data.settings.work_mode,
-            }));
+            let theme_json = json_for_script(&build_theme_json_value(&data.settings));
             let players_json = json_for_script(&couch::detect_external_players());
             let streamer_json = couch_streamer_info_json();
             COUCH_HTML
+                .replace("/*GRID_FX_JS*/", FX_JS)
                 .replace("/*COUCH_STATE_JSON*/{}", &couch_json)
                 .replace("/*DISPLAY_PROFILE_JSON*/{}", &display_json)
                 .replace("/*THEME_JSON*/{}", &theme_json)
@@ -1263,6 +1420,7 @@ fn render_custom_page(
             let ext_json = serde_json::to_string(extensions).unwrap_or_else(|_| "[]".to_string());
             let is_default_json = if default_browser::is_default_browser() { "true" } else { "false" };
             INTERNAL_HTML
+                .replace("/*GRID_FX_JS*/", FX_JS)
                 .replace("/*PAGE_NAME_JSON*/\"settings\"", &page_json)
                 .replace("/*BROWSER_DATA_JSON*/{}", &data_json)
                 .replace("/*DETECTED_BROWSERS_JSON*/[]", &browsers_json)
@@ -1272,12 +1430,7 @@ fn render_custom_page(
         }
         "agent" => {
             let search_json = json_for_script(&data.search);
-            let theme_json = json_for_script(&serde_json::json!({
-                "theme_accent": data.settings.theme_accent,
-                "theme_mode": data.settings.theme_mode,
-                "crt_enabled": data.settings.crt_enabled,
-                "work_mode": data.settings.work_mode,
-            }));
+            let theme_json = json_for_script(&build_theme_json_value(&data.settings));
             let initial_q = query_param_value(query_str, "q").unwrap_or_default();
             let page_ctx_json = match query_param_value(query_str, "src_url") {
                 Some(u) if u.starts_with("http://") || u.starts_with("https://") => {
@@ -1288,6 +1441,7 @@ fn render_custom_page(
             };
             let init_q_json = json_for_script(&initial_q);
             AGENT_HTML
+                .replace("/*GRID_FX_JS*/", FX_JS)
                 .replace("/*ICON_DATA_URI*/", icon_data_uri())
                 .replace("/*THEME_JSON*/{}", &theme_json)
                 .replace("/*SEARCH_STATE_JSON*/{}", &search_json)
@@ -1311,12 +1465,7 @@ fn render_custom_page(
                 "chess_high": data.chess.high_score,
                 "username": data.pacman.username,
             }));
-            let theme_json = json_for_script(&serde_json::json!({
-                "theme_accent": data.settings.theme_accent,
-                "theme_mode": data.settings.theme_mode,
-                "crt_enabled": data.settings.crt_enabled,
-                "work_mode": data.settings.work_mode,
-            }));
+            let theme_json = json_for_script(&build_theme_json_value(&data.settings));
             let restore_json = {
                 let urls: Vec<&String> = data
                     .pending_restore_session
@@ -1335,6 +1484,7 @@ fn render_custom_page(
             let init_q_json = json_for_script(&initial_q);
             let init_t_json = json_for_script(&initial_t);
             SEARCH_HTML
+                .replace("/*GRID_FX_JS*/", FX_JS)
                 .replace("/*ICON_DATA_URI*/", icon_data_uri())
                 .replace("/*THEME_JSON*/{}", &theme_json)
                 .replace("/*BOOKMARKS_JSON*/[]", &bms_json)
@@ -1359,13 +1509,7 @@ fn render_custom_page(
             let chess_json = serde_json::to_string(&data.chess).unwrap_or_else(|_| "{}".to_string());
             let endpoint_json = serde_json::to_string(&data.settings.leaderboard_endpoint)
                 .unwrap_or_else(|_| "\"\"".to_string());
-            let theme_json = serde_json::json!({
-                "theme_accent": data.settings.theme_accent,
-                "theme_mode": data.settings.theme_mode,
-                "crt_enabled": data.settings.crt_enabled,
-                "work_mode": data.settings.work_mode,
-            })
-            .to_string();
+            let theme_json = json_for_script(&build_theme_json_value(&data.settings));
             let restore_json = {
                 let urls: Vec<&String> = data.pending_restore_session.iter()
                     .filter(|u| !u.is_empty() && *u != "about:blank")
@@ -3087,7 +3231,7 @@ fn main() {
             Response::builder()
                 .status(StatusCode::OK)
                 .header("Content-Type", "text/html; charset=utf-8")
-                .body(Cow::Borrowed(CHROME_HTML.as_bytes()))
+                .body(Cow::Borrowed(prebaked_chrome_html().as_bytes()))
                 .unwrap()
         })
         .with_url("grid-chrome://index.html")
@@ -3563,6 +3707,7 @@ fn main() {
                     }
                     {
                         let mut g = data.write().unwrap();
+                        let is_web_url = url.starts_with("http://") || url.starts_with("https://");
                         if record_history
                             && !adblock::AdBlocker::is_polluting_history_url(
                                 &url,
@@ -3574,7 +3719,18 @@ fn main() {
                         {
                             g.add_history(title_for_hist, url);
                         }
+                        let cursor_js = if record_history && is_web_url {
+                            Some(build_web_cursor_inject_js(&g.settings))
+                        } else {
+                            None
+                        };
                         sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
+                        drop(g);
+                        if let Some(cjs) = cursor_js
+                            && let Some(t) = tabs.iter().find(|t| t.id == tab_id)
+                        {
+                            let _ = t.webview.evaluate_script(&cjs);
+                        }
                     }
                     save_last_session(&data, &tabs);
                 }
@@ -5442,13 +5598,7 @@ fn main() {
                                 }
                                 g.save();
                                 sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
-                                serde_json::json!({
-                                    "theme_accent": g.settings.theme_accent,
-                                    "theme_mode": g.settings.theme_mode,
-                                    "crt_enabled": g.settings.crt_enabled,
-                                    "work_mode": g.settings.work_mode,
-                                })
-                                .to_string()
+                                build_theme_json_value(&g.settings).to_string()
                             };
                             let js = format!("window.__applyTheme && window.__applyTheme({});", theme_json);
                             for t in &tabs {
@@ -5470,6 +5620,16 @@ fn main() {
                             work_mode,
                             diagnostics_remote_debugging,
                             diagnostics_chrome_user_agent,
+                            custom_accent,
+                            custom_accent_2,
+                            custom_bg,
+                            cursor_style,
+                            cursor_size,
+                            cursor_on_web,
+                            trail_style,
+                            trail_trigger,
+                            trail_intensity,
+                            trail_color,
                         } => {
                             let mut g = data.write().unwrap();
                             g.settings.adblock_enabled = adblock_enabled;
@@ -5502,24 +5662,51 @@ fn main() {
                             if let Some(ua) = diagnostics_chrome_user_agent {
                                 g.settings.diagnostics_chrome_user_agent = ua;
                             }
+                            if let Some(v) = custom_accent {
+                                g.settings.custom_accent = state::sanitize_hex_color(&v);
+                            }
+                            if let Some(v) = custom_accent_2 {
+                                g.settings.custom_accent_2 = state::sanitize_hex_color(&v);
+                            }
+                            if let Some(v) = custom_bg {
+                                g.settings.custom_bg = state::sanitize_hex_color(&v);
+                            }
+                            if let Some(v) = cursor_style {
+                                g.settings.cursor_style = state::normalize_cursor_style(&v);
+                            }
+                            if let Some(v) = cursor_size {
+                                g.settings.cursor_size = state::normalize_cursor_size(&v);
+                            }
+                            if let Some(v) = cursor_on_web {
+                                g.settings.cursor_on_web = v;
+                            }
+                            if let Some(v) = trail_style {
+                                g.settings.trail_style = state::normalize_trail_style(&v);
+                            }
+                            if let Some(v) = trail_trigger {
+                                g.settings.trail_trigger = state::normalize_trail_trigger(&v);
+                            }
+                            if let Some(v) = trail_intensity {
+                                g.settings.trail_intensity = state::normalize_trail_intensity(&v);
+                            }
+                            if let Some(v) = trail_color {
+                                g.settings.trail_color = state::normalize_trail_color(&v);
+                            }
                             g.save();
                             sync_shared_blocker(&shared_blocker, &g);
                             let ch = chrome_height(&g, find_bar_open, dl_bar_open, default_browser_bar_open);
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                             sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
-                            let theme_json = serde_json::json!({
-                                "theme_accent": g.settings.theme_accent,
-                                "theme_mode": g.settings.theme_mode,
-                                "crt_enabled": g.settings.crt_enabled,
-                                "work_mode": g.settings.work_mode,
-                            })
-                            .to_string();
+                            let theme_json = build_theme_json_value(&g.settings).to_string();
                             let js = format!("window.__applyTheme && window.__applyTheme({});", theme_json);
+                            let web_cursor_js = build_web_cursor_inject_js(&g.settings);
                             for t in &tabs {
                                 platform::refresh_adblock(&t.webview, &shared_blocker);
                                 platform::set_webview_color_scheme(&t.webview, &g.settings.theme_mode);
                                 if t.url.starts_with("grid://") {
                                     let _ = t.webview.evaluate_script(&js);
+                                } else if t.url.starts_with("http://") || t.url.starts_with("https://") {
+                                    let _ = t.webview.evaluate_script(&web_cursor_js);
                                 }
                             }
                         }
@@ -7857,6 +8044,7 @@ mod tests {
                 "user-select: none",
                 "workTrail",
                 "pointerup",
+                "/*GRID_FX_JS*/",
             ] {
                 assert!(html.contains(marker), "{name} missing parity marker `{marker}`");
             }
@@ -7875,7 +8063,13 @@ mod tests {
     fn test_chrome_html_contracts() {
         for id in [
             "btn-extensions",
+            "btn-modes",
+            "modes-panel",
+            "btn-theme-studio",
+            "theme-studio-panel",
+            "btn-search-mode",
             "btn-agent",
+            "btn-workmode",
             "pinned-exts",
             "ext-panel",
             "split-pill",
@@ -7888,6 +8082,10 @@ mod tests {
             let attr = format!("id=\"{id}\"");
             assert!(CHROME_HTML.contains(&attr), "CHROME_HTML missing {attr}");
         }
+        assert!(
+            CHROME_HTML.contains("/*GRID_FX_JS*/"),
+            "CHROME_HTML must embed /*GRID_FX_JS*/ placeholder"
+        );
         assert!(
             CHROME_HTML.contains("function closeOtherPopups("),
             "CHROME_HTML must define closeOtherPopups"
@@ -8193,6 +8391,8 @@ mod tests {
             "bg-dragging",
             "bgTrail",
             "pointerup",
+            "/*GRID_FX_JS*/",
+            "__gridFx",
             "/*ICON_DATA_URI*/",
             "/*THEME_JSON*/{}",
             "/*BOOKMARKS_JSON*/[]",
@@ -8244,6 +8444,8 @@ mod tests {
             "bg-dragging",
             "bgTrail",
             "pointerup",
+            "/*GRID_FX_JS*/",
+            "__gridFx",
             "open_split_url",
             "agent_personality",
         ] {
@@ -8298,5 +8500,29 @@ mod tests {
         )
         .unwrap();
         assert!(matches!(sp, IpcMsg::OpenSplitUrl { .. }));
+    }
+
+    #[test]
+    fn test_web_cursor_inject_js_contracts() {
+        let mut s = state::Settings::default();
+        s.cursor_style = "reticle".to_string();
+        s.cursor_size = "large".to_string();
+        s.custom_accent = "#ff6600".to_string();
+        let js = build_web_cursor_inject_js(&s);
+        assert!(js.contains("data:image/svg+xml,"));
+        assert!(js.contains("%23ff6600"));
+        assert!(js.contains("c_style_9f"));
+        assert!(js.contains("@media (hover: hover) and (pointer: fine)"));
+        assert!(!js.contains("__grid") && !js.contains("__pacbrowse"));
+
+        s.cursor_style = "system".to_string();
+        let off_js = build_web_cursor_inject_js(&s);
+        assert!(off_js.contains("e.remove()"));
+        assert!(!off_js.contains("data:image/svg+xml,"));
+
+        s.cursor_style = "cassette".to_string();
+        s.cursor_on_web = false;
+        let disabled_js = build_web_cursor_inject_js(&s);
+        assert!(disabled_js.contains("e.remove()"));
     }
 }

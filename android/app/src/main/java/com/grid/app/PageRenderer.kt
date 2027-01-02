@@ -170,6 +170,7 @@ object PageRenderer {
         rawQuery: String = "",
         readAsset: (String) -> String
     ): String {
+        val fxJs = try { readAsset("fx.js") } catch (_: Exception) { "" }
         val isArcadeOverride = page == "newtab" &&
             (rawQuery.contains("customize=pac") || rawQuery.contains("play="))
         val rawHtml = when {
@@ -188,6 +189,7 @@ object PageRenderer {
                 val pageJson = jsonForScript(JSONObject.quote(page))
                 val dataJson = jsonForScript(data.toJson().toString())
                 readAsset("internal.html")
+                    .replace("/*GRID_FX_JS*/", fxJs)
                     .replace("/*PAGE_NAME_JSON*/\"settings\"", pageJson)
                     .replace("/*BROWSER_DATA_JSON*/{}", dataJson)
                     .replace("/*DETECTED_BROWSERS_JSON*/[]", "[]")
@@ -207,6 +209,7 @@ object PageRenderer {
                 val initQJson = jsonForScript(JSONObject.quote(initialQ))
 
                 readAsset("agent.html")
+                    .replace("/*GRID_FX_JS*/", fxJs)
                     .replace("/*ICON_DATA_URI*/", "/icon.png")
                     .replace("/*THEME_JSON*/{}", themeJson)
                     .replace("/*SEARCH_STATE_JSON*/{}", searchJson)
@@ -238,6 +241,7 @@ object PageRenderer {
                 val initTJson = jsonForScript(JSONObject.quote(initialT))
 
                 readAsset("search.html")
+                    .replace("/*GRID_FX_JS*/", fxJs)
                     .replace("/*ICON_DATA_URI*/", "/icon.png")
                     .replace("/*THEME_JSON*/{}", themeJson)
                     .replace("/*BOOKMARKS_JSON*/[]", bmsJson)
@@ -276,6 +280,7 @@ object PageRenderer {
                     .toString()
 
                 readAsset("newtab.html")
+                    .replace("/*GRID_FX_JS*/", fxJs)
                     .replace("/*PACMAN_CSS*/", pacCss)
                     .replace("/*PACMAN_JS*/", pacJs)
                     .replace("/*INVADERS_JS*/", invadersJs)
