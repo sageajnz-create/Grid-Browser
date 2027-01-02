@@ -1136,7 +1136,7 @@
                 <div class="row row-mobile-stack">
                     <div style="flex:1">
                         <div class="row-label">Agent Mode &amp; Synthesis Engine</div>
-                        <div class="row-desc">Choose default depth, research focus, or optionally connect Gemini, OpenAI, Anthropic, or local Ollama.</div>
+                        <div class="row-desc">Choose default depth, research focus, or connect Muse, Gemini, Perplexity, ChatGPT, Claude, or local Ollama.</div>
                     </div>
                     <div style="display:flex;flex-direction:column;gap:8px;width:315px;max-width:100%">
                         <select id="set-agent-mode">
@@ -1153,6 +1153,7 @@
                         </select>
                         <select id="set-agent-provider">
                             <option value="auto" ${(!DATA.search || !DATA.search.agent_provider || DATA.search.agent_provider === 'auto') ? 'selected' : ''}>Engine: Auto (Connected / Key / Native)</option>
+                            <option value="web:muse" ${(DATA.search && DATA.search.agent_provider === 'web:muse') ? 'selected' : ''}>Muse by Meta (Signed-in Web)</option>
                             <option value="web:gemini" ${(DATA.search && DATA.search.agent_provider === 'web:gemini') ? 'selected' : ''}>Google Gemini (Signed-in Web)</option>
                             <option value="web:perplexity" ${(DATA.search && DATA.search.agent_provider === 'web:perplexity') ? 'selected' : ''}>Perplexity (Signed-in Web)</option>
                             <option value="web:chatgpt" ${(DATA.search && DATA.search.agent_provider === 'web:chatgpt') ? 'selected' : ''}>ChatGPT (Signed-in Web)</option>

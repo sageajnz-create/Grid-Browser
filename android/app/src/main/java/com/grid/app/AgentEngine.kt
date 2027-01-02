@@ -270,10 +270,10 @@ object GridAgentEngine {
                     "who are you", "what can you do", "help", "thanks", "thank you"
                 )
             ) {
-                return "### Hi — I'm Grid Agent\n\nI can run fast cited web research right out of the box with zero setup. For creative writing (poems, stories, drafting) and full chat reasoning, connect your existing **Google Gemini**, **Perplexity**, **ChatGPT**, or **Claude** account — or add an API key / Ollama endpoint — in **⚙ Engine**."
+                return "### Hi — I'm Grid Agent\n\nI can run fast cited web research right out of the box with zero setup. For creative writing (poems, stories, drafting), multi-step agent tasks, and full chat reasoning, connect your existing **Muse**, **Google Gemini**, **Perplexity**, **ChatGPT**, or **Claude** account — or add an API key / Ollama endpoint — in **⚙ Engine**."
             }
             return if (normFocus == "writing" || isCreativeOrConversational(query)) {
-                "### Connect an AI Account for Creative Generation\n\nGrid's built-in Native mode is a live web-research synthesizer and cannot compose original creative pieces like poems or stories on its own.\n\nOpen **⚙ Engine** above to sign in to your existing **Google Gemini**, **Perplexity**, **ChatGPT**, or **Claude** account (no API key needed) — or configure a Gemini / OpenAI / Anthropic key or local Ollama endpoint — and try *\"${query.trim()}\"* again."
+                "### Connect an AI Account for Creative Generation\n\nGrid's built-in Native mode is a live web-research synthesizer and cannot compose original creative pieces like poems or stories on its own.\n\nOpen **⚙ Engine** above to sign in to your existing **Muse**, **Google Gemini**, **Perplexity**, **ChatGPT**, or **Claude** account (no API key needed) — or configure a Gemini / OpenAI / Anthropic key or local Ollama endpoint — and try *\"${query.trim()}\"* again."
             } else {
                 "No readable web sources were returned for *\"${query.trim()}\"*. Try rephrasing the query or switching Focus to **All**."
             }

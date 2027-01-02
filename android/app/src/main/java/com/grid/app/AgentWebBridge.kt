@@ -18,7 +18,7 @@ import java.util.Locale
 /**
  * Pure-Kotlin helper & hidden worker WebView bridge mirroring `src/agent_web.rs`.
  * Uses the user's authenticated browser session cookies (via shared Android CookieManager)
- * to query Google Gemini, Perplexity, ChatGPT, or Claude and stream Markdown answers back
+ * to query Muse, Google Gemini, Perplexity, ChatGPT, or Claude and stream Markdown answers back
  * to `grid://agent`. Never bypasses sign-in or human-verification gates.
  */
 class AgentWebBridge(
@@ -34,7 +34,8 @@ class AgentWebBridge(
         GEMINI("web:gemini", "Google Gemini (Web)", "https://gemini.google.com/app"),
         PERPLEXITY("web:perplexity", "Perplexity (Web)", "https://www.perplexity.ai/"),
         CHATGPT("web:chatgpt", "ChatGPT (Web)", "https://chatgpt.com/"),
-        CLAUDE("web:claude", "Claude (Web)", "https://claude.ai/new");
+        CLAUDE("web:claude", "Claude (Web)", "https://claude.ai/new"),
+        MUSE("web:muse", "Muse (Web)", "https://muse.ai/");
 
         fun queryUrl(prompt: String): String {
             val enc = GridSearchEngine.urlEncode(prompt)
@@ -43,6 +44,7 @@ class AgentWebBridge(
                 CHATGPT -> "https://chatgpt.com/?q=$enc"
                 CLAUDE -> "https://claude.ai/new?q=$enc"
                 GEMINI -> "https://gemini.google.com/app"
+                MUSE -> "https://muse.ai/"
             }
         }
 
@@ -52,6 +54,7 @@ class AgentWebBridge(
                 "web:perplexity" -> PERPLEXITY
                 "web:chatgpt" -> CHATGPT
                 "web:claude" -> CLAUDE
+                "web:muse" -> MUSE
                 else -> null
             }
 
@@ -60,6 +63,11 @@ class AgentWebBridge(
                 return listOf(
                     "accounts.google.com",
                     "auth.openai.com",
+                    "auth.meta.com",
+                    "accountscenter.meta.com",
+                    "facebook.com/login",
+                    "instagram.com/accounts/login",
+                    "meta.com/login",
                     "auth0.com",
                     "challenges.cloudflare.com",
                     "/login",
@@ -107,7 +115,8 @@ class AgentWebBridge(
                     val u = url.orEmpty()
                     if (u.isEmpty() || u == "about:blank") return
                     val job = activeJob ?: return
-                    if (System.currentTimeMillis() - job.startedAtMs > 55_000L) {
+                    val timeoutMs = if (job.provider == WebAiProvider.MUSE) 85_000L else 55_000L
+                    if (System.currentTimeMillis() - job.startedAtMs > timeoutMs) {
                         activeJob = null
                         job.onEvent(
                             JSONObject()
@@ -188,10 +197,10 @@ class AgentWebBridge(
                 if (kind == "delta") {
                     job.gotDelta = true
                 }
-                if (kind == "done" || kind == "error" || kind == "auth_required") {
+                if (kind == "done" || kind == "error" || kind == "auth_required" || kind == "approval_required") {
                     activeJob = null
                 }
-                if (kind == "done") {
+                if (kind == "done" || kind == "approval_required") {
                     onConnected(job.provider.id)
                 }
                 obj.remove("req_id")
@@ -218,16 +227,31 @@ class AgentWebBridge(
             return null
         }
 
+        fun formatMuseActionDirective(action: String): String? = when (action.trim().lowercase(Locale.US)) {
+            "side_chat" -> "[Muse Side Chat: treat this as a focused, branched sub-topic separate from the main chat thread.]"
+            "task" -> "[Muse Background Goal / Task: turn this into a Goal -> Plan -> Check-in -> Action workflow, execute steps autonomously, and pause for explicit approval before any external or irreversible action.]"
+            "vm" -> "[Muse Secure VM: use the Muse Secure VM browser/computer environment to browse, inspect, or execute this web task and report progress and results.]"
+            "connector" -> "[Muse Connectors: use my enabled app/MCP connectors (Email, Calendar, Notion, Dropbox, Instagram, Facebook, Zapier, etc.) as needed and request explicit approval before sending, modifying, or purchasing.]"
+            "memory" -> "[Muse Memory: inspect, save, update, or forget items in my Muse Memory (MUSE-Mem) as requested.]"
+            "artifact" -> "[Muse Artifact: produce a clean, structured artifact such as a plan, table, schedule, checklist, or document.]"
+            "feed" -> "[Muse Feed: summarize proactive updates, ongoing goal progress, and highlights from my Feed.]"
+            "ideas" -> "[Muse Ideas: surface proactive suggestions, creative proposals, and recommended next actions based on my ongoing goals and context.]"
+            "approvals" -> "[Muse Approvals & Activity: summarize any pending Sentinel approval requests and recent agent activity logs.]"
+            else -> null
+        }
+
         fun formatWebPrompt(
             query: String,
             mode: String,
             focus: String,
             history: List<GridAgentEngine.HistoryTurn>,
             pageContext: GridAgentEngine.PageContext?,
-            personality: String = "balanced"
+            personality: String = "balanced",
+            museAction: String = ""
         ): String {
             val q = query.trim()
             val parts = mutableListOf<String>()
+            formatMuseActionDirective(museAction)?.let { parts.add(it) }
             val tone = when (personality.trim().lowercase(Locale.US)) {
                 "friendly" -> "[Style: warm, friendly, conversational — open naturally, e.g. 'Here's ...']"
                 "creative" -> "[Style: vivid, imaginative, expressive]"
@@ -286,10 +310,10 @@ class AgentWebBridge(
   const PROMPT = $promptJson;
   const MODE = $modeJson;
   const START_TS = Date.now();
-  const HARD_TIMEOUT_MS = 45000;
+  const HARD_TIMEOUT_MS = (PROV_ID === 'web:muse') ? 75000 : 45000;
   if (document.documentElement && document.documentElement.dataset.agJob === REQ_ID) return;
   if (document.documentElement) document.documentElement.dataset.agJob = REQ_ID;
-  let stopped = false, submitted = false, submitAttempts = 0, lastSubmitTs = 0, baselineCount = 0, lastMd = '', stableTicks = 0;
+  let stopped = false, submitted = false, submitAttempts = 0, lastSubmitTs = 0, baselineCount = 0, baselineLastText = '', lastMd = '', stableTicks = 0;
   let steps = ['Connected to ' + PROV_LABEL];
   let lastStepSent = '';
   function send(payload) {
@@ -313,12 +337,28 @@ class AgentWebBridge(
     if (PROV_ID === 'web:gemini') return document.querySelector('div.ql-editor[contenteditable="true"], rich-textarea [contenteditable="true"], [role="textbox"][contenteditable="true"]');
     if (PROV_ID === 'web:chatgpt') return document.querySelector('#prompt-textarea, div[contenteditable="true"][id*="prompt"], [contenteditable="true"]');
     if (PROV_ID === 'web:claude') return document.querySelector('.ProseMirror[contenteditable="true"], div[contenteditable="true"]');
+    if (PROV_ID === 'web:muse') return document.querySelector('[data-testid*="composer"] [contenteditable="true"], [data-testid*="chat-input"] [contenteditable="true"], [data-testid*="composer"] textarea, [data-testid*="chat-input"] textarea, textarea[placeholder*="Muse" i], textarea[placeholder*="Ask" i], textarea[placeholder*="Message" i], textarea[placeholder*="Goal" i], div.ProseMirror[contenteditable="true"], div[data-lexical-editor="true"][contenteditable="true"], [role="textbox"][contenteditable="true"], main textarea, form textarea, main [contenteditable="true"]');
     return document.querySelector('textarea[placeholder], div[contenteditable="true"]');
   }
   function getSendButton() {
     if (PROV_ID === 'web:gemini') return document.querySelector('button[aria-label*="Send"], button.send-button, button[data-test-id="send-button"]');
     if (PROV_ID === 'web:chatgpt') return document.querySelector('button[data-testid="send-button"], button[aria-label*="Send"]');
     if (PROV_ID === 'web:claude') return document.querySelector('button[aria-label*="Send"], button[type="submit"]');
+    if (PROV_ID === 'web:muse') {
+      const direct = document.querySelector('button[data-testid*="send" i], button[aria-label*="Send" i], button[aria-label*="Submit" i], [data-testid*="composer"] button[type="submit"], form button[type="submit"]');
+      if (direct) return direct;
+      const comp = getComposer();
+      const box = comp && (comp.closest('form') || comp.closest('[data-testid*="composer"]') || comp.parentElement);
+      if (box) {
+        const btns = Array.from(box.querySelectorAll('button')).filter(b => {
+          if (isBtnDisabled(b)) return false;
+          const lbl = ((b.getAttribute('aria-label') || '') + ' ' + (b.innerText || '')).trim();
+          return !/attach|upload|voice|mic|record|menu|close|cancel|stop/i.test(lbl);
+        });
+        if (btns.length > 0) return btns[btns.length - 1];
+      }
+      return null;
+    }
     return document.querySelector('button[aria-label*="Submit"], button[aria-label*="Send"], button[type="submit"]');
   }
   function isBtnDisabled(btn) {
@@ -328,17 +368,52 @@ class AgentWebBridge(
     if (PROV_ID === 'web:gemini') return Array.from(document.querySelectorAll('model-response message-content .markdown, model-response .markdown, message-content .markdown, model-response message-content'));
     if (PROV_ID === 'web:chatgpt') return Array.from(document.querySelectorAll('[data-message-author-role="assistant"] .markdown, [data-message-author-role="assistant"]'));
     if (PROV_ID === 'web:claude') return Array.from(document.querySelectorAll('[data-is-streaming] .font-claude-message, .font-claude-message, .font-claude-response'));
+    if (PROV_ID === 'web:muse') {
+      const primary = Array.from(document.querySelectorAll('[data-testid*="assistant-message"], [data-testid*="agent-message"], [data-message-author-role="assistant"], [data-role="assistant"], [data-sender="assistant"], [data-sender="muse"]'));
+      if (primary.length > 0) return primary;
+      const secondary = Array.from(document.querySelectorAll('[data-testid*="message"]:not([data-testid*="user"]) .prose, [data-testid*="message"]:not([data-testid*="user"]) .markdown'));
+      if (secondary.length > 0) return secondary;
+      const fallback = Array.from(document.querySelectorAll('main article, main [role="article"], main .prose, main .markdown')).filter(el => {
+        const role = (el.getAttribute('data-role') || el.getAttribute('data-author') || '').toLowerCase();
+        const tid = (el.getAttribute('data-testid') || '').toLowerCase();
+        return role !== 'user' && !tid.includes('user');
+      });
+      return fallback.filter(el => !fallback.some(other => other !== el && other.contains(el)));
+    }
     const ansBlocks = Array.from(document.querySelectorAll('main [data-testid*="answer"], [data-testid*="answer"]'));
     if (ansBlocks.length > 0) return ansBlocks;
     const rawProse = Array.from(document.querySelectorAll('main .prose, .prose, [class*="prose"]'));
     return rawProse.filter(el => !rawProse.some(other => other !== el && other.contains(el)));
+  }
+  function detectMuseApproval() {
+    if (PROV_ID !== 'web:muse') return null;
+    const boxes = Array.from(document.querySelectorAll('[data-testid*="approval" i], [class*="approval" i], [role="alertdialog"], [role="dialog"]'));
+    for (const box of boxes) {
+      if (!box || box.offsetParent === null) continue;
+      const btns = Array.from(box.querySelectorAll('button'));
+      const hasApprove = btns.some(b => /^(approve|allow once|always allow|confirm)$/i.test((b.innerText || b.getAttribute('aria-label') || '').trim()));
+      const hasDeny = btns.some(b => /^(deny|reject|decline|cancel)$/i.test((b.innerText || b.getAttribute('aria-label') || '').trim()));
+      if (hasApprove && hasDeny) {
+        return (box.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 360) || 'Muse paused and requested your approval before continuing.';
+      }
+    }
+    return null;
+  }
+  function extractMuseStatusStep() {
+    if (PROV_ID !== 'web:muse') return '';
+    const els = Array.from(document.querySelectorAll('[data-testid*="status" i], [data-testid*="tool" i], [data-testid*="step" i], [aria-live="polite"]'));
+    for (let i = els.length - 1; i >= 0; i--) {
+      const txt = (els[i].innerText || '').replace(/\s+/g, ' ').trim();
+      if (txt.length >= 6 && txt.length <= 110) return txt;
+    }
+    return '';
   }
   function isStreaming() {
     return !!document.querySelector('.result-streaming, [data-is-streaming="true"], button[aria-label*="Stop"], button[data-testid="stop-button"], mat-icon[fonticon="stop"], mat-progress-bar, [aria-busy="true"]');
   }
   function checkGate() {
     const href = (location.href || '').toLowerCase();
-    if (href.includes('accounts.google.com') || href.includes('auth.openai.com') || href.includes('auth0.com') || href.includes('challenges.cloudflare.com') || href.includes('/login') || href.includes('/signin') || href.includes('/sign-in')) {
+    if (href.includes('accounts.google.com') || href.includes('auth.openai.com') || href.includes('auth.meta.com') || href.includes('accountscenter.meta.com') || href.includes('facebook.com/login') || href.includes('instagram.com/accounts/login') || href.includes('meta.com/login') || href.includes('auth0.com') || href.includes('challenges.cloudflare.com') || href.includes('/login') || href.includes('/signin') || href.includes('/sign-in')) {
       authRequired('Sign-in or verification required on ' + PROV_LABEL + '.'); return true;
     }
     if (document.querySelector('.cf-turnstile, iframe[src*="challenges.cloudflare.com"], iframe[src*="recaptcha"], #challenge-running')) {
@@ -347,6 +422,9 @@ class AgentWebBridge(
     const bt = ((document.body && document.body.innerText) || '').slice(0, 1200).toLowerCase();
     if (bt.includes('verify you are human') || bt.includes('just a moment...') || (bt.includes('sign in to continue') && !getComposer())) {
       authRequired('Please sign in or verify on ' + PROV_LABEL + ' to continue.'); return true;
+    }
+    if (PROV_ID === 'web:muse' && (Date.now() - START_TS > 3500) && !getComposer() && ((document.documentElement && document.documentElement.getAttribute('data-hatch-initial-trace-policy') === 'hatch.login') || (bt.includes('log in') && bt.includes('muse') && getResponseNodes().length === 0))) {
+      authRequired('Please sign in to Muse (muse.ai) in a Grid tab to use your account.'); return true;
     }
     return false;
   }
@@ -410,7 +488,7 @@ class AgentWebBridge(
       if (out.length >= 10) break;
       try {
         const href = a.href || '', u = new URL(href), dom = u.hostname.replace(/^www\./, '').toLowerCase();
-        if (!dom || dom === curHost || dom.includes('google.com/url') || dom.includes('openai.com') || dom.includes('anthropic.com') || dom.includes('perplexity.ai')) continue;
+        if (!dom || dom === curHost || dom.includes('google.com/url') || dom.includes('openai.com') || dom.includes('anthropic.com') || dom.includes('perplexity.ai') || dom.includes('muse.ai')) continue;
         if (seen.has(href)) continue; seen.add(href);
         out.push({ idx: out.length + 1, title: (a.innerText || a.getAttribute('title') || dom).trim().slice(0, 120) || dom, url: href, domain: dom, snippet: '' });
       } catch (_) {}
@@ -444,15 +522,29 @@ class AgentWebBridge(
         return;
       }
       const c = getComposer(); if (!c) return;
-      baselineCount = getResponseNodes().length;
+      const existingNodes = getResponseNodes();
+      baselineCount = existingNodes.length;
+      baselineLastText = existingNodes.length ? (existingNodes[existingNodes.length - 1].innerText || '').trim() : '';
       insertText(c, PROMPT);
       setTimeout(() => { const b = getSendButton(); if (!isBtnDisabled(b)) b.click(); else pressEnter(c); }, 220);
       submitted = true; submitAttempts = 1; lastSubmitTs = Date.now(); emitStep('Sent prompt to ' + PROV_LABEL + '...');
       return;
     }
+    if (PROV_ID === 'web:muse') {
+      const approvalSummary = detectMuseApproval();
+      if (approvalSummary) {
+        stopped = true; clearInterval(timer);
+        send({ kind: 'approval_required', provider: PROV_ID, label: PROV_LABEL, url: location.href || LOGIN_URL, summary: approvalSummary, answer_md: lastMd, steps });
+        return;
+      }
+      const museStep = extractMuseStatusStep();
+      if (museStep) emitStep('Muse: ' + museStep);
+    }
     const nodes = getResponseNodes();
     const streaming = isStreaming();
-    if (nodes.length <= baselineCount && !(PROV_ID !== 'web:gemini' && nodes.length > 0)) {
+    const latestText = nodes.length ? (nodes[nodes.length - 1].innerText || '').trim() : '';
+    const hasNewResponse = nodes.length > baselineCount || (PROV_ID === 'web:muse' && nodes.length > 0 && latestText !== baselineLastText) || (PROV_ID !== 'web:gemini' && PROV_ID !== 'web:muse' && nodes.length > 0);
+    if (!hasNewResponse) {
       if (!streaming && submitAttempts < 3 && (Date.now() - lastSubmitTs) > 1400) {
         const c = getComposer();
         if (c && (c.value || c.innerText || '').trim()) {

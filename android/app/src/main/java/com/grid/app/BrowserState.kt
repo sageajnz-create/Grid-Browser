@@ -457,7 +457,7 @@ data class SearchState(
                 }
             }
             val agentConnected = mutableListOf<String>()
-            val validWeb = setOf("web:gemini", "web:perplexity", "web:chatgpt", "web:claude")
+            val validWeb = setOf("web:gemini", "web:perplexity", "web:chatgpt", "web:claude", "web:muse")
             obj.optJSONArray("agent_connected_accounts")?.let { arr ->
                 for (i in 0 until arr.length()) {
                     val v = arr.optString(i).trim().lowercase(Locale.US)
@@ -469,7 +469,7 @@ data class SearchState(
                 it in setOf("all", "academic", "code", "news", "discussions", "writing")
             } ?: "all"
             val aProv = obj.optString("agent_provider", "auto").trim().lowercase(Locale.US).takeIf {
-                it in setOf("auto", "native", "gemini", "openai", "anthropic", "ollama", "web:gemini", "web:perplexity", "web:chatgpt", "web:claude")
+                it in setOf("auto", "native", "gemini", "openai", "anthropic", "ollama", "web:gemini", "web:perplexity", "web:chatgpt", "web:claude", "web:muse")
             } ?: "auto"
             val aPers = obj.optString("agent_personality", "balanced").trim().lowercase(Locale.US).takeIf {
                 it in setOf("balanced", "friendly", "creative", "concise", "technical")
@@ -817,6 +817,7 @@ class BrowserData(
         "web:perplexity", "perplexity" -> "web:perplexity"
         "web:chatgpt", "chatgpt" -> "web:chatgpt"
         "web:claude", "claude" -> "web:claude"
+        "web:muse", "muse" -> "web:muse"
         else -> null
     }
 

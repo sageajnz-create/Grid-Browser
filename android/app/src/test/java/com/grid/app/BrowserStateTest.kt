@@ -183,16 +183,23 @@ class BrowserStateTest {
         data.connectAgentAccount("web:gemini")
         data.connectAgentAccount("web:gemini")
         data.connectAgentAccount("perplexity")
+        data.connectAgentAccount("muse")
+        data.connectAgentAccount("web:muse")
         data.connectAgentAccount("invalid:nope")
         data.search.agentPersonality = "creative"
-        assertEquals(listOf("web:gemini", "web:perplexity"), data.search.agentConnectedAccounts)
+        assertEquals(listOf("web:gemini", "web:perplexity", "web:muse"), data.search.agentConnectedAccounts)
 
         val roundTrip = SearchState.fromJson(data.search.toJson())
-        assertEquals(listOf("web:gemini", "web:perplexity"), roundTrip.agentConnectedAccounts)
+        assertEquals(listOf("web:gemini", "web:perplexity", "web:muse"), roundTrip.agentConnectedAccounts)
         assertEquals("creative", roundTrip.agentPersonality)
 
         data.search.agentProvider = "web:gemini"
         data.disconnectAgentAccount("web:gemini")
+        assertEquals(listOf("web:perplexity", "web:muse"), data.search.agentConnectedAccounts)
+        assertEquals("auto", data.search.agentProvider)
+
+        data.search.agentProvider = "web:muse"
+        data.disconnectAgentAccount("muse")
         assertEquals(listOf("web:perplexity"), data.search.agentConnectedAccounts)
         assertEquals("auto", data.search.agentProvider)
     }

@@ -7,6 +7,7 @@ pub enum WebAiProvider {
     Perplexity,
     ChatGpt,
     Claude,
+    Muse,
 }
 
 impl WebAiProvider {
@@ -16,6 +17,7 @@ impl WebAiProvider {
             "web:perplexity" => Some(Self::Perplexity),
             "web:chatgpt" => Some(Self::ChatGpt),
             "web:claude" => Some(Self::Claude),
+            "web:muse" => Some(Self::Muse),
             _ => None,
         }
     }
@@ -26,6 +28,7 @@ impl WebAiProvider {
             Self::Perplexity => "web:perplexity",
             Self::ChatGpt => "web:chatgpt",
             Self::Claude => "web:claude",
+            Self::Muse => "web:muse",
         }
     }
 
@@ -35,6 +38,7 @@ impl WebAiProvider {
             Self::Perplexity => "Perplexity (Web)",
             Self::ChatGpt => "ChatGPT (Web)",
             Self::Claude => "Claude (Web)",
+            Self::Muse => "Muse (Web)",
         }
     }
 
@@ -44,6 +48,7 @@ impl WebAiProvider {
             Self::Perplexity => "https://www.perplexity.ai/",
             Self::ChatGpt => "https://chatgpt.com/",
             Self::Claude => "https://claude.ai/new",
+            Self::Muse => "https://muse.ai/",
         }
     }
 
@@ -54,6 +59,7 @@ impl WebAiProvider {
             Self::ChatGpt => format!("https://chatgpt.com/?q={enc}"),
             Self::Claude => format!("https://claude.ai/new?q={enc}"),
             Self::Gemini => "https://gemini.google.com/app".to_string(),
+            Self::Muse => "https://muse.ai/".to_string(),
         }
     }
 
@@ -62,6 +68,11 @@ impl WebAiProvider {
         [
             "accounts.google.com",
             "auth.openai.com",
+            "auth.meta.com",
+            "accountscenter.meta.com",
+            "facebook.com/login",
+            "instagram.com/accounts/login",
+            "meta.com/login",
             "auth0.com",
             "challenges.cloudflare.com",
             "/login",
@@ -91,16 +102,54 @@ pub fn resolve_web_provider(
     None
 }
 
-pub fn format_web_prompt(
+pub fn format_muse_action_directive(action: &str) -> Option<&'static str> {
+    match action.trim().to_ascii_lowercase().as_str() {
+        "side_chat" => Some("[Muse Side Chat: treat this as a focused, branched sub-topic separate from the main chat thread.]"),
+        "task" => Some("[Muse Background Goal / Task: turn this into a Goal -> Plan -> Check-in -> Action workflow, execute steps autonomously, and pause for explicit approval before any external or irreversible action.]"),
+        "vm" => Some("[Muse Secure VM: use the Muse Secure VM browser/computer environment to browse, inspect, or execute this web task and report progress and results.]"),
+        "connector" => Some("[Muse Connectors: use my enabled app/MCP connectors (Email, Calendar, Notion, Dropbox, Instagram, Facebook, Zapier, etc.) as needed and request explicit approval before sending, modifying, or purchasing.]"),
+        "memory" => Some("[Muse Memory: inspect, save, update, or forget items in my Muse Memory (MUSE-Mem) as requested.]"),
+        "artifact" => Some("[Muse Artifact: produce a clean, structured artifact such as a plan, table, schedule, checklist, or document.]"),
+        "feed" => Some("[Muse Feed: summarize proactive updates, ongoing goal progress, and highlights from my Feed.]"),
+        "ideas" => Some("[Muse Ideas: surface proactive suggestions, creative proposals, and recommended next actions based on my ongoing goals and context.]"),
+        "approvals" => Some("[Muse Approvals & Activity: summarize any pending Sentinel approval requests and recent agent activity logs.]"),
+        _ => None,
+    }
+}
+
+pub fn muse_action_step_label(action: &str) -> &'static str {
+    match action.trim().to_ascii_lowercase().as_str() {
+        "side_chat" => "Opening Muse Side Chat...",
+        "task" => "Delegating background goal to Muse...",
+        "vm" => "Running task in Muse Secure VM...",
+        "connector" => "Running Muse Connector workflow...",
+        "memory" => "Accessing Muse Memory (MUSE-Mem)...",
+        "artifact" => "Generating Muse Artifact...",
+        "feed" => "Querying Muse Feed...",
+        "ideas" => "Gathering Muse Ideas...",
+        "approvals" => "Checking Muse Sentinel approvals...",
+        _ => "Connecting to Muse (Web)...",
+    }
+}
+
+#[allow(clippy::too_many_arguments)]
+pub fn format_web_prompt_for_provider(
+    provider: WebAiProvider,
     query: &str,
     mode: &str,
     focus: &str,
     personality: &str,
+    muse_action: &str,
     history: &[AgentHistoryTurn],
     page_context: Option<&AgentPageContext>,
 ) -> String {
     let q = query.trim();
     let mut parts: Vec<String> = Vec::new();
+    if provider == WebAiProvider::Muse
+        && let Some(d) = format_muse_action_directive(muse_action)
+    {
+        parts.push(d.to_string());
+    }
     let tone = match personality.trim().to_ascii_lowercase().as_str() {
         "friendly" => Some("[Style: warm, friendly, conversational — open naturally, e.g. 'Here's ...']"),
         "creative" => Some("[Style: vivid, imaginative, expressive]"),
@@ -155,6 +204,26 @@ pub fn format_web_prompt(
     parts.join("\n\n")
 }
 
+pub fn format_web_prompt(
+    query: &str,
+    mode: &str,
+    focus: &str,
+    personality: &str,
+    history: &[AgentHistoryTurn],
+    page_context: Option<&AgentPageContext>,
+) -> String {
+    format_web_prompt_for_provider(
+        WebAiProvider::Gemini,
+        query,
+        mode,
+        focus,
+        personality,
+        "",
+        history,
+        page_context,
+    )
+}
+
 pub fn build_runner_script(
     req_id: &str,
     provider: WebAiProvider,
@@ -177,7 +246,7 @@ pub fn build_runner_script(
   const PROMPT = {prompt_json};
   const MODE = {mode_json};
   const START_TS = Date.now();
-  const HARD_TIMEOUT_MS = 45000;
+  const HARD_TIMEOUT_MS = (PROV_ID === 'web:muse') ? 75000 : 45000;
   if (document.documentElement && document.documentElement.dataset.agJob === REQ_ID) return;
   if (document.documentElement) document.documentElement.dataset.agJob = REQ_ID;
   let stopped = false;
@@ -185,6 +254,7 @@ pub fn build_runner_script(
   let submitAttempts = 0;
   let lastSubmitTs = 0;
   let baselineCount = 0;
+  let baselineLastText = '';
   let lastMd = '';
   let stableTicks = 0;
   let steps = ['Connected to ' + PROV_LABEL];
@@ -225,6 +295,11 @@ pub fn build_runner_script(
     if (
       href.includes('accounts.google.com') ||
       href.includes('auth.openai.com') ||
+      href.includes('auth.meta.com') ||
+      href.includes('accountscenter.meta.com') ||
+      href.includes('facebook.com/login') ||
+      href.includes('instagram.com/accounts/login') ||
+      href.includes('meta.com/login') ||
       href.includes('auth0.com') ||
       href.includes('challenges.cloudflare.com') ||
       href.includes('/login') ||
@@ -247,6 +322,18 @@ pub fn build_runner_script(
       authRequired('Please sign in or verify on ' + PROV_LABEL + ' to use your account.');
       return true;
     }}
+    if (
+      PROV_ID === 'web:muse' &&
+      (Date.now() - START_TS > 3500) &&
+      !getComposer() &&
+      (
+        (document.documentElement && document.documentElement.getAttribute('data-hatch-initial-trace-policy') === 'hatch.login') ||
+        (bodyText.includes('log in') && bodyText.includes('muse') && getResponseNodes().length === 0)
+      )
+    ) {{
+      authRequired('Please sign in to Muse (muse.ai) in a Grid tab to use your account.');
+      return true;
+    }}
     return false;
   }}
 
@@ -259,6 +346,15 @@ pub fn build_runner_script(
     }}
     if (PROV_ID === 'web:claude') {{
       return document.querySelector('.ProseMirror[contenteditable="true"], div[contenteditable="true"]');
+    }}
+    if (PROV_ID === 'web:muse') {{
+      return document.querySelector(
+        '[data-testid*="composer"] [contenteditable="true"], [data-testid*="chat-input"] [contenteditable="true"], ' +
+        '[data-testid*="composer"] textarea, [data-testid*="chat-input"] textarea, ' +
+        'textarea[placeholder*="Muse" i], textarea[placeholder*="Ask" i], textarea[placeholder*="Message" i], textarea[placeholder*="Goal" i], ' +
+        'div.ProseMirror[contenteditable="true"], div[data-lexical-editor="true"][contenteditable="true"], ' +
+        '[role="textbox"][contenteditable="true"], main textarea, form textarea, main [contenteditable="true"]'
+      );
     }}
     return document.querySelector('textarea[placeholder], div[contenteditable="true"]');
   }}
@@ -273,6 +369,21 @@ pub fn build_runner_script(
     if (PROV_ID === 'web:claude') {{
       return document.querySelector('button[aria-label*="Send"], button[type="submit"]');
     }}
+    if (PROV_ID === 'web:muse') {{
+      const direct = document.querySelector('button[data-testid*="send" i], button[aria-label*="Send" i], button[aria-label*="Submit" i], [data-testid*="composer"] button[type="submit"], form button[type="submit"]');
+      if (direct) return direct;
+      const comp = getComposer();
+      const box = comp && (comp.closest('form') || comp.closest('[data-testid*="composer"]') || comp.parentElement);
+      if (box) {{
+        const btns = Array.from(box.querySelectorAll('button')).filter(b => {{
+          if (isBtnDisabled(b)) return false;
+          const lbl = ((b.getAttribute('aria-label') || '') + ' ' + (b.innerText || '')).trim();
+          return !/attach|upload|voice|mic|record|menu|close|cancel|stop/i.test(lbl);
+        }});
+        if (btns.length > 0) return btns[btns.length - 1];
+      }}
+      return null;
+    }}
     return document.querySelector('button[aria-label*="Submit"], button[aria-label*="Send"], button[type="submit"]');
   }}
 
@@ -286,10 +397,48 @@ pub fn build_runner_script(
     if (PROV_ID === 'web:claude') {{
       return Array.from(document.querySelectorAll('[data-is-streaming] .font-claude-message, .font-claude-message, .font-claude-response'));
     }}
+    if (PROV_ID === 'web:muse') {{
+      const primary = Array.from(document.querySelectorAll('[data-testid*="assistant-message"], [data-testid*="agent-message"], [data-message-author-role="assistant"], [data-role="assistant"], [data-sender="assistant"], [data-sender="muse"]'));
+      if (primary.length > 0) return primary;
+      const secondary = Array.from(document.querySelectorAll('[data-testid*="message"]:not([data-testid*="user"]) .prose, [data-testid*="message"]:not([data-testid*="user"]) .markdown'));
+      if (secondary.length > 0) return secondary;
+      const fallback = Array.from(document.querySelectorAll('main article, main [role="article"], main .prose, main .markdown')).filter(el => {{
+        const role = (el.getAttribute('data-role') || el.getAttribute('data-author') || '').toLowerCase();
+        const tid = (el.getAttribute('data-testid') || '').toLowerCase();
+        return role !== 'user' && !tid.includes('user');
+      }});
+      return fallback.filter(el => !fallback.some(other => other !== el && other.contains(el)));
+    }}
     const ansBlocks = Array.from(document.querySelectorAll('main [data-testid*="answer"], [data-testid*="answer"]'));
     if (ansBlocks.length > 0) return ansBlocks;
     const rawProse = Array.from(document.querySelectorAll('main .prose, .prose, [class*="prose"]'));
     return rawProse.filter(el => !rawProse.some(other => other !== el && other.contains(el)));
+  }}
+
+  function detectMuseApproval() {{
+    if (PROV_ID !== 'web:muse') return null;
+    const boxes = Array.from(document.querySelectorAll('[data-testid*="approval" i], [class*="approval" i], [role="alertdialog"], [role="dialog"]'));
+    for (const box of boxes) {{
+      if (!box || box.offsetParent === null) continue;
+      const btns = Array.from(box.querySelectorAll('button'));
+      const hasApprove = btns.some(b => /^(approve|allow once|always allow|confirm)$/i.test((b.innerText || b.getAttribute('aria-label') || '').trim()));
+      const hasDeny = btns.some(b => /^(deny|reject|decline|cancel)$/i.test((b.innerText || b.getAttribute('aria-label') || '').trim()));
+      if (hasApprove && hasDeny) {{
+        const summary = (box.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 360) || 'Muse paused and requested your approval before continuing.';
+        return summary;
+      }}
+    }}
+    return null;
+  }}
+
+  function extractMuseStatusStep() {{
+    if (PROV_ID !== 'web:muse') return '';
+    const els = Array.from(document.querySelectorAll('[data-testid*="status" i], [data-testid*="tool" i], [data-testid*="step" i], [aria-live="polite"]'));
+    for (let i = els.length - 1; i >= 0; i--) {{
+      const txt = (els[i].innerText || '').replace(/\s+/g, ' ').trim();
+      if (txt.length >= 6 && txt.length <= 110) return txt;
+    }}
+    return '';
   }}
 
   function isStreaming() {{
@@ -408,7 +557,7 @@ pub fn build_runner_script(
       try {{
         const u = new URL(href);
         const dom = u.hostname.replace(/^www\./, '').toLowerCase();
-        if (!dom || dom === curHost || dom.includes('google.com/url') || dom.includes('openai.com') || dom.includes('anthropic.com') || dom.includes('perplexity.ai')) continue;
+        if (!dom || dom === curHost || dom.includes('google.com/url') || dom.includes('openai.com') || dom.includes('anthropic.com') || dom.includes('perplexity.ai') || dom.includes('muse.ai')) continue;
         if (seen.has(href)) continue;
         seen.add(href);
         const title = (a.innerText || a.getAttribute('title') || dom).trim().slice(0, 120) || dom;
@@ -446,7 +595,9 @@ pub fn build_runner_script(
     }}
     const comp = getComposer();
     if (!comp) return false;
-    baselineCount = getResponseNodes().length;
+    const existingNodes = getResponseNodes();
+    baselineCount = existingNodes.length;
+    baselineLastText = existingNodes.length ? (existingNodes[existingNodes.length - 1].innerText || '').trim() : '';
     insertText(comp, PROMPT);
     setTimeout(() => {{
       const btn = getSendButton();
@@ -495,9 +646,33 @@ pub fn build_runner_script(
       return;
     }}
 
+    if (PROV_ID === 'web:muse') {{
+      const approvalSummary = detectMuseApproval();
+      if (approvalSummary) {{
+        stopped = true;
+        clearInterval(timer);
+        send({{
+          kind: 'approval_required',
+          provider: PROV_ID,
+          label: PROV_LABEL,
+          url: location.href || LOGIN_URL,
+          summary: approvalSummary,
+          answer_md: lastMd,
+          steps
+        }});
+        return;
+      }}
+      const museStep = extractMuseStatusStep();
+      if (museStep) emitStep('Muse: ' + museStep);
+    }}
+
     const nodes = getResponseNodes();
     const streaming = isStreaming();
-    if (nodes.length <= baselineCount && !(PROV_ID !== 'web:gemini' && nodes.length > 0)) {{
+    const latestText = nodes.length ? (nodes[nodes.length - 1].innerText || '').trim() : '';
+    const hasNewResponse = nodes.length > baselineCount ||
+      (PROV_ID === 'web:muse' && nodes.length > 0 && latestText !== baselineLastText) ||
+      (PROV_ID !== 'web:gemini' && PROV_ID !== 'web:muse' && nodes.length > 0);
+    if (!hasNewResponse) {{
       if (!streaming && submitAttempts < 3 && (Date.now() - lastSubmitTs) > 1400) {{
         const comp = getComposer();
         if (comp && (comp.value || comp.innerText || '').trim()) {{
@@ -588,9 +763,64 @@ mod tests {
 
         assert!(WebAiProvider::is_auth_redirect("https://accounts.google.com/v3/signin/identifier"));
         assert!(WebAiProvider::is_auth_redirect("https://auth.openai.com/log-in"));
+        assert!(WebAiProvider::is_auth_redirect("https://auth.meta.com/login"));
+        assert!(WebAiProvider::is_auth_redirect("https://accountscenter.meta.com/"));
+        assert!(WebAiProvider::is_auth_redirect("https://www.facebook.com/login/?next=https://muse.ai"));
+        assert!(WebAiProvider::is_auth_redirect("https://www.instagram.com/accounts/login/"));
         assert!(WebAiProvider::is_auth_redirect("https://challenges.cloudflare.com/cdn-cgi/challenge"));
         assert!(WebAiProvider::is_auth_redirect("https://example.com/login"));
         assert!(!WebAiProvider::is_auth_redirect("https://www.perplexity.ai/search?q=rust"));
+        assert!(!WebAiProvider::is_auth_redirect("https://muse.ai/"));
+    }
+
+    #[test]
+    fn test_muse_provider_and_directives() {
+        assert_eq!(WebAiProvider::from_id("web:muse"), Some(WebAiProvider::Muse));
+        assert_eq!(WebAiProvider::Muse.id(), "web:muse");
+        assert_eq!(WebAiProvider::Muse.label(), "Muse (Web)");
+        assert_eq!(WebAiProvider::Muse.login_url(), "https://muse.ai/");
+        assert_eq!(WebAiProvider::Muse.query_url("plan trip"), "https://muse.ai/");
+        assert_eq!(
+            resolve_web_provider("web:muse", "", &[]),
+            Some(WebAiProvider::Muse)
+        );
+        assert_eq!(
+            resolve_web_provider("auto", "", &["web:muse".to_string()]),
+            Some(WebAiProvider::Muse)
+        );
+
+        assert!(format_muse_action_directive("chat").is_none());
+        assert!(format_muse_action_directive("task").unwrap().contains("Goal -> Plan"));
+        assert!(format_muse_action_directive("vm").unwrap().contains("Secure VM"));
+        assert!(format_muse_action_directive("connector").unwrap().contains("MCP"));
+        assert!(format_muse_action_directive("memory").unwrap().contains("MUSE-Mem"));
+        assert!(format_muse_action_directive("feed").unwrap().contains("Feed"));
+        assert!(format_muse_action_directive("ideas").unwrap().contains("Ideas"));
+        assert!(format_muse_action_directive("approvals").unwrap().contains("Sentinel"));
+        assert!(format_muse_action_directive("side_chat").unwrap().contains("Side Chat"));
+        assert!(format_muse_action_directive("artifact").unwrap().contains("Artifact"));
+
+        let muse_prompt = format_web_prompt_for_provider(
+            WebAiProvider::Muse,
+            "Book flights under $600",
+            "deep",
+            "all",
+            "balanced",
+            "task",
+            &[],
+            None,
+        );
+        assert!(muse_prompt.contains("[Muse Background Goal / Task:"));
+        assert!(muse_prompt.contains("Book flights under $600"));
+        assert!(muse_action_step_label("vm").contains("Secure VM"));
+
+        let script = build_runner_script("req-muse", WebAiProvider::Muse, "check feed", "quick");
+        assert!(script.contains("web:muse"));
+        assert!(script.contains("auth.meta.com"));
+        assert!(script.contains("approval_required"));
+        assert!(script.contains("75000"));
+        assert!(script.contains("muse.ai"));
+        assert!(script.contains("baselineLastText"));
     }
 
     #[test]

@@ -1369,6 +1369,7 @@ impl BrowserData {
             "web:perplexity" | "perplexity" => "web:perplexity",
             "web:chatgpt" | "chatgpt" => "web:chatgpt",
             "web:claude" | "claude" => "web:claude",
+            "web:muse" | "muse" => "web:muse",
             _ => return,
         };
         if !self.search.agent_connected_accounts.iter().any(|p| p == norm) {
@@ -1383,6 +1384,7 @@ impl BrowserData {
             "web:perplexity" | "perplexity" => "web:perplexity",
             "web:chatgpt" | "chatgpt" => "web:chatgpt",
             "web:claude" | "claude" => "web:claude",
+            "web:muse" | "muse" => "web:muse",
             _ => return,
         };
         let before = self.search.agent_connected_accounts.len();
@@ -2376,14 +2378,28 @@ mod tests {
         d.connect_agent_account("web:gemini");
         d.connect_agent_account("web:gemini");
         d.connect_agent_account("perplexity");
+        d.connect_agent_account("muse");
+        d.connect_agent_account("web:muse");
         d.connect_agent_account("invalid:nope");
         assert_eq!(
             d.search.agent_connected_accounts,
-            vec!["web:gemini".to_string(), "web:perplexity".to_string()]
+            vec![
+                "web:gemini".to_string(),
+                "web:perplexity".to_string(),
+                "web:muse".to_string(),
+            ]
         );
 
         d.search.agent_provider = "web:gemini".to_string();
         d.disconnect_agent_account("web:gemini");
+        assert_eq!(
+            d.search.agent_connected_accounts,
+            vec!["web:perplexity".to_string(), "web:muse".to_string()]
+        );
+        assert_eq!(d.search.agent_provider, "auto");
+
+        d.search.agent_provider = "web:muse".to_string();
+        d.disconnect_agent_account("muse");
         assert_eq!(d.search.agent_connected_accounts, vec!["web:perplexity".to_string()]);
         assert_eq!(d.search.agent_provider, "auto");
     }

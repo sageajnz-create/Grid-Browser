@@ -568,11 +568,11 @@ pub fn synthesize_native_answer(
             "hi" | "hello" | "hey" | "yo" | "good morning" | "good afternoon" | "good evening"
                 | "who are you" | "what can you do" | "help" | "thanks" | "thank you"
         ) {
-            return "### Hi — I'm Grid Agent\n\nI can run fast cited web research right out of the box with zero setup. For creative writing (poems, stories, drafting) and full chat reasoning, connect your existing **Google Gemini**, **Perplexity**, **ChatGPT**, or **Claude** account — or add an API key / Ollama endpoint — in **⚙ Engine**.".to_string();
+            return "### Hi — I'm Grid Agent\n\nI can run fast cited web research right out of the box with zero setup. For creative writing (poems, stories, drafting), multi-step agent tasks, and full chat reasoning, connect your existing **Muse**, **Google Gemini**, **Perplexity**, **ChatGPT**, or **Claude** account — or add an API key / Ollama endpoint — in **⚙ Engine**.".to_string();
         }
         if focus == "writing" || is_creative_or_conversational(query) {
             return format!(
-                "### Connect an AI Account for Creative Generation\n\nGrid's built-in Native mode is a live web-research synthesizer and cannot compose original creative pieces like poems or stories on its own.\n\nOpen **⚙ Engine** above to sign in to your existing **Google Gemini**, **Perplexity**, **ChatGPT**, or **Claude** account (no API key needed) — or configure a Gemini / OpenAI / Anthropic key or local Ollama endpoint — and try *\"{}\"* again.",
+                "### Connect an AI Account for Creative Generation\n\nGrid's built-in Native mode is a live web-research synthesizer and cannot compose original creative pieces like poems or stories on its own.\n\nOpen **⚙ Engine** above to sign in to your existing **Muse**, **Google Gemini**, **Perplexity**, **ChatGPT**, or **Claude** account (no API key needed) — or configure a Gemini / OpenAI / Anthropic key or local Ollama endpoint — and try *\"{}\"* again.",
                 query.trim()
             );
         }
@@ -1456,6 +1456,7 @@ mod tests {
         assert!(plan_research_queries("hi", "quick", "all", &[]).is_empty());
 
         let poem_ans = synthesize_native_answer("write me a poem about the ocean", "quick", "all", "friendly", &[], None, None);
+        assert!(poem_ans.contains("Muse"));
         assert!(poem_ans.contains("Google Gemini"));
         assert!(poem_ans.contains("Perplexity"));
 

@@ -671,6 +671,8 @@ enum IpcMsg {
         #[serde(default)]
         focus: String,
         #[serde(default)]
+        muse_action: String,
+        #[serde(default)]
         history: Vec<agent::AgentHistoryTurn>,
         #[serde(default)]
         page_context: Option<agent::AgentPageContext>,
@@ -4158,7 +4160,8 @@ fn main() {
                         let Some(job) = guard.as_mut() else {
                             return None;
                         };
-                        if job.started_at.elapsed().as_secs() > 55 {
+                        let timeout_secs = if job.provider == agent_web::WebAiProvider::Muse { 85 } else { 55 };
+                        if job.started_at.elapsed().as_secs() > timeout_secs {
                             let stale = guard.take().unwrap();
                             return Some((stale.tab_id, stale.req_id, None, Some(serde_json::json!({
                                 "kind": "error",
@@ -4226,13 +4229,13 @@ fn main() {
                             job.got_delta = true;
                         }
                         let info = (job.tab_id, job.provider);
-                        if matches!(kind.as_str(), "done" | "error" | "auth_required") {
+                        if matches!(kind.as_str(), "done" | "error" | "auth_required" | "approval_required") {
                             guard.take();
                         }
                         Some(info)
                     });
                     if let Some((tab_id, prov)) = matched {
-                        if kind == "done" {
+                        if matches!(kind.as_str(), "done" | "approval_required") {
                             let search_json = {
                                 let mut g = data.write().unwrap();
                                 g.connect_agent_account(prov.id());
@@ -6769,7 +6772,7 @@ fn main() {
                                 if let Some(ap) = agent_provider {
                                     let norm = match ap.trim().to_ascii_lowercase().as_str() {
                                         "native" | "gemini" | "openai" | "anthropic" | "ollama"
-                                        | "web:gemini" | "web:perplexity" | "web:chatgpt" | "web:claude" => {
+                                        | "web:gemini" | "web:perplexity" | "web:chatgpt" | "web:claude" | "web:muse" => {
                                             ap.trim().to_ascii_lowercase()
                                         }
                                         _ => "auto".to_string(),
@@ -6812,6 +6815,7 @@ fn main() {
                             query,
                             mode,
                             focus,
+                            muse_action,
                             history,
                             page_context,
                         } => {
@@ -6864,11 +6868,13 @@ fn main() {
                                 (eff_mode, eff_focus, web_prov_opt, req)
                             };
                             if let Some(wprov) = web_prov_opt {
-                                let formatted = agent_web::format_web_prompt(
+                                let formatted = agent_web::format_web_prompt_for_provider(
+                                    wprov,
                                     &query,
                                     &eff_mode,
                                     &eff_focus,
                                     &req.agent_personality,
+                                    &muse_action,
                                     &history,
                                     page_context.as_ref(),
                                 );
@@ -6879,9 +6885,14 @@ fn main() {
                                 };
                                 match ensure_agent_worker_webview(&worker_host, &mut web_context, &proxy) {
                                     Ok(()) => {
+                                        let step_text = if wprov == agent_web::WebAiProvider::Muse {
+                                            agent_web::muse_action_step_label(&muse_action).to_string()
+                                        } else {
+                                            format!("Connecting to {}...", wprov.label())
+                                        };
                                         let step_payload = serde_json::json!({
                                             "kind": "step",
-                                            "step": format!("Connecting to {}...", wprov.label())
+                                            "step": step_text
                                         });
                                         let req_json = json_for_script(&req_id);
                                         let pay_json = json_for_script(&step_payload);
@@ -8223,8 +8234,17 @@ mod tests {
             "/*INITIAL_PAGE_CTX_JSON*/null",
             "agent_open_login",
             "auth_required",
+            "approval_required",
             "web:gemini",
             "web:perplexity",
+            "web:muse",
+            "ag-muse-dock",
+            "ag-bg-canvas",
+            "HOME_BG_THEMES",
+            "bg-dragging",
+            "bgTrail",
+            "pointerup",
+            "open_split_url",
             "agent_personality",
         ] {
             assert!(AGENT_HTML.contains(required), "AGENT_HTML missing `{required}`");
@@ -8253,17 +8273,17 @@ mod tests {
         .unwrap();
         assert!(matches!(dr, IpcMsg::SearchDomainRule { .. }));
         let ag: IpcMsg = serde_json::from_str(
-            r#"{"type":"agent_execute","req_id":"a1","query":"compare rust and go","mode":"deep","focus":"code"}"#,
+            r#"{"type":"agent_execute","req_id":"a1","query":"compare rust and go","mode":"deep","focus":"code","muse_action":"task"}"#,
         )
         .unwrap();
         assert!(matches!(ag, IpcMsg::AgentExecute { .. }));
         let login_msg: IpcMsg = serde_json::from_str(
-            r#"{"type":"agent_open_login","provider":"web:gemini"}"#,
+            r#"{"type":"agent_open_login","provider":"web:muse"}"#,
         )
         .unwrap();
         assert!(matches!(login_msg, IpcMsg::AgentOpenLogin { .. }));
         let disc_msg: IpcMsg = serde_json::from_str(
-            r#"{"type":"agent_disconnect_account","provider":"web:gemini"}"#,
+            r#"{"type":"agent_disconnect_account","provider":"web:muse"}"#,
         )
         .unwrap();
         assert!(matches!(disc_msg, IpcMsg::AgentDisconnectAccount { .. }));

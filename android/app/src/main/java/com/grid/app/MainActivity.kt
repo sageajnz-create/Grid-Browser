@@ -3167,6 +3167,7 @@ class MainActivity : AppCompatActivity() {
                 if (!isInternalTab(tabId)) return
                 val reqId = obj.optString("req_id")
                 val query = obj.optString("query")
+                val museAction = obj.optString("muse_action")
                 val vertical = obj.optString("vertical", "all")
                 val timeframe = obj.optString("timeframe", "")
                 val reqSafe = obj.optString("safesearch", "")
@@ -3216,6 +3217,7 @@ class MainActivity : AppCompatActivity() {
                 if (!isInternalTab(tabId)) return
                 val reqId = obj.optString("req_id")
                 val query = obj.optString("query")
+                val museAction = obj.optString("muse_action")
                 val req = synchronized(stateLock) {
                     GridSearchEngine.SuggestRequest(
                         query = query,
@@ -3314,7 +3316,7 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (obj.has("agent_provider")) {
                         val norm = obj.optString("agent_provider").trim().lowercase(java.util.Locale.US)
-                        data.search.agentProvider = if (norm in setOf("native", "gemini", "openai", "anthropic", "ollama", "web:gemini", "web:perplexity", "web:chatgpt", "web:claude")) norm else "auto"
+                        data.search.agentProvider = if (norm in setOf("native", "gemini", "openai", "anthropic", "ollama", "web:gemini", "web:perplexity", "web:chatgpt", "web:claude", "web:muse")) norm else "auto"
                     }
                     if (obj.has("agent_personality")) {
                         val norm = obj.optString("agent_personality").trim().lowercase(java.util.Locale.US)
@@ -3340,6 +3342,7 @@ class MainActivity : AppCompatActivity() {
                 if (!isInternalTab(tabId)) return
                 val reqId = obj.optString("req_id")
                 val query = obj.optString("query")
+                val museAction = obj.optString("muse_action")
                 val histList = mutableListOf<GridAgentEngine.HistoryTurn>()
                 obj.optJSONArray("history")?.let { arr ->
                     for (i in 0 until arr.length()) {
@@ -3400,7 +3403,7 @@ class MainActivity : AppCompatActivity() {
                         saveData()
                         pushSearchStateToPages()
                     }.also { agentWebBridge = it }
-                    val formatted = AgentWebBridge.formatWebPrompt(query, req.mode, req.focus, histList, pageCtx, req.agentPersonality)
+                    val formatted = AgentWebBridge.formatWebPrompt(query, req.mode, req.focus, histList, pageCtx, req.agentPersonality, museAction)
                     bridge.execute(tabId, reqId, webProvider, formatted, req.mode, emitToTab)
                     return
                 }

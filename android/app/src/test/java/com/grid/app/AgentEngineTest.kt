@@ -113,10 +113,43 @@ class AgentEngineTest {
         assertFalse(filtered.contains("Taylor Swift"))
 
         val poemAns = GridAgentEngine.synthesizeNativeAnswer("write me a poem about the ocean", "quick", "all", emptyList())
+        assertTrue(poemAns.contains("Muse"))
         assertTrue(poemAns.contains("Google Gemini"))
         assertTrue(poemAns.contains("Perplexity"))
 
         val hiAns = GridAgentEngine.synthesizeNativeAnswer("hello", "quick", "all", emptyList())
         assertTrue(hiAns.contains("Grid Agent"))
+    }
+
+    @Test
+    fun supportsMuseWebProviderDirectivesAndRunnerScript() {
+        val muse = AgentWebBridge.WebAiProvider.fromId("web:muse")
+        assertEquals(AgentWebBridge.WebAiProvider.MUSE, muse)
+        assertEquals("https://muse.ai/", muse!!.queryUrl("plan my day"))
+        assertTrue(AgentWebBridge.WebAiProvider.isAuthRedirect("https://auth.meta.com/login"))
+        assertTrue(AgentWebBridge.WebAiProvider.isAuthRedirect("https://accountscenter.meta.com/"))
+        assertFalse(AgentWebBridge.WebAiProvider.isAuthRedirect("https://muse.ai/"))
+
+        val resolved = AgentWebBridge.resolveWebProvider("auto", "", listOf("web:muse"))
+        assertEquals(AgentWebBridge.WebAiProvider.MUSE, resolved)
+
+        val prompt = AgentWebBridge.formatWebPrompt(
+            "Compare flights",
+            "deep",
+            "all",
+            emptyList(),
+            null,
+            "balanced",
+            "vm"
+        )
+        assertTrue(prompt.contains("Secure VM"))
+        assertTrue(prompt.contains("Compare flights"))
+
+        val script = AgentWebBridge.buildRunnerScript("req-muse", muse, "check approvals", "quick")
+        assertTrue(script.contains("web:muse"))
+        assertTrue(script.contains("auth.meta.com"))
+        assertTrue(script.contains("approval_required"))
+        assertTrue(script.contains("75000"))
+        assertTrue(script.contains("baselineLastText"))
     }
 }

@@ -35,6 +35,7 @@
         --accent-2-bd: rgba(82, 184, 174, 0.45);
         --modal-scrim: rgba(12, 13, 16, 0.86);
         --halftone: radial-gradient(rgba(232, 226, 212, 0.04) 0.85px, transparent 0.85px);
+        --crosshatch: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'%3E%3Cpath d='M0 8L8 0M-2 2L2 -2M6 10L10 6' stroke='%23e8e2d4' stroke-opacity='0.045' stroke-width='0.75'/%3E%3Cpath d='M0 0L8 8M-2 6L2 10M6 -2L10 2' stroke='%23e8e2d4' stroke-opacity='0.03' stroke-width='0.75'/%3E%3C/svg%3E");
     }
     html[data-theme="cyber"] {
         --c-void: #0d0b12; --c-chassis: #100e17; --c-panel: #181522; --c-panel-hi: #211d2e; --c-header: rgba(16, 14, 23, 0.92);
@@ -71,6 +72,7 @@
         --accent-2-soft: rgba(18, 104, 98, 0.11); --accent-2-bd: rgba(18, 104, 98, 0.42);
         --modal-scrim: rgba(25, 23, 20, 0.58);
         --halftone: radial-gradient(rgba(25, 23, 20, 0.045) 0.85px, transparent 0.85px);
+        --crosshatch: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='8' height='8' viewBox='0 0 8 8'%3E%3Cpath d='M0 8L8 0M-2 2L2 -2M6 10L10 6' stroke='%23191714' stroke-opacity='0.045' stroke-width='0.75'/%3E%3Cpath d='M0 0L8 8M-2 6L2 10M6 -2L10 2' stroke='%23191714' stroke-opacity='0.03' stroke-width='0.75'/%3E%3C/svg%3E");
     }
     html[data-mode="light"][data-theme="cyber"] { --c-void:#dad4da;--c-chassis:#e4dfe4;--c-panel:#ede9ed;--c-panel-hi:#dfd9df;--c-header:rgba(228,223,228,.94);--accent:#8f3060;--accent-2:#186470;--rule-hi:rgba(24,100,112,.42);--accent-soft:rgba(143,48,96,.11);--accent-bd:rgba(143,48,96,.42);--accent-2-soft:rgba(24,100,112,.11);--accent-2-bd:rgba(24,100,112,.42); }
     html[data-mode="light"][data-theme="emerald"] { --c-void:#d4dad3;--c-chassis:#dee4dd;--c-panel:#e8ede7;--c-panel-hi:#d8e0d6;--c-header:rgba(222,228,221,.94);--accent:#226646;--accent-2:#54661e;--rule-hi:rgba(34,102,70,.42);--accent-soft:rgba(34,102,70,.11);--accent-bd:rgba(34,102,70,.42);--accent-2-soft:rgba(84,102,30,.11);--accent-2-bd:rgba(84,102,30,.42); }
@@ -82,18 +84,58 @@
         width: 100%;
         min-height: 100vh;
         background-color: var(--c-void);
-        background-image:
-            linear-gradient(to right, var(--rule) 1px, transparent 1px),
-            linear-gradient(to bottom, var(--rule) 1px, transparent 1px),
-            var(--halftone);
-        background-size: 96px 96px, 96px 96px, 8px 8px;
         color: var(--ink-1);
         font-family: var(--font-ui);
         line-height: 1.5;
     }
+    body {
+        background-image: var(--halftone);
+        background-size: 8px 8px;
+        background-position: 0 0;
+    }
+    body.state-empty .ag-empty {
+        user-select: none;
+        -webkit-user-select: none;
+    }
+    body.state-empty .ag-empty input,
+    body.state-empty .ag-empty textarea {
+        user-select: text;
+        -webkit-user-select: text;
+    }
+    body.bg-dragging {
+        user-select: none;
+        -webkit-user-select: none;
+    }
+    #ag-bg-canvas {
+        display: block;
+        position: fixed;
+        inset: 0;
+        width: 100%;
+        height: 100%;
+        z-index: 0;
+        pointer-events: none;
+        will-change: transform;
+        transform: translateZ(0);
+        contain: layout paint;
+        transition: opacity 0.25s ease;
+    }
+    body:not(.state-empty) #ag-bg-canvas {
+        opacity: 0.72;
+    }
+    body::before {
+        content: "";
+        position: fixed;
+        inset: 0;
+        pointer-events: none;
+        background: radial-gradient(ellipse 85% 60% at 50% 0%, transparent 35%, rgba(0, 0, 0, 0.34) 100%);
+        z-index: 1;
+    }
+    html[data-mode="light"] body::before {
+        background: radial-gradient(ellipse 85% 60% at 50% 0%, transparent 45%, rgba(25, 23, 20, 0.08) 100%);
+    }
     html:not(.no-crt) body::after {
         content: ""; position: fixed; inset: 0; pointer-events: none; z-index: 2;
-        background: repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.10) 0px, rgba(0, 0, 0, 0.10) 1px, transparent 1px, transparent 3px);
+        background: repeating-linear-gradient(to bottom, rgba(0, 0, 0, 0.12) 0px, rgba(0, 0, 0, 0.12) 1px, transparent 1px, transparent 3px);
     }
     html[data-mode="light"]:not(.no-crt) body::after { display: none; }
     button, input, textarea, select { font-family: inherit; }
@@ -193,7 +235,7 @@
     .ag-engine-pop {
         display: none; position: absolute; right: 0; top: 100%; margin-top: 8px; width: 356px; max-width: 92vw;
         max-height: 78vh; overflow-y: auto;
-        background: var(--c-panel); border: 1px solid var(--rule-hi); border-top: 2px solid var(--accent-2);
+        background: var(--c-panel); background-image: var(--crosshatch); border: 1px solid var(--rule-hi); border-top: 2px solid var(--accent-2);
         border-radius: 8px; padding: 14px; box-shadow: 4px 4px 0 var(--shadow-offset); z-index: 80;
         flex-direction: column; gap: 10px;
     }
@@ -224,6 +266,32 @@
     }
     .ag-auth-title { font-family: var(--font-display); font-size: 15px; font-weight: 700; color: var(--accent); }
     .ag-auth-acts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+    .ag-approval-card {
+        display: flex; flex-direction: column; gap: 10px; padding: 14px 16px; border-radius: 8px;
+        background: var(--c-panel); background-image: var(--crosshatch);
+        border: 1px solid var(--accent-2-bd); border-left: 3px solid var(--accent-2);
+    }
+    .ag-approval-title { font-family: var(--font-display); font-size: 15px; font-weight: 700; color: var(--accent-2); }
+    .ag-muse-dock {
+        display: none; flex-direction: column; gap: 8px;
+        padding: 9px 18px 10px; background: var(--c-panel); background-image: var(--crosshatch);
+        border-bottom: 1px solid var(--rule); position: relative; z-index: 25;
+        box-shadow: inset 0 1px 0 var(--inset-hi);
+    }
+    .ag-muse-dock.open { display: flex; }
+    .ag-muse-row { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .ag-muse-lbl {
+        font-family: var(--font-mono); font-size: 10px; font-weight: 700;
+        letter-spacing: 0.1em; text-transform: uppercase; color: var(--accent-2); margin-right: 4px;
+    }
+    .ag-muse-chip {
+        padding: 4px 10px; border-radius: 999px; border: 1px solid var(--rule);
+        background: var(--c-void); color: var(--ink-2); font-family: var(--font-mono);
+        font-size: 10.5px; font-weight: 700; cursor: pointer; white-space: nowrap;
+    }
+    .ag-muse-chip:hover { border-color: var(--accent-2); color: var(--ink-1); }
+    .ag-muse-chip.active { background: var(--accent-2); color: var(--btn-ink); border-color: var(--accent-2); }
+    .ag-muse-surfaces { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; padding-top: 2px; border-top: 1px dashed var(--rule); }
     .ag-eng-dot { display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--ink-3); }
     .ag-eng-dot.on { background: var(--signal-ok); box-shadow: 0 0 6px var(--signal-ok); }
     .field-lbl { font-family: var(--font-mono); font-size: 10px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.08em; margin-bottom: 3px; display: block; }
@@ -244,7 +312,7 @@
     .ag-hero span { color: var(--accent-2); }
     .ag-sub { color: var(--ink-2); max-width: 540px; font-size: 14.5px; }
     .ag-hero-box {
-        width: min(720px, 100%); background: var(--c-panel); border: 1px solid var(--rule-hi);
+        width: min(720px, 100%); background: var(--c-panel); background-image: var(--crosshatch); border: 1px solid var(--rule-hi);
         border-radius: 14px; padding: 14px 16px; box-shadow: 0 12px 32px rgba(0,0,0,0.28), 3px 3px 0 var(--shadow-offset);
         display: flex; flex-direction: column; gap: 12px; text-align: left;
     }
@@ -314,7 +382,7 @@
         display: flex; justify-content: center;
     }
     .ag-composer {
-        width: min(840px, 100%); background: var(--c-panel); border: 1px solid var(--rule-hi);
+        width: min(840px, 100%); background: var(--c-panel); background-image: var(--crosshatch); border: 1px solid var(--rule-hi);
         border-radius: 12px; padding: 10px 13px; box-shadow: 3px 3px 0 var(--shadow-offset);
         display: flex; flex-direction: column; gap: 8px;
     }
@@ -339,6 +407,7 @@
 </style>
 </head>
 <body class="state-empty">
+<canvas id="ag-bg-canvas" aria-hidden="true"></canvas>
 <div class="ag-shell">
     <div class="ag-sb-backdrop" id="ag-sb-backdrop"></div>
     <aside class="ag-sidebar" id="ag-sidebar" aria-label="Agent research threads">
@@ -387,6 +456,7 @@
                     <option value="technical">Technical</option>
                 </select>
                 <button type="button" class="toggle-pill" id="ag-mode-toggle" title="Toggle Quick vs Deep Research"><span class="dot"></span><span id="ag-mode-lbl">Quick</span></button>
+                <button type="button" class="nav-pill" id="ag-muse-hub-btn" title="Open Muse Functions Hub" style="display:none">✦ Muse Hub</button>
                 <button type="button" class="nav-pill" id="ag-engine-btn" title="Connect AI Accounts & Synthesis Engine"><span class="ag-eng-dot" id="ag-eng-dot"></span><span id="ag-eng-lbl">Engine: Native</span></button>
                 <div class="ag-engine-pop" id="ag-engine-pop">
                     <div style="font-family:var(--font-mono);font-size:11px;font-weight:700;color:var(--accent-2);text-transform:uppercase">Connected Web Accounts (No API Key)</div>
@@ -408,6 +478,7 @@
                             <label class="field-lbl">Provider</label>
                             <select class="field-inp" id="ag-prov-sel">
                                 <option value="auto">Auto (Connected Web / Key / Native)</option>
+                                <option value="web:muse">Muse by Meta (Signed-in Web)</option>
                                 <option value="web:gemini">Google Gemini (Signed-in Web)</option>
                                 <option value="web:perplexity">Perplexity (Signed-in Web)</option>
                                 <option value="web:chatgpt">ChatGPT (Signed-in Web)</option>
@@ -440,6 +511,21 @@
             </div>
         </header>
 
+        <section class="ag-muse-dock" id="ag-muse-dock" aria-label="Muse functions">
+            <div class="ag-muse-row" id="ag-muse-modes">
+                <span class="ag-muse-lbl">✦ Muse</span>
+            </div>
+            <div class="ag-muse-surfaces">
+                <button type="button" class="ag-mini-btn" id="ag-muse-split" title="Open live Muse side-by-side (Secure VM, Voice, Approvals, Connectors, Feed, Files)">◫ Split View: Live Muse</button>
+                <button type="button" class="ag-mini-btn" id="ag-muse-open" title="Open Muse in this tab">↗ Open Muse</button>
+                <button type="button" class="ag-mini-btn" id="ag-muse-check-approvals">🛡 Check Approvals</button>
+                <button type="button" class="ag-mini-btn" id="ag-muse-feed-brief">📰 Feed Brief</button>
+                <button type="button" class="ag-mini-btn" id="ag-muse-ideas-btn">💡 Ideas</button>
+                <button type="button" class="ag-mini-btn" id="ag-muse-memory-btn">🧠 Memory</button>
+                <button type="button" class="ag-mini-btn" id="ag-muse-diag-btn" title="Open Settings / Muse Pairing Diagnostics">⚙ Pairing Diagnostics</button>
+            </div>
+        </section>
+
         <main class="ag-stage" id="ag-stream"></main>
 
         <div class="ag-composer-wrap">
@@ -448,6 +534,7 @@
                 <div class="ag-comp-bar">
                     <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
                         <button type="button" class="toggle-pill" id="ag-comp-deep"><span class="dot"></span><span>Deep Research</span></button>
+                        <span id="ag-muse-mode-pill" class="ag-tag" style="display:none;color:var(--accent-2);border-color:var(--accent-2-bd)"></span>
                         <span id="ag-ctx-chip" class="ag-tag" style="display:none"></span>
                     </div>
                     <button type="submit" class="btn-tac primary" id="ag-send-btn">Ask →</button>
@@ -502,21 +589,627 @@
         }
         return mode === 'light' ? 'light' : 'dark';
     }
+    let curTheme = INIT_THEME || {};
+
+    // Interactive theme-matched ASCII canvas background (parity with Grid Search)
+    const agBgCanvas = document.getElementById('ag-bg-canvas');
+    const agBgCtx = agBgCanvas ? agBgCanvas.getContext('2d', { alpha: true, desynchronized: true }) : null;
+    let bgRafId = null;
+    let bgLastFrame = 0;
+    let bgCols = 0;
+    let bgRows = 0;
+    const BG_STEP = 48;
+    const BG_FONT = '600 26px "Cascadia Mono", "Fira Code", Consolas, monospace';
+    const BG_ALPHA_LEVELS = [0.12, 0.22, 0.32, 0.42, 0.52, 0.64, 0.76, 0.90];
+    const bgPointer = {
+        x: -9999,
+        y: -9999,
+        active: false,
+        dragging: false,
+        pointerId: null,
+        last: 0,
+        lastMoveX: 0,
+        lastMoveY: 0,
+        lastTrailX: 0,
+        lastTrailY: 0,
+        lastRippleX: 0,
+        lastRippleY: 0,
+        lastRippleAt: 0,
+        dragDist: 0,
+        vx: 0,
+        vy: 0,
+        dragEnergy: 0,
+    };
+    const bgRipples = [];
+    const bgTrail = [];
+    let bgGlyphCache = null;
+    let bgGlyphKey = '';
+    let bgGlowCache = null;
+    let bgGlowKey = '';
+    let bgColSin = new Float32Array(1);
+    let bgColCos = new Float32Array(1);
+    let bgColAux = new Float32Array(1);
+    let bgRowSin = new Float32Array(1);
+    let bgRowCos = new Float32Array(1);
+    let bgRainDrops = [];
+
+    const HOME_BG_THEMES = {
+        arcade:   { chars: '·•◦◇✦○+*:', c1: '#df7d44', c2: '#52b8ae', light1: '#a34717', light2: '#126862', mode: 'wave' },
+        cyber:    { chars: '░▒▓◈△◇╱╲+*·', c1: '#cc6d9b', c2: '#4aaeb8', light1: '#8f3060', light2: '#186470', mode: 'wave' },
+        emerald:  { chars: '01ｱｲｳｴｶｷｻｼ*:·', c1: '#5ba87f', c2: '#a8b55c', light1: '#226646', light2: '#54661e', mode: 'rain' },
+        crimson:  { chars: '✦*+~°·^•', c1: '#c96266', c2: '#cfa04e', light1: '#942b33', light2: '#8a5e18', mode: 'embers' },
+        midnight: { chars: '+·-|/\\○□', c1: '#5c9cc4', c2: '#a6aeb8', light1: '#1d5b82', light2: '#464e59', mode: 'grid' },
+    };
+
+    function hexToRgba(hex, alpha) {
+        const clean = String(hex || '').replace('#', '');
+        if (clean.length !== 6) return `rgba(82,184,174,${alpha})`;
+        const r = parseInt(clean.slice(0, 2), 16);
+        const g = parseInt(clean.slice(2, 4), 16);
+        const b = parseInt(clean.slice(4, 6), 16);
+        return `rgba(${r},${g},${b},${alpha})`;
+    }
+
+    function buildHomeBgGlyphs(chars, col1, col2) {
+        const key = chars + '|' + col1 + '|' + col2;
+        if (bgGlyphKey === key && bgGlyphCache) return bgGlyphCache;
+        const size = BG_STEP;
+        const make = (color) => BG_ALPHA_LEVELS.map((alpha) => {
+            const c = document.createElement('canvas');
+            c.width = size * chars.length;
+            c.height = size;
+            const g = c.getContext('2d');
+            g.globalAlpha = alpha;
+            g.font = BG_FONT;
+            g.textAlign = 'center';
+            g.textBaseline = 'middle';
+            g.fillStyle = color;
+            for (let i = 0; i < chars.length; i++) g.fillText(chars[i], i * size + size / 2, size / 2);
+            return c;
+        });
+        bgGlyphCache = { col1: make(col1), col2: make(col2) };
+        bgGlyphKey = key;
+        return bgGlyphCache;
+    }
+
+    function buildHomeBgGlow(isLight, col2) {
+        const key = (isLight ? 'light' : 'dark') + '|' + col2;
+        if (bgGlowKey === key && bgGlowCache) return bgGlowCache;
+        const size = 320;
+        const c = document.createElement('canvas');
+        c.width = size;
+        c.height = size;
+        const g = c.getContext('2d');
+        const grad = g.createRadialGradient(size / 2, size / 2, 0, size / 2, size / 2, size / 2);
+        grad.addColorStop(0, hexToRgba(col2, isLight ? 0.10 : 0.13));
+        grad.addColorStop(1, 'transparent');
+        g.fillStyle = grad;
+        g.fillRect(0, 0, size, size);
+        bgGlowCache = c;
+        bgGlowKey = key;
+        return c;
+    }
+
+    function resizeHomeBgCanvas() {
+        if (!agBgCanvas) return;
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        agBgCanvas.width = w;
+        agBgCanvas.height = h;
+        if (agBgCtx) {
+            agBgCtx.setTransform(1, 0, 0, 1, 0, 0);
+            agBgCtx.font = BG_FONT;
+            agBgCtx.textAlign = 'center';
+            agBgCtx.textBaseline = 'middle';
+        }
+        bgCols = Math.ceil(w / BG_STEP) + 1;
+        bgRows = Math.ceil(h / BG_STEP) + 1;
+        if (bgColSin.length < bgCols + 1) {
+            bgColSin = new Float32Array(bgCols + 1);
+            bgColCos = new Float32Array(bgCols + 1);
+            bgColAux = new Float32Array(bgCols + 1);
+        }
+        if (bgRowSin.length < bgRows + 1) {
+            bgRowSin = new Float32Array(bgRows + 1);
+            bgRowCos = new Float32Array(bgRows + 1);
+        }
+        bgRainDrops = Array.from({ length: bgCols }, (_, i) => ((i * 7) % 35) * BG_STEP);
+    }
+
+    function spawnHomeBgRipple(x, y, kind = 'click', strength = 1.0) {
+        if (document.hidden) return;
+        const maxSide = Math.max(window.innerWidth, window.innerHeight);
+        let rp;
+        if (kind === 'drag') {
+            rp = {
+                x, y, r: 6,
+                alpha: 0.78 * strength,
+                speed: 10.5,
+                decay: 0.925,
+                ringW: 32,
+                maxR: Math.min(maxSide * 0.55, 520),
+            };
+        } else if (kind === 'hold') {
+            rp = {
+                x, y, r: 4,
+                alpha: 0.72,
+                speed: 9.5,
+                decay: 0.93,
+                ringW: 34,
+                maxR: Math.min(maxSide * 0.5, 460),
+            };
+        } else if (kind === 'release') {
+            rp = {
+                x, y, r: 4,
+                alpha: Math.min(0.95, 0.68 * strength),
+                speed: 11.5,
+                decay: 0.93,
+                ringW: 36,
+                maxR: Math.min(maxSide * 0.65, 620),
+            };
+        } else {
+            rp = {
+                x, y, r: 0,
+                alpha: 1.0,
+                speed: 12,
+                decay: 0.94,
+                ringW: 38,
+                maxR: maxSide,
+            };
+        }
+        bgRipples.push(rp);
+        if (bgRipples.length > 8) bgRipples.shift();
+    }
+
+    function pushHomeBgTrail(x, y, vx = 0, vy = 0, alpha = 0.95) {
+        if (document.hidden) return;
+        const cvx = Math.max(-28, Math.min(28, vx));
+        const cvy = Math.max(-28, Math.min(28, vy));
+        bgTrail.push({ x, y, vx: cvx, vy: cvy, r: 44, alpha });
+        if (bgTrail.length > 20) bgTrail.shift();
+    }
+
+    function endHomeBgDrag(e, allowReleaseRipple = true) {
+        if (!bgPointer.dragging) return;
+        if (e && bgPointer.pointerId !== null && e.pointerId !== undefined && e.pointerId !== bgPointer.pointerId) return;
+        if (allowReleaseRipple && bgPointer.dragDist >= 32 && performance.now() - bgPointer.lastRippleAt >= 75) {
+            const speed = Math.hypot(bgPointer.vx, bgPointer.vy);
+            spawnHomeBgRipple(bgPointer.x, bgPointer.y, 'release', Math.min(1.35, 0.95 + speed * 0.016));
+        }
+        bgPointer.dragging = false;
+        bgPointer.pointerId = null;
+        document.body.classList.remove('bg-dragging');
+    }
+
+    function drawHomeBgFrame(now) {
+        if (!agBgCtx || !agBgCanvas || document.hidden) {
+            bgRafId = null;
+            return;
+        }
+        bgRafId = requestAnimationFrame(drawHomeBgFrame);
+        const pointerActive = (bgPointer.active && (now - bgPointer.last < 1200)) || bgPointer.dragging;
+        const frameBudget = (bgPointer.dragging || bgTrail.length > 0 || bgRipples.length > 0) ? 33 : (pointerActive ? 41 : 66);
+        if (bgLastFrame !== 0 && now - bgLastFrame < frameBudget) return;
+        bgLastFrame = now;
+
+        const w = window.innerWidth;
+        const h = window.innerHeight;
+        const rawAccent = curTheme.theme_accent || 'arcade';
+        const themeKey = THEME_ALIASES[rawAccent] || rawAccent;
+        const cfg = HOME_BG_THEMES[themeKey] || HOME_BG_THEMES.arcade;
+        const isLight = document.documentElement.getAttribute('data-mode') === 'light';
+        const col1 = isLight ? cfg.light1 : cfg.c1;
+        const col2 = isLight ? cfg.light2 : cfg.c2;
+        const glyphs = buildHomeBgGlyphs(cfg.chars, col1, col2);
+        const mode = cfg.mode;
+        const t = now * 0.0012;
+        const pulse = 0.82 + 0.18 * Math.sin(t * 0.9);
+
+        if (bgPointer.dragging) {
+            bgPointer.last = now;
+            bgPointer.dragEnergy = Math.min(1, bgPointer.dragEnergy + 0.16);
+            if (now - bgPointer.lastRippleAt >= 420) {
+                spawnHomeBgRipple(bgPointer.x, bgPointer.y, 'hold');
+                pushHomeBgTrail(bgPointer.x, bgPointer.y, 0, 0, 0.72);
+                bgPointer.lastRippleAt = now;
+            }
+        } else {
+            bgPointer.dragEnergy = bgPointer.dragEnergy > 0.01 ? bgPointer.dragEnergy * 0.86 : 0;
+            bgPointer.vx *= 0.82;
+            bgPointer.vy *= 0.82;
+        }
+
+        agBgCtx.clearRect(0, 0, w, h);
+
+        // Subtle cassette registration-grid hairlines + intersection ticks
+        const gridStep = 96;
+        agBgCtx.save();
+        agBgCtx.strokeStyle = isLight
+            ? `rgba(25,23,20,${(0.055 * pulse).toFixed(3)})`
+            : `rgba(232,226,212,${(0.042 * pulse).toFixed(3)})`;
+        agBgCtx.lineWidth = 1;
+        agBgCtx.beginPath();
+        for (let gx = gridStep / 2; gx < w; gx += gridStep) {
+            const x = Math.floor(gx) + 0.5;
+            agBgCtx.moveTo(x, 0);
+            agBgCtx.lineTo(x, h);
+        }
+        for (let gy = gridStep / 2; gy < h; gy += gridStep) {
+            const y = Math.floor(gy) + 0.5;
+            agBgCtx.moveTo(0, y);
+            agBgCtx.lineTo(w, y);
+        }
+        agBgCtx.stroke();
+        agBgCtx.strokeStyle = hexToRgba(col1, (isLight ? 0.14 : 0.16) * pulse);
+        agBgCtx.beginPath();
+        for (let gy = gridStep / 2; gy < h; gy += gridStep) {
+            const y = Math.floor(gy) + 0.5;
+            for (let gx = gridStep / 2; gx < w; gx += gridStep) {
+                const x = Math.floor(gx) + 0.5;
+                agBgCtx.moveTo(x - 3, y);
+                agBgCtx.lineTo(x + 3, y);
+                agBgCtx.moveTo(x, y - 3);
+                agBgCtx.lineTo(x, y + 3);
+            }
+        }
+        agBgCtx.stroke();
+        agBgCtx.restore();
+
+        // Advance drag trail nodes and track vertical bounds for fast row early-out
+        let trailMinY = Infinity;
+        let trailMaxY = -Infinity;
+        for (let i = bgTrail.length - 1; i >= 0; i--) {
+            const pt = bgTrail[i];
+            pt.r += 2.2;
+            pt.alpha *= 0.89;
+            pt.vx *= 0.88;
+            pt.vy *= 0.88;
+            if (pt.alpha < 0.04) {
+                bgTrail.splice(i, 1);
+            } else {
+                const pad = pt.r + 64;
+                if (pt.y - pad < trailMinY) trailMinY = pt.y - pad;
+                if (pt.y + pad > trailMaxY) trailMaxY = pt.y + pad;
+            }
+        }
+
+        // Luminous drag wake ribbon and glow stamps behind ASCII glyphs
+        const glow = (pointerActive || bgTrail.length > 0) ? buildHomeBgGlow(isLight, col2) : null;
+        if (bgTrail.length >= 2) {
+            agBgCtx.save();
+            agBgCtx.lineCap = 'round';
+            agBgCtx.lineJoin = 'round';
+            for (let i = 1; i < bgTrail.length; i++) {
+                const a = bgTrail[i - 1];
+                const b = bgTrail[i];
+                const segAlpha = Math.min(a.alpha, b.alpha);
+                if (segAlpha < 0.04) continue;
+                agBgCtx.strokeStyle = hexToRgba(col2, segAlpha * (isLight ? 0.16 : 0.22));
+                agBgCtx.lineWidth = 4 + segAlpha * 16;
+                agBgCtx.beginPath();
+                agBgCtx.moveTo(a.x, a.y);
+                agBgCtx.lineTo(b.x, b.y);
+                agBgCtx.stroke();
+                agBgCtx.strokeStyle = hexToRgba(col2, segAlpha * (isLight ? 0.24 : 0.34));
+                agBgCtx.lineWidth = 1.5 + segAlpha * 3;
+                agBgCtx.beginPath();
+                agBgCtx.moveTo(a.x, a.y);
+                agBgCtx.lineTo(b.x, b.y);
+                agBgCtx.stroke();
+            }
+            agBgCtx.restore();
+        }
+        if (bgTrail.length > 0 && glow) {
+            agBgCtx.save();
+            for (let i = 0; i < bgTrail.length; i += 2) {
+                const pt = bgTrail[i];
+                const gSize = 150 + pt.r * 1.1;
+                agBgCtx.globalAlpha = pt.alpha * (isLight ? 0.35 : 0.48);
+                agBgCtx.drawImage(glow, pt.x - gSize / 2, pt.y - gSize / 2, gSize, gSize);
+            }
+            agBgCtx.restore();
+        }
+
+        if (pointerActive && glow) {
+            const headSize = 320 + bgPointer.dragEnergy * 90;
+            if (bgPointer.dragEnergy > 0.02) {
+                agBgCtx.save();
+                agBgCtx.globalAlpha = Math.min(1, 0.85 + bgPointer.dragEnergy * 0.15);
+                agBgCtx.drawImage(glow, bgPointer.x - headSize / 2, bgPointer.y - headSize / 2, headSize, headSize);
+                agBgCtx.restore();
+            } else {
+                agBgCtx.drawImage(glow, bgPointer.x - 160, bgPointer.y - 160);
+            }
+        }
+
+        for (let i = bgRipples.length - 1; i >= 0; i--) {
+            const rp = bgRipples[i];
+            rp.r += rp.speed;
+            rp.alpha *= rp.decay;
+            if (rp.alpha < 0.05 || rp.r > rp.maxR) bgRipples.splice(i, 1);
+        }
+
+        const step = BG_STEP;
+        const cols = bgCols;
+        const rows = bgRows;
+        const chars = cfg.chars;
+        const charLen = chars.length;
+        const px = bgPointer.x;
+        const py = bgPointer.y;
+        const pointerR = 150 + bgPointer.dragEnergy * 60;
+        const pointerR2 = pointerR * pointerR;
+        const pushScale = 10 + bgPointer.dragEnergy * 9;
+        const boostScale = 0.85 + bgPointer.dragEnergy * 0.35;
+
+        if (mode === 'rain') {
+            for (let c = 0; c < cols; c++) bgRainDrops[c] = ((bgRainDrops[c] || 0) + 6) % (h + 260);
+        } else if (mode === 'wave') {
+            for (let c = 0; c <= cols; c++) {
+                const a = c * 0.24 + t * 1.6;
+                bgColSin[c] = Math.sin(a);
+                bgColCos[c] = Math.cos(a);
+                bgColAux[c] = Math.sin(c * 0.3 + t * 1.8) * 3;
+            }
+            for (let r = 0; r <= rows; r++) {
+                const b = r * 0.18;
+                bgRowSin[r] = Math.sin(b);
+                bgRowCos[r] = Math.cos(b);
+            }
+        } else if (mode === 'embers') {
+            for (let c = 0; c <= cols; c++) {
+                const a = c * 0.35 + t * 1.4;
+                bgColSin[c] = Math.sin(a);
+                bgColCos[c] = Math.cos(a);
+                bgColAux[c] = -((t * 14 + c * 9) % 10);
+            }
+            for (let r = 0; r <= rows; r++) {
+                const b = Math.cos(r * 0.25 + t * 2.1);
+                bgRowSin[r] = Math.sin(b);
+                bgRowCos[r] = Math.cos(b);
+            }
+        } else if (mode === 'grid') {
+            for (let c = 0; c <= cols; c++) bgColSin[c] = Math.sin(c * 0.28 + t);
+            for (let r = 0; r <= rows; r++) bgRowCos[r] = Math.cos(r * 0.28 - t * 0.8);
+        }
+
+        for (let r = 0; r <= rows; r++) {
+            const baseY = r * step + step * 0.5;
+            const rowNearPointer = pointerActive && Math.abs(baseY - py) < pointerR;
+            const rowNearTrail = bgTrail.length > 0 && baseY >= trailMinY && baseY <= trailMaxY;
+            for (let c = 0; c <= cols; c++) {
+                const baseX = c * step + step * 0.5;
+                let wave = 0;
+                let dyOffset = 0;
+
+                if (mode === 'rain') {
+                    const head = bgRainDrops[c] || 0;
+                    const distFromHead = head - baseY;
+                    wave = (distFromHead >= 0 && distFromHead < 220) ? (1 - distFromHead / 220) : 0.08;
+                } else if (mode === 'embers') {
+                    wave = 0.5 + 0.5 * (bgColSin[c] * bgRowCos[r] + bgColCos[c] * bgRowSin[r]);
+                    dyOffset = bgColAux[c];
+                } else if (mode === 'grid') {
+                    wave = 0.35 + 0.35 * bgColSin[c] * bgRowCos[r];
+                } else {
+                    wave = 0.5 + 0.5 * (bgColSin[c] * bgRowCos[r] + bgColCos[c] * bgRowSin[r]);
+                    dyOffset = bgColAux[c];
+                }
+
+                let boost = 0;
+                let dxOffset = 0;
+                if (rowNearPointer) {
+                    const dx = baseX - px;
+                    const dy = baseY - py;
+                    const d2 = dx * dx + dy * dy;
+                    if (d2 < pointerR2 && d2 > 0.01) {
+                        const dist = Math.sqrt(d2);
+                        const f = 1 - dist / pointerR;
+                        boost = f * boostScale;
+                        dxOffset = (dx / dist) * f * pushScale;
+                        dyOffset += (dy / dist) * f * pushScale;
+                    }
+                }
+
+                let trailBoost = 0;
+                if (rowNearTrail) {
+                    for (let k = 0; k < bgTrail.length; k++) {
+                        const pt = bgTrail[k];
+                        const tr = pt.r + 56;
+                        const dy = baseY - pt.y;
+                        if (Math.abs(dy) > tr) continue;
+                        const dx = baseX - pt.x;
+                        if (Math.abs(dx) > tr) continue;
+                        const d2 = dx * dx + dy * dy;
+                        if (d2 < tr * tr && d2 > 0.01) {
+                            const dist = Math.sqrt(d2);
+                            const tf = (1 - dist / tr) * pt.alpha;
+                            const tb = tf * 0.72;
+                            if (tb > trailBoost) trailBoost = tb;
+                            dxOffset += (dx / dist) * tf * 7 + pt.vx * tf * 0.35;
+                            dyOffset += (dy / dist) * tf * 7 + pt.vy * tf * 0.35;
+                        }
+                    }
+                }
+
+                let rippleBoost = 0;
+                for (let k = 0; k < bgRipples.length; k++) {
+                    const rp = bgRipples[k];
+                    const rw = rp.ringW || 38;
+                    const dy = baseY - rp.y;
+                    if (Math.abs(dy) > rp.r + rw) continue;
+                    const dx = baseX - rp.x;
+                    const ring = Math.abs(Math.sqrt(dx * dx + dy * dy) - rp.r);
+                    if (ring < rw) {
+                        const rb = (1 - ring / rw) * rp.alpha;
+                        if (rb > rippleBoost) rippleBoost = rb;
+                    }
+                }
+
+                const energy = wave * 0.45 + boost + rippleBoost + trailBoost;
+                if (energy < 0.1) continue;
+                const alpha = (isLight ? (0.14 + energy * 0.65) : (0.10 + energy * 0.78)) * pulse;
+                if (alpha < 0.12) continue;
+
+                const charIdx = Math.abs(Math.floor((wave * 3.5 + energy * (charLen - 1) + (mode === 'rain' ? Math.floor(t * 4 + r) : 0))) % charLen);
+                const level = Math.min(BG_ALPHA_LEVELS.length - 1, Math.max(0, Math.floor(alpha * 8)));
+                const sheet = (boost > 0.25 || rippleBoost > 0.2 || trailBoost > 0.22 || (mode === 'rain' && wave > 0.82)) ? glyphs.col2 : glyphs.col1;
+                agBgCtx.drawImage(sheet[level], charIdx * step, 0, step, step, baseX + dxOffset - step / 2, baseY + dyOffset - step / 2, step, step);
+            }
+        }
+    }
+
+    function syncHomeBgCanvas() {
+        if (!document.hidden && agBgCanvas && agBgCtx) {
+            if (agBgCanvas.width !== window.innerWidth || agBgCanvas.height !== window.innerHeight || bgCols === 0) {
+                resizeHomeBgCanvas();
+            }
+            if (bgRafId === null) {
+                bgLastFrame = 0;
+                bgRafId = requestAnimationFrame(drawHomeBgFrame);
+            }
+        } else if (bgRafId !== null) {
+            cancelAnimationFrame(bgRafId);
+            bgRafId = null;
+        }
+    }
+
+    window.addEventListener('resize', () => {
+        if (!document.hidden) resizeHomeBgCanvas();
+    }, { passive: true });
+    window.addEventListener('pointermove', (e) => {
+        if (document.hidden) return;
+        const now = performance.now();
+        bgPointer.x = e.clientX;
+        bgPointer.y = e.clientY;
+        bgPointer.active = true;
+        bgPointer.last = now;
+        if (bgPointer.dragging && e.pointerType === 'mouse' && (e.buttons & 1) === 0) {
+            endHomeBgDrag(e, false);
+            return;
+        }
+        if (bgPointer.dragging && (bgPointer.pointerId === null || e.pointerId === bgPointer.pointerId)) {
+            const mdx = e.clientX - bgPointer.lastMoveX;
+            const mdy = e.clientY - bgPointer.lastMoveY;
+            bgPointer.vx = bgPointer.vx * 0.45 + mdx * 0.55;
+            bgPointer.vy = bgPointer.vy * 0.45 + mdy * 0.55;
+            bgPointer.dragDist += Math.hypot(mdx, mdy);
+            bgPointer.lastMoveX = e.clientX;
+            bgPointer.lastMoveY = e.clientY;
+
+            const tdx = e.clientX - bgPointer.lastTrailX;
+            const tdy = e.clientY - bgPointer.lastTrailY;
+            const tDist = Math.hypot(tdx, tdy);
+            if (tDist >= 18) {
+                const steps = Math.min(4, Math.floor(tDist / 18));
+                for (let s = 1; s <= steps; s++) {
+                    const frac = s / steps;
+                    pushHomeBgTrail(
+                        bgPointer.lastTrailX + tdx * frac,
+                        bgPointer.lastTrailY + tdy * frac,
+                        bgPointer.vx,
+                        bgPointer.vy,
+                        0.95
+                    );
+                }
+                bgPointer.lastTrailX = e.clientX;
+                bgPointer.lastTrailY = e.clientY;
+            }
+
+            const rDist = Math.hypot(e.clientX - bgPointer.lastRippleX, e.clientY - bgPointer.lastRippleY);
+            if (rDist >= 88 || (rDist >= 44 && now - bgPointer.lastRippleAt >= 130)) {
+                const speed = Math.hypot(bgPointer.vx, bgPointer.vy);
+                spawnHomeBgRipple(e.clientX, e.clientY, 'drag', Math.min(1.25, 0.85 + speed * 0.015));
+                bgPointer.lastRippleX = e.clientX;
+                bgPointer.lastRippleY = e.clientY;
+                bgPointer.lastRippleAt = now;
+            }
+        }
+    }, { passive: true });
+    window.addEventListener('pointerdown', (e) => {
+        if (document.hidden) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        if (e.target && e.target.closest && e.target.closest('input, button, a, select, textarea, details, summary, .ag-sidebar, .ag-header, .ag-hero-box, .ag-composer, .ag-engine-pop, .ag-starter, .ag-turn, .ag-auth-card, .ag-approval-card, .ag-muse-dock, .ag-muse-hub, .ag-mini-btn, .btn-tac, .nav-pill, .toggle-pill')) return;
+        if (e.pointerType !== 'touch') {
+            e.preventDefault();
+        }
+        const ae = document.activeElement;
+        if (ae && ae.matches && ae.matches('input, textarea, select')) ae.blur();
+        const sel = window.getSelection ? window.getSelection() : null;
+        if (sel && sel.rangeCount > 0 && !sel.isCollapsed) sel.removeAllRanges();
+        const now = performance.now();
+        bgPointer.x = e.clientX;
+        bgPointer.y = e.clientY;
+        bgPointer.active = true;
+        bgPointer.dragging = true;
+        bgPointer.pointerId = e.pointerId !== undefined ? e.pointerId : null;
+        bgPointer.last = now;
+        bgPointer.lastMoveX = e.clientX;
+        bgPointer.lastMoveY = e.clientY;
+        bgPointer.lastTrailX = e.clientX;
+        bgPointer.lastTrailY = e.clientY;
+        bgPointer.lastRippleX = e.clientX;
+        bgPointer.lastRippleY = e.clientY;
+        bgPointer.lastRippleAt = now;
+        bgPointer.dragDist = 0;
+        bgPointer.vx = 0;
+        bgPointer.vy = 0;
+        bgPointer.dragEnergy = Math.max(bgPointer.dragEnergy, 0.45);
+        document.body.classList.add('bg-dragging');
+        spawnHomeBgRipple(e.clientX, e.clientY, 'click');
+        pushHomeBgTrail(e.clientX, e.clientY, 0, 0, 0.9);
+    });
+    window.addEventListener('pointerup', (e) => { endHomeBgDrag(e, true); }, { passive: true });
+    window.addEventListener('pointercancel', (e) => { endHomeBgDrag(e, false); }, { passive: true });
+    window.addEventListener('pointerleave', (e) => {
+        if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) {
+            endHomeBgDrag(e, false);
+        }
+        if (!bgPointer.dragging) bgPointer.active = false;
+    }, { passive: true });
+    window.addEventListener('blur', () => {
+        endHomeBgDrag(null, false);
+        bgPointer.active = false;
+    }, { passive: true });
+    document.addEventListener('selectstart', (e) => {
+        if (bgPointer.dragging) e.preventDefault();
+    });
+    document.addEventListener('dragstart', (e) => {
+        if (bgPointer.dragging) e.preventDefault();
+    });
+    document.addEventListener('visibilitychange', () => { syncHomeBgCanvas(); });
+
     function applyTheme(t) {
-        const th = t || {};
-        const raw = th.theme_accent || 'arcade';
+        curTheme = t || {};
+        const raw = curTheme.theme_accent || 'arcade';
         document.documentElement.setAttribute('data-theme', THEME_ALIASES[raw] || raw);
-        document.documentElement.setAttribute('data-mode', resolveColorMode(th.theme_mode || 'dark'));
-        document.documentElement.classList.toggle('no-crt', th.crt_enabled === false);
+        document.documentElement.setAttribute('data-mode', resolveColorMode(curTheme.theme_mode || 'dark'));
+        document.documentElement.classList.toggle('no-crt', curTheme.crt_enabled === false);
+        bgGlyphKey = '';
+        bgGlowKey = '';
+        syncHomeBgCanvas();
     }
     applyTheme(INIT_THEME);
     window.__applyTheme = applyTheme;
 
     const WEB_ACCOUNTS = [
+        { id: 'web:muse', name: 'Muse (Meta)', short: 'Muse (Web)' },
         { id: 'web:gemini', name: 'Google Gemini', short: 'Gemini (Web)' },
         { id: 'web:perplexity', name: 'Perplexity', short: 'Perplexity (Web)' },
         { id: 'web:chatgpt', name: 'ChatGPT', short: 'ChatGPT (Web)' },
         { id: 'web:claude', name: 'Claude', short: 'Claude (Web)' },
+    ];
+
+    const MUSE_FUNCTIONS = [
+        { id: 'chat', label: 'Chat', placeholder: 'Message Muse...' },
+        { id: 'side_chat', label: 'Side Chat', placeholder: 'Start a focused Side Chat topic with Muse...' },
+        { id: 'task', label: 'Goals & Tasks', placeholder: 'Give Muse a multi-step goal or background task...' },
+        { id: 'vm', label: 'Secure VM', placeholder: 'Ask Muse to browse or run a task in Secure VM...' },
+        { id: 'connector', label: 'Connectors', placeholder: 'Use Gmail, Calendar, Notion, Dropbox, IG/FB, or MCP connectors...' },
+        { id: 'feed', label: 'The Feed', placeholder: 'Ask Muse for updates or digests from The Feed...' },
+        { id: 'ideas', label: 'Ideas', placeholder: 'Ask Muse for proactive ideas and next steps...' },
+        { id: 'approvals', label: 'Approvals', placeholder: 'Review pending Sentinel approvals & activity logs...' },
+        { id: 'memory', label: 'Memory', placeholder: 'View, save, update, or forget items in MUSE-Mem...' },
+        { id: 'artifact', label: 'Artifacts & Files', placeholder: 'Ask Muse to generate a plan, schedule, table, or file...' },
     ];
 
     const agentState = {
@@ -526,10 +1219,73 @@
         turns: [],
         focus: (SEARCH_STATE && SEARCH_STATE.agent_focus) || 'all',
         mode: (SEARCH_STATE && SEARCH_STATE.agent_mode) === 'deep' ? 'deep' : 'quick',
+        museAction: 'chat',
+        museHubOpen: false,
         pageCtx: INIT_PAGE_CTX || null,
         activeReqId: '',
         reqSeq: 0,
     };
+
+    function resolvedProviderId() {
+        const prov = String(SEARCH_STATE.agent_provider || 'auto').toLowerCase();
+        const key = String(SEARCH_STATE.agent_api_key || '').trim();
+        if (WEB_ACCOUNTS.some(a => a.id === prov)) return prov;
+        if (prov === 'auto' && !key) {
+            const first = WEB_ACCOUNTS.find(a => agentState.connectedAccounts.includes(a.id));
+            if (first) return first.id;
+        }
+        return prov;
+    }
+    function isMuseActive() {
+        return resolvedProviderId() === 'web:muse';
+    }
+    function isMuseConnected() {
+        return isMuseActive() || agentState.connectedAccounts.includes('web:muse');
+    }
+    function activeMuseFn() {
+        return MUSE_FUNCTIONS.find(f => f.id === agentState.museAction) || MUSE_FUNCTIONS[0];
+    }
+    function selectMuseAction(actionId, autoActivate = false) {
+        agentState.museAction = MUSE_FUNCTIONS.some(f => f.id === actionId) ? actionId : 'chat';
+        if (autoActivate && agentState.connectedAccounts.includes('web:muse') && String(SEARCH_STATE.agent_provider || 'auto').toLowerCase() !== 'web:muse') {
+            SEARCH_STATE.agent_provider = 'web:muse';
+            post({ type: 'search_save_pref', agent_provider: 'web:muse' });
+        }
+        syncControls();
+        if (agentState.turns.length === 0) renderStream();
+    }
+    function renderMuseDock() {
+        const dock = document.getElementById('ag-muse-dock');
+        const hubBtn = document.getElementById('ag-muse-hub-btn');
+        const modeWrap = document.getElementById('ag-muse-modes');
+        const connected = isMuseConnected();
+        const active = isMuseActive();
+        if (hubBtn) hubBtn.style.display = connected ? 'inline-flex' : 'none';
+        if (dock) dock.classList.toggle('open', active || (connected && agentState.museHubOpen));
+        if (modeWrap) {
+            modeWrap.innerHTML = '<span class="ag-muse-lbl">✦ Muse</span>';
+            MUSE_FUNCTIONS.forEach(fn => {
+                const b = document.createElement('button');
+                b.type = 'button';
+                b.className = `ag-muse-chip${agentState.museAction === fn.id ? ' active' : ''}`;
+                b.textContent = fn.label;
+                b.addEventListener('click', () => selectMuseAction(fn.id, true));
+                modeWrap.appendChild(b);
+            });
+        }
+        const compTa = document.getElementById('ag-comp-inp');
+        const mPill = document.getElementById('ag-muse-mode-pill');
+        const mf = activeMuseFn();
+        if (compTa) compTa.placeholder = active ? mf.placeholder : 'Ask a follow-up...';
+        if (mPill) {
+            if (active) {
+                mPill.style.display = 'inline-flex';
+                mPill.textContent = `✦ Muse · ${mf.label}`;
+            } else {
+                mPill.style.display = 'none';
+            }
+        }
+    }
 
     function activeEngineInfo() {
         const prov = String(SEARCH_STATE.agent_provider || 'auto').toLowerCase();
@@ -643,6 +1399,7 @@
         if (ps && ps.value !== pers) ps.value = pers;
         if (pps && pps.value !== pers) pps.value = pers;
         renderAccountsList();
+        renderMuseDock();
     }
 
     function renderMarkdown(md, citations) {
@@ -864,7 +1621,14 @@
         if (isEmpty) {
             const empty = document.createElement('div');
             empty.className = 'ag-empty';
-            const starters = [
+            const museActive = isMuseActive();
+            const mf = activeMuseFn();
+            const starters = museActive ? [
+                'Turn my weekend trip into a Goal -> Plan -> Check-in workflow',
+                'Use Secure VM to compare flight & hotel deals and report back',
+                'Summarize my Feed updates and any pending Sentinel approvals',
+                'Review my Connectors & MUSE-Mem preferences and suggest ideas',
+            ] : [
                 'Compare top mechanical keyboards for programming in 2027',
                 'Explain quantum computing breakthroughs simply with sources',
                 'Rust vs Go for high-throughput network services',
@@ -873,13 +1637,14 @@
             empty.innerHTML = `
                 <div class="ag-hero-wrap">
                     <div class="ag-hero">GRID <span>AGENT</span></div>
-                    <p class="ag-sub">Multi-source live research with inline citations, page reading, and follow-up threads. Works natively with zero API keys — or connect Gemini, Claude, OpenAI, or Ollama.</p>
+                    <p class="ag-sub">Multi-source live research with inline citations, page reading, and follow-up threads. Works natively with zero API keys — or connect Muse, Gemini, Claude, ChatGPT, Perplexity, OpenAI, or Ollama.</p>
                 </div>
                 <form class="ag-hero-box" id="ag-hero-form">
-                    <textarea id="ag-hero-inp" class="ag-comp-ta" rows="2" placeholder="Ask anything..."></textarea>
+                    <textarea id="ag-hero-inp" class="ag-comp-ta" rows="2" placeholder="${esc(museActive ? mf.placeholder : 'Ask anything...')}"></textarea>
                     <div class="ag-comp-bar">
                         <div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap">
                             <button type="button" class="toggle-pill${agentState.mode === 'deep' ? ' on' : ''}" id="ag-hero-deep"><span class="dot"></span><span>Deep Research</span></button>
+                            ${museActive ? `<span class="ag-tag" style="color:var(--accent-2);border-color:var(--accent-2-bd)">✦ Muse · ${esc(mf.label)}</span>` : ''}
                             ${agentState.pageCtx && agentState.pageCtx.url ? `<span class="ag-tag">📄 ${esc(agentState.pageCtx.title || agentState.pageCtx.url)}</span>` : ''}
                         </div>
                         <button type="submit" class="btn-tac primary">Ask →</button>
@@ -963,7 +1728,25 @@
             if (turn.citations && turn.citations.length > 0) {
                 card.appendChild(buildSourceStrip(turn.citations));
             }
-            if (turn.auth_required) {
+            if (turn.approval_required) {
+                const ap = document.createElement('div');
+                ap.className = 'ag-approval-card';
+                const apUrl = turn.approval_required.url || 'https://muse.ai/';
+                ap.innerHTML = `<div class="ag-approval-title">🛡 ${esc(turn.approval_required.label || 'Muse')} paused for Sentinel Approval</div><p style="font-size:13.5px;color:var(--ink-2)">${esc(turn.approval_required.summary || 'Please review and approve or deny this action directly inside Muse.')}</p><div class="ag-auth-acts"></div>`;
+                const acts = ap.querySelector('.ag-auth-acts');
+                const splitBtn = document.createElement('button');
+                splitBtn.type = 'button'; splitBtn.className = 'btn-tac primary'; splitBtn.textContent = 'Open Muse in Split View ◫';
+                splitBtn.addEventListener('click', () => post({ type: 'open_split_url', url: apUrl }));
+                const tabBtn = document.createElement('button');
+                tabBtn.type = 'button'; tabBtn.className = 'btn-tac'; tabBtn.textContent = 'Open Muse Tab ↗';
+                tabBtn.addEventListener('click', () => nav(apUrl));
+                const contBtn = document.createElement('button');
+                contBtn.type = 'button'; contBtn.className = 'btn-tac'; contBtn.textContent = 'Check Progress / Continue';
+                contBtn.addEventListener('click', () => submitQuery('Check progress after my approval response.', false));
+                acts.append(splitBtn, tabBtn, contBtn);
+                card.appendChild(ap);
+                if (turn.answer_md) card.appendChild(renderMarkdown(turn.answer_md, turn.citations));
+            } else if (turn.auth_required) {
                 const ac = document.createElement('div');
                 ac.className = 'ag-auth-card';
                 ac.innerHTML = `<div class="ag-auth-title">Sign-in required for ${esc(turn.auth_required.label || 'AI Account')}</div><p style="font-size:13.5px;color:var(--ink-2)">${esc(turn.auth_required.message || 'Please sign in or complete verification in a normal Grid tab.')}</p><div class="ag-auth-acts"></div>`;
@@ -1056,6 +1839,7 @@
             query: q,
             mode: agentState.mode,
             focus: agentState.focus,
+            muse_action: isMuseActive() ? agentState.museAction : '',
             history,
             page_context: agentState.turns.length === 1 ? agentState.pageCtx : null,
         });
@@ -1072,6 +1856,18 @@
             turn.auth_required = null;
             if (typeof ev.answer_md === 'string') turn.answer_md = ev.answer_md;
             if (Array.isArray(ev.citations)) turn.citations = ev.citations;
+        } else if (ev.kind === 'approval_required') {
+            turn.loading = false;
+            turn.auth_required = null;
+            if (typeof ev.answer_md === 'string' && ev.answer_md) turn.answer_md = ev.answer_md;
+            if (Array.isArray(ev.steps)) turn.steps = ev.steps;
+            turn.approval_required = {
+                provider: ev.provider || 'web:muse',
+                label: ev.label || 'Muse (Web)',
+                url: ev.url || 'https://muse.ai/',
+                summary: ev.summary || 'Muse paused and requested your approval before continuing.',
+            };
+            saveCurrentThread();
         } else if (ev.kind === 'auth_required') {
             turn.loading = false;
             turn.auth_required = {
@@ -1134,6 +1930,38 @@
     });
     document.getElementById('ag-mode-toggle').addEventListener('click', toggleDeepMode);
     document.getElementById('ag-comp-deep').addEventListener('click', toggleDeepMode);
+    const museHubBtn = document.getElementById('ag-muse-hub-btn');
+    if (museHubBtn) museHubBtn.addEventListener('click', () => {
+        agentState.museHubOpen = !agentState.museHubOpen;
+        renderMuseDock();
+    });
+    const runMuseWorkflow = (action, prompt) => {
+        if (!isMuseConnected()) {
+            post({ type: 'agent_open_login', provider: 'web:muse' });
+            return;
+        }
+        if (String(SEARCH_STATE.agent_provider || 'auto').toLowerCase() !== 'web:muse') {
+            SEARCH_STATE.agent_provider = 'web:muse';
+            post({ type: 'search_save_pref', agent_provider: 'web:muse' });
+        }
+        agentState.museAction = action;
+        syncControls();
+        submitQuery(prompt);
+    };
+    const museSplitBtn = document.getElementById('ag-muse-split');
+    if (museSplitBtn) museSplitBtn.addEventListener('click', () => post({ type: 'open_split_url', url: 'https://muse.ai/' }));
+    const museOpenBtn = document.getElementById('ag-muse-open');
+    if (museOpenBtn) museOpenBtn.addEventListener('click', () => nav('https://muse.ai/'));
+    const museApprBtn = document.getElementById('ag-muse-check-approvals');
+    if (museApprBtn) museApprBtn.addEventListener('click', () => runMuseWorkflow('approvals', 'List any pending Sentinel approval requests and summarize my recent activity logs.'));
+    const museFeedBtn = document.getElementById('ag-muse-feed-brief');
+    if (museFeedBtn) museFeedBtn.addEventListener('click', () => runMuseWorkflow('feed', 'Give me a concise brief of my latest Feed updates and active goal progress.'));
+    const museIdeasBtn = document.getElementById('ag-muse-ideas-btn');
+    if (museIdeasBtn) museIdeasBtn.addEventListener('click', () => runMuseWorkflow('ideas', 'Surface your top proactive ideas and suggested next actions for my ongoing goals.'));
+    const museMemBtn = document.getElementById('ag-muse-memory-btn');
+    if (museMemBtn) museMemBtn.addEventListener('click', () => runMuseWorkflow('memory', 'Summarize what you currently remember about my preferences and goals in MUSE-Mem.'));
+    const museDiagBtn = document.getElementById('ag-muse-diag-btn');
+    if (museDiagBtn) museDiagBtn.addEventListener('click', () => nav('grid://settings'));
     const savePersonality = (val) => {
         SEARCH_STATE.agent_personality = val;
         syncControls();
