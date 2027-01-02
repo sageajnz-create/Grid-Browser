@@ -655,6 +655,8 @@ enum IpcMsg {
         #[serde(default)]
         agent_provider: Option<String>,
         #[serde(default)]
+        agent_personality: Option<String>,
+        #[serde(default)]
         agent_api_key: Option<String>,
         #[serde(default)]
         agent_model: Option<String>,
@@ -2149,7 +2151,8 @@ struct AgentWebJob {
     prompt: String,
     mode: String,
     started_at: std::time::Instant,
-    injected: bool,
+    last_injected_url: String,
+    got_delta: bool,
 }
 
 fn ensure_agent_worker_webview(
@@ -2167,7 +2170,8 @@ fn ensure_agent_worker_webview(
         position: LogicalPosition::new(0.0, 0.0).into(),
         size: LogicalSize::new(1024.0, 768.0).into(),
     };
-    let builder = WebViewBuilder::new_with_web_context(web_context)
+    #[allow(unused_mut)]
+    let mut builder = WebViewBuilder::new_with_web_context(web_context)
         .with_bounds(rect)
         .with_visible(false)
         .with_url("about:blank")
@@ -2181,6 +2185,11 @@ fn ensure_agent_worker_webview(
                 let _ = proxy_load.send_event(UserEvent::AgentWebPageLoaded { url });
             }
         });
+    #[cfg(target_os = "windows")]
+    {
+        use wry::WebViewBuilderExtWindows;
+        builder = builder.with_browser_extensions_enabled(true);
+    }
     let wv = host.build(builder).map_err(|e| e.to_string())?;
     platform::configure_webview_defaults(&wv);
     let _ = wv.set_visible(false);
@@ -4166,8 +4175,8 @@ fn main() {
                                 "message": format!("Please sign in to {} in Grid Browser to use your account.", j.provider.label())
                             }))));
                         }
-                        if !job.injected {
-                            job.injected = true;
+                        if !job.got_delta && job.last_injected_url != url {
+                            job.last_injected_url = url.clone();
                             let script = agent_web::build_runner_script(
                                 &job.req_id,
                                 job.provider,
@@ -4207,11 +4216,14 @@ fn main() {
                     }
                     let matched = AGENT_WEB_JOB.with(|slot| {
                         let mut guard = slot.borrow_mut();
-                        let Some(job) = guard.as_ref() else {
+                        let Some(job) = guard.as_mut() else {
                             return None;
                         };
                         if job.req_id != msg_req {
                             return None;
+                        }
+                        if kind == "delta" {
+                            job.got_delta = true;
                         }
                         let info = (job.tab_id, job.provider);
                         if matches!(kind.as_str(), "done" | "error" | "auth_required") {
@@ -6676,6 +6688,7 @@ fn main() {
                             agent_mode,
                             agent_focus,
                             agent_provider,
+                            agent_personality,
                             agent_api_key,
                             agent_model,
                             agent_endpoint,
@@ -6763,6 +6776,15 @@ fn main() {
                                     };
                                     g.search.agent_provider = norm;
                                 }
+                                if let Some(apers) = agent_personality {
+                                    let norm = match apers.trim().to_ascii_lowercase().as_str() {
+                                        "friendly" | "creative" | "concise" | "technical" => {
+                                            apers.trim().to_ascii_lowercase()
+                                        }
+                                        _ => "balanced".to_string(),
+                                    };
+                                    g.search.agent_personality = norm;
+                                }
                                 if let Some(ak) = agent_api_key {
                                     g.search.agent_api_key = ak.trim().chars().take(256).collect();
                                 }
@@ -6834,6 +6856,7 @@ fn main() {
                                     google_cx: g.search.google_cx.clone(),
                                     searxng_url: g.search.searxng_url.clone(),
                                     agent_provider: g.search.agent_provider.clone(),
+                                    agent_personality: g.search.agent_personality.clone(),
                                     agent_api_key: g.search.agent_api_key.clone(),
                                     agent_model: g.search.agent_model.clone(),
                                     agent_endpoint: g.search.agent_endpoint.clone(),
@@ -6845,6 +6868,7 @@ fn main() {
                                     &query,
                                     &eff_mode,
                                     &eff_focus,
+                                    &req.agent_personality,
                                     &history,
                                     page_context.as_ref(),
                                 );
@@ -6873,7 +6897,8 @@ fn main() {
                                                 prompt: formatted.clone(),
                                                 mode: eff_mode.clone(),
                                                 started_at: std::time::Instant::now(),
-                                                injected: false,
+                                                last_injected_url: String::new(),
+                                                got_delta: false,
                                             });
                                         });
                                         let target_url = wprov.query_url(&formatted);
@@ -6886,6 +6911,17 @@ fn main() {
                                     }
                                     Err(e) => {
                                         eprintln!("agent worker webview init failed: {e}");
+                                        let err_payload = serde_json::json!({
+                                            "kind": "error",
+                                            "message": format!("Could not initialize {} session worker: {e}", wprov.label())
+                                        });
+                                        let req_json = json_for_script(&req_id);
+                                        let pay_json = json_for_script(&err_payload);
+                                        let js = format!("window.__onGridAgentEvent && window.__onGridAgentEvent({req_json}, {pay_json});");
+                                        if let Some(t) = tabs.iter().find(|t| t.id == tid && t.url.starts_with("grid://")) {
+                                            let _ = t.webview.evaluate_script(&js);
+                                        }
+                                        return;
                                     }
                                 }
                             }
@@ -8180,6 +8216,7 @@ mod tests {
             "auth_required",
             "web:gemini",
             "web:perplexity",
+            "agent_personality",
         ] {
             assert!(AGENT_HTML.contains(required), "AGENT_HTML missing `{required}`");
         }

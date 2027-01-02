@@ -371,6 +371,7 @@ data class SearchState(
     var agentMode: String = "quick",
     var agentFocus: String = "all",
     var agentProvider: String = "auto",
+    var agentPersonality: String = "balanced",
     var agentApiKey: String = "",
     var agentModel: String = "",
     var agentEndpoint: String = "",
@@ -395,6 +396,7 @@ data class SearchState(
         .put("agent_mode", agentMode)
         .put("agent_focus", agentFocus)
         .put("agent_provider", agentProvider)
+        .put("agent_personality", agentPersonality)
         .put("agent_api_key", agentApiKey)
         .put("agent_model", agentModel)
         .put("agent_endpoint", agentEndpoint)
@@ -469,6 +471,9 @@ data class SearchState(
             val aProv = obj.optString("agent_provider", "auto").trim().lowercase(Locale.US).takeIf {
                 it in setOf("auto", "native", "gemini", "openai", "anthropic", "ollama", "web:gemini", "web:perplexity", "web:chatgpt", "web:claude")
             } ?: "auto"
+            val aPers = obj.optString("agent_personality", "balanced").trim().lowercase(Locale.US).takeIf {
+                it in setOf("balanced", "friendly", "creative", "concise", "technical")
+            } ?: "balanced"
             return SearchState(
                 safeSearch = safe,
                 recentQueries = recent,
@@ -487,6 +492,7 @@ data class SearchState(
                 agentMode = aMode,
                 agentFocus = aFocus,
                 agentProvider = aProv,
+                agentPersonality = aPers,
                 agentApiKey = obj.optString("agent_api_key", ""),
                 agentModel = obj.optString("agent_model", ""),
                 agentEndpoint = obj.optString("agent_endpoint", ""),
@@ -712,6 +718,7 @@ class BrowserData(
                 search.agentMode = parsed.agentMode
                 search.agentFocus = parsed.agentFocus
                 search.agentProvider = parsed.agentProvider
+                search.agentPersonality = parsed.agentPersonality
                 search.agentApiKey = parsed.agentApiKey
                 search.agentModel = parsed.agentModel
                 search.agentEndpoint = parsed.agentEndpoint

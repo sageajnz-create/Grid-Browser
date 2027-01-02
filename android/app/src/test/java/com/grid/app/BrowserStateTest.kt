@@ -177,16 +177,19 @@ class BrowserStateTest {
     fun managesAgentConnectedAccountsAndLegacyJson() {
         val legacy = SearchState.fromJson(org.json.JSONObject().put("safe_search", "strict"))
         assertTrue(legacy.agentConnectedAccounts.isEmpty())
+        assertEquals("balanced", legacy.agentPersonality)
 
         val data = BrowserData()
         data.connectAgentAccount("web:gemini")
         data.connectAgentAccount("web:gemini")
         data.connectAgentAccount("perplexity")
         data.connectAgentAccount("invalid:nope")
+        data.search.agentPersonality = "creative"
         assertEquals(listOf("web:gemini", "web:perplexity"), data.search.agentConnectedAccounts)
 
         val roundTrip = SearchState.fromJson(data.search.toJson())
         assertEquals(listOf("web:gemini", "web:perplexity"), roundTrip.agentConnectedAccounts)
+        assertEquals("creative", roundTrip.agentPersonality)
 
         data.search.agentProvider = "web:gemini"
         data.disconnectAgentAccount("web:gemini")

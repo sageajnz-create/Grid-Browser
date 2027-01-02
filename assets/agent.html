@@ -379,6 +379,13 @@
                 </div>
             </div>
             <div class="ag-hdr-right">
+                <select class="nav-pill" id="ag-pers-sel" title="Agent Personality" style="cursor:pointer;outline:none">
+                    <option value="balanced">Balanced</option>
+                    <option value="friendly">Friendly</option>
+                    <option value="creative">Creative</option>
+                    <option value="concise">Concise</option>
+                    <option value="technical">Technical</option>
+                </select>
                 <button type="button" class="toggle-pill" id="ag-mode-toggle" title="Toggle Quick vs Deep Research"><span class="dot"></span><span id="ag-mode-lbl">Quick</span></button>
                 <button type="button" class="nav-pill" id="ag-engine-btn" title="Connect AI Accounts & Synthesis Engine"><span class="ag-eng-dot" id="ag-eng-dot"></span><span id="ag-eng-lbl">Engine: Native</span></button>
                 <div class="ag-engine-pop" id="ag-engine-pop">
@@ -386,7 +393,17 @@
                     <div style="font-size:11.5px;color:var(--ink-3);line-height:1.35">Sign in once in a normal Grid tab to use your existing session directly inside Grid Agent.</div>
                     <div class="ag-acc-list" id="ag-acc-list"></div>
                     <div class="ag-eng-div">
-                        <div style="font-family:var(--font-mono);font-size:10.5px;font-weight:700;color:var(--ink-2);text-transform:uppercase">API Key / Local (Advanced)</div>
+                        <div style="font-family:var(--font-mono);font-size:10.5px;font-weight:700;color:var(--ink-2);text-transform:uppercase">Personality & API Key (Advanced)</div>
+                        <div>
+                            <label class="field-lbl">Personality</label>
+                            <select class="field-inp" id="ag-pers-pop-sel">
+                                <option value="balanced">Balanced</option>
+                                <option value="friendly">Friendly (Conversational)</option>
+                                <option value="creative">Creative (Imaginative)</option>
+                                <option value="concise">Concise (Direct)</option>
+                                <option value="technical">Technical (Analytical)</option>
+                            </select>
+                        </div>
                         <div>
                             <label class="field-lbl">Provider</label>
                             <select class="field-inp" id="ag-prov-sel">
@@ -552,6 +569,13 @@
                     post({ type: 'search_save_pref', agent_provider: acc.id });
                     syncControls();
                 });
+                const openBtn = document.createElement('button');
+                openBtn.type = 'button';
+                openBtn.className = 'ag-mini-btn';
+                openBtn.textContent = 'Open ↗';
+                openBtn.addEventListener('click', () => {
+                    post({ type: 'agent_open_login', provider: acc.id });
+                });
                 const discBtn = document.createElement('button');
                 discBtn.type = 'button';
                 discBtn.className = 'ag-mini-btn';
@@ -559,7 +583,7 @@
                 discBtn.addEventListener('click', () => {
                     post({ type: 'agent_disconnect_account', provider: acc.id });
                 });
-                acts.append(useBtn, discBtn);
+                acts.append(useBtn, openBtn, discBtn);
             } else {
                 const signBtn = document.createElement('button');
                 signBtn.type = 'button';
@@ -613,6 +637,11 @@
         const engDot = document.getElementById('ag-eng-dot');
         if (engLbl) engLbl.textContent = eng.label;
         if (engDot) engDot.classList.toggle('on', eng.connected);
+        const pers = String(SEARCH_STATE.agent_personality || 'balanced').toLowerCase();
+        const ps = document.getElementById('ag-pers-sel');
+        const pps = document.getElementById('ag-pers-pop-sel');
+        if (ps && ps.value !== pers) ps.value = pers;
+        if (pps && pps.value !== pers) pps.value = pers;
         renderAccountsList();
     }
 
@@ -913,9 +942,13 @@
             det.className = 'ag-steps';
             if (turn.loading) det.open = true;
             const sum = document.createElement('summary');
+            const citCount = (turn.citations || []).length;
+            const elapsed = turn.elapsed_ms ? ` · ${(turn.elapsed_ms / 1000).toFixed(1)}s` : '';
             sum.textContent = turn.loading
                 ? `◌ ${(turn.steps && turn.steps[turn.steps.length - 1]) || 'Thinking...'}`
-                : `✓ Researched · ${(turn.citations || []).length} sources · ${turn.provider_label || 'Grid Native Agent'}${turn.elapsed_ms ? ` · ${(turn.elapsed_ms / 1000).toFixed(1)}s` : ''}`;
+                : (citCount > 0
+                    ? `✓ Researched · ${citCount} sources · ${turn.provider_label || 'Grid Native Agent'}${elapsed}`
+                    : `✓ ${turn.provider_label || 'Grid Agent'}${elapsed}`);
             det.appendChild(sum);
             const sb = document.createElement('div');
             sb.className = 'ag-steps-body';
@@ -1101,6 +1134,15 @@
     });
     document.getElementById('ag-mode-toggle').addEventListener('click', toggleDeepMode);
     document.getElementById('ag-comp-deep').addEventListener('click', toggleDeepMode);
+    const savePersonality = (val) => {
+        SEARCH_STATE.agent_personality = val;
+        syncControls();
+        post({ type: 'search_save_pref', agent_personality: val });
+    };
+    const agPersSel = document.getElementById('ag-pers-sel');
+    if (agPersSel) agPersSel.addEventListener('change', () => savePersonality(agPersSel.value));
+    const agPersPopSel = document.getElementById('ag-pers-pop-sel');
+    if (agPersPopSel) agPersPopSel.addEventListener('change', () => savePersonality(agPersPopSel.value));
 
     const engPop = document.getElementById('ag-engine-pop');
     document.getElementById('ag-engine-btn').addEventListener('click', e => {
@@ -1114,14 +1156,16 @@
     document.getElementById('ag-eng-close').addEventListener('click', () => engPop.classList.remove('open'));
     document.getElementById('ag-eng-save').addEventListener('click', () => {
         const p = document.getElementById('ag-prov-sel').value;
+        const pers = document.getElementById('ag-pers-pop-sel').value;
         const k = document.getElementById('ag-key-inp').value.trim();
         const m = document.getElementById('ag-model-inp').value.trim();
         const ep = document.getElementById('ag-ep-inp').value.trim();
         SEARCH_STATE.agent_provider = p;
+        SEARCH_STATE.agent_personality = pers;
         SEARCH_STATE.agent_api_key = k;
         SEARCH_STATE.agent_model = m;
         SEARCH_STATE.agent_endpoint = ep;
-        post({ type: 'search_save_pref', agent_provider: p, agent_api_key: k, agent_model: m, agent_endpoint: ep });
+        post({ type: 'search_save_pref', agent_provider: p, agent_personality: pers, agent_api_key: k, agent_model: m, agent_endpoint: ep });
         syncControls();
         if (agentState.turns.length === 0) renderStream();
         engPop.classList.remove('open');

@@ -77,7 +77,8 @@ class AgentWebBridge(
         val prompt: String,
         val mode: String,
         val startedAtMs: Long,
-        var injected: Boolean,
+        var lastInjectedUrl: String = "",
+        var gotDelta: Boolean = false,
         val onEvent: (JSONObject) -> Unit
     )
 
@@ -127,8 +128,8 @@ class AgentWebBridge(
                         )
                         return
                     }
-                    if (!job.injected) {
-                        job.injected = true
+                    if (!job.gotDelta && job.lastInjectedUrl != u) {
+                        job.lastInjectedUrl = u
                         val js = buildRunnerScript(job.reqId, job.provider, job.prompt, job.mode)
                         view?.evaluateJavascript(js, null)
                     }
@@ -157,7 +158,6 @@ class AgentWebBridge(
                 prompt = prompt,
                 mode = mode,
                 startedAtMs = System.currentTimeMillis(),
-                injected = false,
                 onEvent = onEvent
             )
             onEvent(JSONObject().put("kind", "step").put("step", "Connecting to ${provider.label}..."))
@@ -185,6 +185,9 @@ class AgentWebBridge(
                 val kind = obj.optString("kind")
                 val job = activeJob ?: return@post
                 if (msgReq.isEmpty() || kind.isEmpty() || msgReq != job.reqId) return@post
+                if (kind == "delta") {
+                    job.gotDelta = true
+                }
                 if (kind == "done" || kind == "error" || kind == "auth_required") {
                     activeJob = null
                 }
@@ -220,10 +223,25 @@ class AgentWebBridge(
             mode: String,
             focus: String,
             history: List<GridAgentEngine.HistoryTurn>,
-            pageContext: GridAgentEngine.PageContext?
+            pageContext: GridAgentEngine.PageContext?,
+            personality: String = "balanced"
         ): String {
             val q = query.trim()
             val parts = mutableListOf<String>()
+            val tone = when (personality.trim().lowercase(Locale.US)) {
+                "friendly" -> "[Style: warm, friendly, conversational — open naturally, e.g. 'Here's ...']"
+                "creative" -> "[Style: vivid, imaginative, expressive]"
+                "concise" -> "[Style: ultra-concise and direct]"
+                "technical" -> "[Style: precise, analytical, and technical]"
+                else -> null
+            }
+            if (tone != null) parts.add(tone)
+            if (focus.equals("writing", ignoreCase = true)) {
+                val ql = q.lowercase(Locale.US)
+                if (!ql.startsWith("write") && !ql.startsWith("draft") && !ql.startsWith("compose")) {
+                    parts.add("[Write the requested piece directly rather than describing or searching for it.]")
+                }
+            }
             if (pageContext != null && pageContext.url.isNotBlank()) {
                 if (pageContext.title.isBlank()) parts.add("Page context: ${pageContext.url.trim()}")
                 else parts.add("Page context: ${pageContext.title.trim()} (${pageContext.url.trim()})")
@@ -269,7 +287,9 @@ class AgentWebBridge(
   const MODE = $modeJson;
   const START_TS = Date.now();
   const HARD_TIMEOUT_MS = 45000;
-  let stopped = false, submitted = false, baselineCount = 0, lastMd = '', stableTicks = 0;
+  if (document.documentElement && document.documentElement.dataset.agJob === REQ_ID) return;
+  if (document.documentElement) document.documentElement.dataset.agJob = REQ_ID;
+  let stopped = false, submitted = false, submitAttempts = 0, lastSubmitTs = 0, baselineCount = 0, lastMd = '', stableTicks = 0;
   let steps = ['Connected to ' + PROV_LABEL];
   let lastStepSent = '';
   function send(payload) {
@@ -301,14 +321,20 @@ class AgentWebBridge(
     if (PROV_ID === 'web:claude') return document.querySelector('button[aria-label*="Send"], button[type="submit"]');
     return document.querySelector('button[aria-label*="Submit"], button[aria-label*="Send"], button[type="submit"]');
   }
+  function isBtnDisabled(btn) {
+    return !btn || !!btn.disabled || btn.getAttribute('aria-disabled') === 'true';
+  }
   function getResponseNodes() {
-    if (PROV_ID === 'web:gemini') return Array.from(document.querySelectorAll('message-content .markdown, model-response .markdown, model-response message-content'));
+    if (PROV_ID === 'web:gemini') return Array.from(document.querySelectorAll('model-response message-content .markdown, model-response .markdown, message-content .markdown, model-response message-content'));
     if (PROV_ID === 'web:chatgpt') return Array.from(document.querySelectorAll('[data-message-author-role="assistant"] .markdown, [data-message-author-role="assistant"]'));
     if (PROV_ID === 'web:claude') return Array.from(document.querySelectorAll('[data-is-streaming] .font-claude-message, .font-claude-message, .font-claude-response'));
-    return Array.from(document.querySelectorAll('.prose, [class*="prose"], article'));
+    const ansBlocks = Array.from(document.querySelectorAll('main [data-testid*="answer"], [data-testid*="answer"]'));
+    if (ansBlocks.length > 0) return ansBlocks;
+    const rawProse = Array.from(document.querySelectorAll('main .prose, .prose, [class*="prose"]'));
+    return rawProse.filter(el => !rawProse.some(other => other !== el && other.contains(el)));
   }
   function isStreaming() {
-    return !!document.querySelector('[data-is-streaming="true"], button[aria-label*="Stop"], button[data-testid="stop-button"], mat-progress-bar');
+    return !!document.querySelector('.result-streaming, [data-is-streaming="true"], button[aria-label*="Stop"], button[data-testid="stop-button"], mat-icon[fonticon="stop"], mat-progress-bar, [aria-busy="true"]');
   }
   function checkGate() {
     const href = (location.href || '').toLowerCase();
@@ -412,26 +438,36 @@ class AgentWebBridge(
         const c = getComposer();
         if (c && Date.now() - START_TS > 2600) {
           if (!(c.value || c.innerText || '').trim()) insertText(c, PROMPT);
-          const b = getSendButton(); if (b && !b.disabled) b.click(); else pressEnter(c);
-          submitted = true; emitStep('Submitted prompt to ' + PROV_LABEL + '...');
+          const b = getSendButton(); if (!isBtnDisabled(b)) b.click(); else pressEnter(c);
+          submitted = true; submitAttempts = 1; lastSubmitTs = Date.now(); emitStep('Submitted prompt to ' + PROV_LABEL + '...');
         }
         return;
       }
       const c = getComposer(); if (!c) return;
       baselineCount = getResponseNodes().length;
       insertText(c, PROMPT);
-      setTimeout(() => { const b = getSendButton(); if (b && !b.disabled) b.click(); else pressEnter(c); }, 180);
-      submitted = true; emitStep('Sent prompt to ' + PROV_LABEL + '...');
+      setTimeout(() => { const b = getSendButton(); if (!isBtnDisabled(b)) b.click(); else pressEnter(c); }, 220);
+      submitted = true; submitAttempts = 1; lastSubmitTs = Date.now(); emitStep('Sent prompt to ' + PROV_LABEL + '...');
       return;
     }
     const nodes = getResponseNodes();
+    const streaming = isStreaming();
     if (nodes.length <= baselineCount && !(PROV_ID !== 'web:gemini' && nodes.length > 0)) {
+      if (!streaming && submitAttempts < 3 && (Date.now() - lastSubmitTs) > 1400) {
+        const c = getComposer();
+        if (c && (c.value || c.innerText || '').trim()) {
+          const b = getSendButton(); if (!isBtnDisabled(b)) b.click(); else pressEnter(c);
+          submitAttempts += 1; lastSubmitTs = Date.now();
+        }
+      }
       emitStep('Generating response via ' + PROV_LABEL + '...'); return;
     }
     const latest = nodes[nodes.length - 1];
-    const md = domToMd(latest);
-    const cits = extractCitations(latest.closest('article, model-response, [data-message-author-role="assistant"]') || latest);
-    const streaming = isStreaming();
+    const md = PROV_ID === 'web:perplexity' && nodes.length > 1
+      ? nodes.map(n => domToMd(n)).filter(Boolean).join('\n\n')
+      : domToMd(latest);
+    const citsRoot = PROV_ID === 'web:perplexity' ? (document.querySelector('main') || latest) : (latest.closest('article, model-response, [data-message-author-role="assistant"]') || latest);
+    const cits = extractCitations(citsRoot);
     if (md && md !== lastMd) {
       lastMd = md; stableTicks = 0;
       emitStep(streaming ? 'Streaming from ' + PROV_LABEL + '...' : 'Reading from ' + PROV_LABEL + '...');

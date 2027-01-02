@@ -3316,6 +3316,10 @@ class MainActivity : AppCompatActivity() {
                         val norm = obj.optString("agent_provider").trim().lowercase(java.util.Locale.US)
                         data.search.agentProvider = if (norm in setOf("native", "gemini", "openai", "anthropic", "ollama", "web:gemini", "web:perplexity", "web:chatgpt", "web:claude")) norm else "auto"
                     }
+                    if (obj.has("agent_personality")) {
+                        val norm = obj.optString("agent_personality").trim().lowercase(java.util.Locale.US)
+                        data.search.agentPersonality = if (norm in setOf("friendly", "creative", "concise", "technical")) norm else "balanced"
+                    }
                     if (obj.has("agent_api_key")) {
                         data.search.agentApiKey = obj.optString("agent_api_key").trim().take(256)
                     }
@@ -3371,6 +3375,7 @@ class MainActivity : AppCompatActivity() {
                         googleCx = data.search.googleCx,
                         searxngUrl = data.search.searxngUrl,
                         agentProvider = data.search.agentProvider,
+                        agentPersonality = data.search.agentPersonality,
                         agentApiKey = data.search.agentApiKey,
                         agentModel = data.search.agentModel,
                         agentEndpoint = data.search.agentEndpoint
@@ -3395,7 +3400,7 @@ class MainActivity : AppCompatActivity() {
                         saveData()
                         pushSearchStateToPages()
                     }.also { agentWebBridge = it }
-                    val formatted = AgentWebBridge.formatWebPrompt(query, req.mode, req.focus, histList, pageCtx)
+                    val formatted = AgentWebBridge.formatWebPrompt(query, req.mode, req.focus, histList, pageCtx, req.agentPersonality)
                     bridge.execute(tabId, reqId, webProvider, formatted, req.mode, emitToTab)
                     return
                 }

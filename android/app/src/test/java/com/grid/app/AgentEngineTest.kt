@@ -91,11 +91,26 @@ class AgentEngineTest {
     @Test
     fun detectsCreativeAndConversationalIntent() {
         assertTrue(GridAgentEngine.isCreativeOrConversational("write me a poem about the ocean"))
+        assertTrue(GridAgentEngine.isCreativeOrConversational("the meaning of life in a poem"))
+        assertTrue(GridAgentEngine.isCreativeOrConversational("can you writew a poewm"))
         assertTrue(GridAgentEngine.isCreativeOrConversational("hello"))
         assertFalse(GridAgentEngine.isCreativeOrConversational("rust async runtime benchmark"))
 
         assertTrue(GridAgentEngine.planResearchQueries("write me a poem about the ocean", "quick", "all", emptyList()).isEmpty())
+        assertTrue(GridAgentEngine.planResearchQueries("the meaning of life in a poem", "quick", "all", emptyList()).isEmpty())
+        assertTrue(GridAgentEngine.planResearchQueries("anything at all", "quick", "writing", emptyList()).isEmpty())
         assertTrue(GridAgentEngine.planResearchQueries("hi", "quick", "all", emptyList()).isEmpty())
+
+        val filtered = GridAgentEngine.synthesizeNativeAnswer(
+            "the meaning of life in a poem",
+            "quick",
+            "all",
+            emptyList(),
+            "The Life of a Showgirl is the twelfth studio album by Taylor Swift released in 2025.",
+            null,
+            "balanced"
+        )
+        assertFalse(filtered.contains("Taylor Swift"))
 
         val poemAns = GridAgentEngine.synthesizeNativeAnswer("write me a poem about the ocean", "quick", "all", emptyList())
         assertTrue(poemAns.contains("Google Gemini"))

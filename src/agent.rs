@@ -40,6 +40,7 @@ pub struct AgentRequest {
     pub google_cx: String,
     pub searxng_url: String,
     pub agent_provider: String, // "auto" | "native" | "gemini" | "openai" | "anthropic" | "ollama"
+    pub agent_personality: String, // "balanced" | "friendly" | "creative" | "concise" | "technical"
     pub agent_api_key: String,
     pub agent_model: String,
     pub agent_endpoint: String,
@@ -146,6 +147,16 @@ fn normalize_focus(raw: &str) -> &'static str {
     }
 }
 
+fn normalize_personality(raw: &str) -> &'static str {
+    match raw.trim().to_ascii_lowercase().as_str() {
+        "friendly" => "friendly",
+        "creative" => "creative",
+        "concise" => "concise",
+        "technical" => "technical",
+        _ => "balanced",
+    }
+}
+
 fn focus_to_vertical(focus: &str) -> &'static str {
     match focus {
         "code" => "code",
@@ -191,6 +202,7 @@ pub fn is_creative_or_conversational(query: &str) -> bool {
     [
         "write a poem",
         "write me a",
+        "write me ",
         "write a story",
         "write a song",
         "write a script",
@@ -200,6 +212,18 @@ pub fn is_creative_or_conversational(query: &str) -> bool {
         "write a speech",
         "write a joke",
         "poem about",
+        "in a poem",
+        "as a poem",
+        "a poem",
+        "poewm",
+        "short story",
+        "lyrics",
+        "rap about",
+        "rhyme",
+        "funny story",
+        "make a joke",
+        "explain like i'm 5",
+        "eli5",
         "haiku",
         "limerick",
         "sonnet",
@@ -232,7 +256,7 @@ pub fn plan_research_queries(
     let mode = normalize_mode(mode);
     let focus = normalize_focus(focus);
 
-    if is_creative_or_conversational(trimmed) || (focus == "writing" && is_pure_writing_prompt(&lower)) {
+    if focus == "writing" || is_creative_or_conversational(trimmed) || is_pure_writing_prompt(&lower) {
         return Vec::new();
     }
 
@@ -479,6 +503,8 @@ fn query_tokens(text: &str) -> HashSet<String> {
         "could", "would", "should", "about", "into", "over", "after", "before", "between",
         "under", "than", "then", "also", "just", "more", "some", "such", "your", "their",
         "there", "best", "top", "guide", "explain", "tell", "give", "site", "arxiv", "org",
+        "in", "of", "to", "on", "at", "by", "as", "is", "it", "be", "or", "an", "if", "so",
+        "do", "no", "up", "my", "me", "us", "we", "he", "she",
     ];
     text.to_ascii_lowercase()
         .split(|c: char| !c.is_ascii_alphanumeric())
@@ -524,12 +550,14 @@ pub fn synthesize_native_answer(
     query: &str,
     mode: &str,
     focus: &str,
+    personality: &str,
     sources: &[SourceWithText],
     kp_desc: Option<&str>,
     instant_text: Option<&str>,
 ) -> String {
     let mode = normalize_mode(mode);
     let focus = normalize_focus(focus);
+    let personality = normalize_personality(personality);
     let q_toks = query_tokens(query);
 
     if sources.is_empty() && kp_desc.is_none() && instant_text.is_none() {
@@ -593,9 +621,11 @@ pub fn synthesize_native_answer(
     }
     candidates.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
 
-    let max_total = match mode {
-        "overview" => 5,
-        "deep" => 11,
+    let max_total = match (mode, personality) {
+        ("overview", _) => 5,
+        ("deep", "concise") => 7,
+        ("deep", _) => 11,
+        (_, "concise") => 4,
         _ => 7,
     };
 
@@ -630,10 +660,28 @@ pub fn synthesize_native_answer(
     };
 
     let mut body_idx = 0usize;
+    if personality == "friendly" && mode != "overview" {
+        md.push_str(&format!("Here's what I found about *{}*:\n\n", query.trim()));
+    }
     if mode == "deep" {
         md.push_str("### Executive Summary\n\n");
     }
-    if let Some(kp) = kp_desc.map(str::trim).filter(|s| s.len() >= 40) {
+    let relevant_kp = kp_desc
+        .map(str::trim)
+        .filter(|s| s.len() >= 40)
+        .filter(|s| {
+            if q_toks.is_empty() {
+                return false;
+            }
+            let kp_toks = query_tokens(s);
+            let shared = q_toks.iter().filter(|t| kp_toks.contains(*t)).count();
+            if q_toks.len() == 1 {
+                shared >= 1
+            } else {
+                (shared as f64 / q_toks.len() as f64) >= 0.50
+            }
+        });
+    if let Some(kp) = relevant_kp {
         let kp_short = if kp.len() > 360 {
             let cut: String = kp.chars().take(360).collect();
             format!("{}...", cut.rsplit_once(' ').map(|(a, _)| a).unwrap_or(&cut))
@@ -777,6 +825,7 @@ fn build_grounded_prompt(
     query: &str,
     mode: &str,
     focus: &str,
+    personality: &str,
     sources: &[SourceWithText],
     history: &[AgentHistoryTurn],
 ) -> (String, String) {
@@ -785,15 +834,22 @@ fn build_grounded_prompt(
         "deep" => "Write a comprehensive Perplexity-style Deep Research report using Markdown headings (Executive Summary, Key Findings, Analysis & Trade-offs, Recommendations).",
         _ => "Write a clear, direct answer in Markdown with concise bullet points where helpful.",
     };
+    let pers_inst = match normalize_personality(personality) {
+        "friendly" => "Tone: warm, friendly, and conversational — open naturally (e.g., \"Here's a poem about...\").",
+        "creative" => "Tone: vivid, imaginative, and expressive.",
+        "concise" => "Tone: ultra-concise and direct with minimal filler.",
+        "technical" => "Tone: precise, analytical, and technical.",
+        _ => "Tone: balanced, helpful, and clear.",
+    };
     let system = if sources.is_empty() {
         format!(
-            "You are Grid Agent, a creative, articulate, and helpful AI assistant built into Grid Browser. Focus: {focus}. \
+            "You are Grid Agent, a creative, articulate, and helpful AI assistant built into Grid Browser. Focus: {focus}. {pers_inst} \
 Answer the user's request directly and naturally in clean Markdown. Do not invent web citations. \
 End your reply with a line `FOLLOW_UPS:` followed by 3 short, relevant follow-up ideas (one per line)."
         )
     } else {
         format!(
-            "You are Grid Agent, a fast, accurate, citation-first research assistant built into Grid Browser. Focus: {focus}. {mode_inst} \
+            "You are Grid Agent, a fast, accurate, citation-first research assistant built into Grid Browser. Focus: {focus}. {pers_inst} {mode_inst} \
 Cite factual claims inline with bracket numbers like [1] or [2] matching the provided sources. Never invent sources or citations. \
 End your reply with a line `FOLLOW_UPS:` followed by 3 short, specific follow-up questions (one per line)."
         )
@@ -851,7 +907,7 @@ async fn call_llm_if_configured(
         return None;
     }
 
-    let (system, user) = build_grounded_prompt(&req.query, &req.mode, &req.focus, sources, &req.history);
+    let (system, user) = build_grounded_prompt(&req.query, &req.mode, &req.focus, &req.agent_personality, sources, &req.history);
     let temp = if sources.is_empty() { 0.75 } else { 0.3 };
     let client = llm_client();
 
@@ -1243,6 +1299,7 @@ where
                 &req.query,
                 mode,
                 focus,
+                &req.agent_personality,
                 &sources_with_text,
                 kp_desc.as_deref(),
                 instant_text.as_deref(),
@@ -1362,10 +1419,22 @@ mod tests {
                 body_text: "Tokio scales seamlessly on modern multicore hardware using a work-stealing scheduler.".to_string(),
             },
         ];
-        let ans = synthesize_native_answer("rust memory safety", "deep", "code", &sources, None, None);
+        let ans = synthesize_native_answer("rust memory safety", "deep", "code", "balanced", &sources, None, None);
         assert!(ans.contains("### Executive Summary"));
         assert!(ans.contains("[1]"));
         assert!(ans.contains("[2]"));
+
+        // Unrelated Knowledge Panel (e.g. Taylor Swift album for "meaning of life") must be ignored.
+        let filtered = synthesize_native_answer(
+            "the meaning of life in a poem",
+            "quick",
+            "all",
+            "balanced",
+            &sources,
+            Some("The Life of a Showgirl is the twelfth studio album by the American singer-songwriter Taylor Swift released in October 2025."),
+            None,
+        );
+        assert!(!filtered.contains("Taylor Swift"));
 
         let fus = generate_follow_ups("rust memory safety", &["rust memory safety".to_string(), "rust borrow checker".to_string()], "code");
         assert!(fus.contains(&"rust borrow checker".to_string()));
@@ -1376,17 +1445,21 @@ mod tests {
     #[test]
     fn test_creative_and_conversational_intent() {
         assert!(is_creative_or_conversational("write me a poem about the ocean"));
+        assert!(is_creative_or_conversational("the meaning of life in a poem"));
+        assert!(is_creative_or_conversational("can you writew a poewm"));
         assert!(is_creative_or_conversational("hello"));
         assert!(!is_creative_or_conversational("rust async runtime benchmark"));
 
         assert!(plan_research_queries("write me a poem about the ocean", "quick", "all", &[]).is_empty());
+        assert!(plan_research_queries("the meaning of life in a poem", "quick", "all", &[]).is_empty());
+        assert!(plan_research_queries("anything at all", "quick", "writing", &[]).is_empty());
         assert!(plan_research_queries("hi", "quick", "all", &[]).is_empty());
 
-        let poem_ans = synthesize_native_answer("write me a poem about the ocean", "quick", "all", &[], None, None);
+        let poem_ans = synthesize_native_answer("write me a poem about the ocean", "quick", "all", "friendly", &[], None, None);
         assert!(poem_ans.contains("Google Gemini"));
         assert!(poem_ans.contains("Perplexity"));
 
-        let hi_ans = synthesize_native_answer("hello", "quick", "all", &[], None, None);
+        let hi_ans = synthesize_native_answer("hello", "quick", "all", "balanced", &[], None, None);
         assert!(hi_ans.contains("Grid Agent"));
     }
 }

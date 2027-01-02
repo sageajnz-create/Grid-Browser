@@ -520,6 +520,9 @@ fn default_agent_focus() -> String {
 fn default_agent_provider() -> String {
     "auto".to_string()
 }
+fn default_agent_personality() -> String {
+    "balanced".to_string()
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(default)]
@@ -545,6 +548,8 @@ pub struct SearchState {
     pub agent_focus: String,
     #[serde(default = "default_agent_provider")]
     pub agent_provider: String,
+    #[serde(default = "default_agent_personality")]
+    pub agent_personality: String,
     pub agent_api_key: String,
     pub agent_model: String,
     pub agent_endpoint: String,
@@ -573,6 +578,7 @@ impl Default for SearchState {
             agent_mode: "quick".to_string(),
             agent_focus: "all".to_string(),
             agent_provider: "auto".to_string(),
+            agent_personality: "balanced".to_string(),
             agent_api_key: String::new(),
             agent_model: String::new(),
             agent_endpoint: String::new(),
@@ -2364,6 +2370,7 @@ mod tests {
     fn test_agent_connected_accounts_and_legacy_deserialization() {
         let legacy: SearchState = serde_json::from_str(r#"{"safe_search":"strict"}"#).unwrap();
         assert!(legacy.agent_connected_accounts.is_empty());
+        assert_eq!(legacy.agent_personality, "balanced");
 
         let mut d = BrowserData::default();
         d.connect_agent_account("web:gemini");

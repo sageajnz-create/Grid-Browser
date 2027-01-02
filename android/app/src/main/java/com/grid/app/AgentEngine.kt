@@ -53,6 +53,7 @@ object GridAgentEngine {
         val googleCx: String = "",
         val searxngUrl: String = "",
         val agentProvider: String = "auto",
+        val agentPersonality: String = "balanced",
         val agentApiKey: String = "",
         val agentModel: String = "",
         val agentEndpoint: String = ""
@@ -63,7 +64,9 @@ object GridAgentEngine {
         "who", "how", "why", "are", "was", "were", "have", "has", "had", "does", "did", "can",
         "could", "would", "should", "about", "into", "over", "after", "before", "between",
         "under", "than", "then", "also", "just", "more", "some", "such", "your", "their",
-        "there", "best", "top", "guide", "explain", "tell", "give", "site", "arxiv", "org"
+        "there", "best", "top", "guide", "explain", "tell", "give", "site", "arxiv", "org",
+        "in", "of", "to", "on", "at", "by", "as", "is", "it", "be", "or", "an", "if", "so",
+        "do", "no", "up", "my", "me", "us", "we", "he", "she"
     )
 
     private val BOILERPLATE = listOf(
@@ -92,6 +95,14 @@ object GridAgentEngine {
         "discussions" -> "discussions"
         "writing" -> "writing"
         else -> "all"
+    }
+
+    private fun normalizePersonality(raw: String): String = when (raw.trim().lowercase(Locale.US)) {
+        "friendly" -> "friendly"
+        "creative" -> "creative"
+        "concise" -> "concise"
+        "technical" -> "technical"
+        else -> "balanced"
     }
 
     private fun focusToVertical(focus: String): String = when (focus) {
@@ -125,9 +136,11 @@ object GridAgentEngine {
             )
         ) return true
         return listOf(
-            "write a poem", "write me a", "write a story", "write a song", "write a script",
+            "write a poem", "write me a", "write me ", "write a story", "write a song", "write a script",
             "write an essay", "write a letter", "write an email", "write a speech", "write a joke",
-            "poem about", "haiku", "limerick", "sonnet", "draft a ", "draft an ", "compose a ",
+            "poem about", "in a poem", "as a poem", "a poem", "poewm", "short story", "lyrics",
+            "rap about", "rhyme", "funny story", "make a joke", "explain like i'm 5", "eli5",
+            "haiku", "limerick", "sonnet", "draft a ", "draft an ", "compose a ",
             "tell me a joke", "rewrite ", "rephrase ", "proofread ", "translate this",
             "brainstorm ", "come up with "
         ).any { low.contains(it) || low.startsWith(it) }
@@ -144,7 +157,7 @@ object GridAgentEngine {
         val lower = trimmed.lowercase(Locale.US)
         val normMode = normalizeMode(mode)
         val normFocus = normalizeFocus(focus)
-        if (isCreativeOrConversational(trimmed) || (normFocus == "writing" && isPureWritingPrompt(lower))) return emptyList()
+        if (normFocus == "writing" || isCreativeOrConversational(trimmed) || isPureWritingPrompt(lower)) return emptyList()
 
         val wordCount = trimmed.split(Regex("\\s+")).count { it.isNotEmpty() }
         val followupPrefixes = listOf(
@@ -243,10 +256,12 @@ object GridAgentEngine {
         focus: String,
         sources: List<SourceWithText>,
         kpDesc: String? = null,
-        instantText: String? = null
+        instantText: String? = null,
+        personality: String = "balanced"
     ): String {
         val normMode = normalizeMode(mode)
         val normFocus = normalizeFocus(focus)
+        val normPers = normalizePersonality(personality)
         val qToks = queryTokens(query)
         if (sources.isEmpty() && kpDesc.isNullOrBlank() && instantText.isNullOrBlank()) {
             val clean = query.trim().lowercase(Locale.US).replace(Regex("[^a-z0-9\\s]"), "").trim()
@@ -281,7 +296,13 @@ object GridAgentEngine {
         }
         candidates.sortByDescending { it.score }
 
-        val maxTotal = when (normMode) { "overview" -> 5; "deep" -> 11; else -> 7 }
+        val maxTotal = when {
+            normMode == "overview" -> 5
+            normMode == "deep" && normPers == "concise" -> 7
+            normMode == "deep" -> 11
+            normPers == "concise" -> 4
+            else -> 7
+        }
         val perCap = if (normMode == "deep") 3 else 2
         val perSource = mutableMapOf<Int, Int>()
         val selected = mutableListOf<Scored>()
@@ -296,11 +317,19 @@ object GridAgentEngine {
 
         val md = StringBuilder()
         if (!instantText.isNullOrBlank()) md.append("> **Quick Answer:** ${instantText.trim()}\n\n")
+        if (normPers == "friendly" && normMode != "overview") md.append("Here's what I found about *${query.trim()}*:\n\n")
         if (normMode == "deep") md.append("### Executive Summary\n\n")
         var bodyIdx = 0
-        if (!kpDesc.isNullOrBlank() && kpDesc.trim().length >= 40) {
-            val clean = kpDesc.trim()
-            val short = if (clean.length > 360) clean.take(360).substringBeforeLast(' ') + "..." else clean
+        val relevantKp = kpDesc?.trim()?.takeIf { it.length >= 40 }?.takeIf { kp ->
+            if (qToks.isEmpty()) false
+            else {
+                val kpToks = queryTokens(kp)
+                val shared = qToks.count { it in kpToks }
+                if (qToks.size == 1) shared >= 1 else (shared.toDouble() / qToks.size) >= 0.50
+            }
+        }
+        if (relevantKp != null) {
+            val short = if (relevantKp.length > 360) relevantKp.take(360).substringBeforeLast(' ') + "..." else relevantKp
             md.append(short)
             sources.firstOrNull()?.let { md.append(" [${it.citation.idx}]") }
             md.append("\n\n")
@@ -461,10 +490,17 @@ object GridAgentEngine {
             "deep" -> "Write a comprehensive Perplexity-style Deep Research report using Markdown headings (Executive Summary, Key Findings, Analysis & Trade-offs, Recommendations)."
             else -> "Write a clear, direct answer in Markdown with concise bullet points where helpful."
         }
+        val persInst = when (normalizePersonality(req.agentPersonality)) {
+            "friendly" -> "Tone: warm, friendly, and conversational — open naturally (e.g., \"Here's a poem about...\")."
+            "creative" -> "Tone: vivid, imaginative, and expressive."
+            "concise" -> "Tone: ultra-concise and direct with minimal filler."
+            "technical" -> "Tone: precise, analytical, and technical."
+            else -> "Tone: balanced, helpful, and clear."
+        }
         val system = if (sources.isEmpty()) {
-            "You are Grid Agent, a creative, articulate, and helpful AI assistant built into Grid Browser. Focus: ${req.focus}. Answer directly and naturally in clean Markdown. Do not invent web citations. End with `FOLLOW_UPS:` followed by 3 short follow-up ideas (one per line)."
+            "You are Grid Agent, a creative, articulate, and helpful AI assistant built into Grid Browser. Focus: ${req.focus}. $persInst Answer directly and naturally in clean Markdown. Do not invent web citations. End with `FOLLOW_UPS:` followed by 3 short follow-up ideas (one per line)."
         } else {
-            "You are Grid Agent, a fast, accurate, citation-first research assistant built into Grid Browser. Focus: ${req.focus}. $modeInst Cite factual claims inline with bracket numbers like [1] or [2] matching the provided sources. Never invent sources. End with `FOLLOW_UPS:` followed by 3 short follow-up questions (one per line)."
+            "You are Grid Agent, a fast, accurate, citation-first research assistant built into Grid Browser. Focus: ${req.focus}. $persInst $modeInst Cite factual claims inline with bracket numbers like [1] or [2] matching the provided sources. Never invent sources. End with `FOLLOW_UPS:` followed by 3 short follow-up questions (one per line)."
         }
         val temp = if (sources.isEmpty()) 0.75 else 0.3
         val userSb = StringBuilder()
@@ -692,7 +728,7 @@ object GridAgentEngine {
             } else {
                 val triedLlm = req.agentProvider.lowercase(Locale.US) in setOf("gemini", "openai", "anthropic", "ollama") ||
                     (req.agentApiKey.isNotBlank() && !req.agentProvider.equals("native", true))
-                answerMd = synthesizeNativeAnswer(req.query, mode, focus, sourcesWithText, kpDesc, instantText)
+                answerMd = synthesizeNativeAnswer(req.query, mode, focus, sourcesWithText, kpDesc, instantText, req.agentPersonality)
                 llmFus = emptyList()
                 providerLabel = if (triedLlm) "Grid Native Agent (fallback)" else "Grid Native Agent"
             }

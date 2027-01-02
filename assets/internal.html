@@ -1163,6 +1163,13 @@
                             <option value="anthropic" ${(DATA.search && DATA.search.agent_provider === 'anthropic') ? 'selected' : ''}>Engine: Anthropic Claude (API Key)</option>
                             <option value="ollama" ${(DATA.search && DATA.search.agent_provider === 'ollama') ? 'selected' : ''}>Engine: Ollama (Local)</option>
                         </select>
+                        <select id="set-agent-personality">
+                            <option value="balanced" ${(!DATA.search || !DATA.search.agent_personality || DATA.search.agent_personality === 'balanced') ? 'selected' : ''}>Personality: Balanced</option>
+                            <option value="friendly" ${(DATA.search && DATA.search.agent_personality === 'friendly') ? 'selected' : ''}>Personality: Friendly</option>
+                            <option value="creative" ${(DATA.search && DATA.search.agent_personality === 'creative') ? 'selected' : ''}>Personality: Creative</option>
+                            <option value="concise" ${(DATA.search && DATA.search.agent_personality === 'concise') ? 'selected' : ''}>Personality: Concise</option>
+                            <option value="technical" ${(DATA.search && DATA.search.agent_personality === 'technical') ? 'selected' : ''}>Personality: Technical</option>
+                        </select>
                         <input type="password" class="settings-text-input" id="set-agent-key" autocomplete="off" value="${esc((DATA.search && DATA.search.agent_api_key) || '')}" placeholder="Optional API Key (AIza... / sk-...)">
                         <input type="text" class="settings-text-input" id="set-agent-model" value="${esc((DATA.search && DATA.search.agent_model) || '')}" placeholder="Optional Model Override">
                         <input type="text" class="settings-text-input" id="set-agent-endpoint" value="${esc((DATA.search && DATA.search.agent_endpoint) || '')}" placeholder="Optional Endpoint (e.g. http://localhost:11434)">
@@ -1409,6 +1416,8 @@
         if (agFocusEl) agFocusEl.addEventListener('change', () => sendIpc({ type: 'search_save_pref', agent_focus: agFocusEl.value }));
         const agProvEl = document.getElementById('set-agent-provider');
         if (agProvEl) agProvEl.addEventListener('change', () => sendIpc({ type: 'search_save_pref', agent_provider: agProvEl.value }));
+        const agPersEl = document.getElementById('set-agent-personality');
+        if (agPersEl) agPersEl.addEventListener('change', () => sendIpc({ type: 'search_save_pref', agent_personality: agPersEl.value }));
         const agKeyEl = document.getElementById('set-agent-key');
         if (agKeyEl) agKeyEl.addEventListener('change', () => sendIpc({ type: 'search_save_pref', agent_api_key: agKeyEl.value.trim() }));
         const agModelEl = document.getElementById('set-agent-model');

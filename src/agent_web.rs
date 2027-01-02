@@ -95,11 +95,28 @@ pub fn format_web_prompt(
     query: &str,
     mode: &str,
     focus: &str,
+    personality: &str,
     history: &[AgentHistoryTurn],
     page_context: Option<&AgentPageContext>,
 ) -> String {
     let q = query.trim();
     let mut parts: Vec<String> = Vec::new();
+    let tone = match personality.trim().to_ascii_lowercase().as_str() {
+        "friendly" => Some("[Style: warm, friendly, conversational — open naturally, e.g. 'Here's ...']"),
+        "creative" => Some("[Style: vivid, imaginative, expressive]"),
+        "concise" => Some("[Style: ultra-concise and direct]"),
+        "technical" => Some("[Style: precise, analytical, and technical]"),
+        _ => None,
+    };
+    if let Some(t) = tone {
+        parts.push(t.to_string());
+    }
+    if focus.eq_ignore_ascii_case("writing") {
+        let ql = q.to_ascii_lowercase();
+        if !ql.starts_with("write") && !ql.starts_with("draft") && !ql.starts_with("compose") {
+            parts.push("[Write the requested piece directly rather than describing or searching for it.]".to_string());
+        }
+    }
     if let Some(ctx) = page_context
         && !ctx.url.trim().is_empty()
     {
@@ -161,8 +178,12 @@ pub fn build_runner_script(
   const MODE = {mode_json};
   const START_TS = Date.now();
   const HARD_TIMEOUT_MS = 45000;
+  if (document.documentElement && document.documentElement.dataset.agJob === REQ_ID) return;
+  if (document.documentElement) document.documentElement.dataset.agJob = REQ_ID;
   let stopped = false;
   let submitted = false;
+  let submitAttempts = 0;
+  let lastSubmitTs = 0;
   let baselineCount = 0;
   let lastMd = '';
   let stableTicks = 0;
@@ -257,7 +278,7 @@ pub fn build_runner_script(
 
   function getResponseNodes() {{
     if (PROV_ID === 'web:gemini') {{
-      return Array.from(document.querySelectorAll('message-content .markdown, model-response .markdown, model-response message-content'));
+      return Array.from(document.querySelectorAll('model-response message-content .markdown, model-response .markdown, message-content .markdown, model-response message-content'));
     }}
     if (PROV_ID === 'web:chatgpt') {{
       return Array.from(document.querySelectorAll('[data-message-author-role="assistant"] .markdown, [data-message-author-role="assistant"]'));
@@ -265,14 +286,18 @@ pub fn build_runner_script(
     if (PROV_ID === 'web:claude') {{
       return Array.from(document.querySelectorAll('[data-is-streaming] .font-claude-message, .font-claude-message, .font-claude-response'));
     }}
-    return Array.from(document.querySelectorAll('.prose, [class*="prose"], article'));
+    const ansBlocks = Array.from(document.querySelectorAll('main [data-testid*="answer"], [data-testid*="answer"]'));
+    if (ansBlocks.length > 0) return ansBlocks;
+    const rawProse = Array.from(document.querySelectorAll('main .prose, .prose, [class*="prose"]'));
+    return rawProse.filter(el => !rawProse.some(other => other !== el && other.contains(el)));
   }}
 
   function isStreaming() {{
-    if (document.querySelector('[data-is-streaming="true"], button[aria-label*="Stop"], button[data-testid="stop-button"], mat-progress-bar')) {{
-      return true;
-    }}
-    return false;
+    return !!document.querySelector('.result-streaming, [data-is-streaming="true"], button[aria-label*="Stop"], button[data-testid="stop-button"], mat-icon[fonticon="stop"], mat-progress-bar, [aria-busy="true"]');
+  }}
+
+  function isBtnDisabled(btn) {{
+    return !btn || !!btn.disabled || btn.getAttribute('aria-disabled') === 'true';
   }}
 
   function insertText(el, text) {{
@@ -409,9 +434,11 @@ pub fn build_runner_script(
         const existing = (comp.value || comp.innerText || '').trim();
         if (!existing) insertText(comp, PROMPT);
         const btn = getSendButton();
-        if (btn && !btn.disabled) btn.click();
+        if (!isBtnDisabled(btn)) btn.click();
         else pressEnter(comp);
         submitted = true;
+        submitAttempts = 1;
+        lastSubmitTs = Date.now();
         emitStep('Submitted prompt to ' + PROV_LABEL + '...');
         return true;
       }}
@@ -423,10 +450,12 @@ pub fn build_runner_script(
     insertText(comp, PROMPT);
     setTimeout(() => {{
       const btn = getSendButton();
-      if (btn && !btn.disabled) btn.click();
+      if (!isBtnDisabled(btn)) btn.click();
       else pressEnter(comp);
-    }}, 180);
+    }}, 220);
     submitted = true;
+    submitAttempts = 1;
+    lastSubmitTs = Date.now();
     emitStep('Sent prompt to ' + PROV_LABEL + '...');
     return true;
   }}
@@ -467,14 +496,27 @@ pub fn build_runner_script(
     }}
 
     const nodes = getResponseNodes();
+    const streaming = isStreaming();
     if (nodes.length <= baselineCount && !(PROV_ID !== 'web:gemini' && nodes.length > 0)) {{
+      if (!streaming && submitAttempts < 3 && (Date.now() - lastSubmitTs) > 1400) {{
+        const comp = getComposer();
+        if (comp && (comp.value || comp.innerText || '').trim()) {{
+          const btn = getSendButton();
+          if (!isBtnDisabled(btn)) btn.click();
+          else pressEnter(comp);
+          submitAttempts += 1;
+          lastSubmitTs = Date.now();
+        }}
+      }}
       emitStep('Generating response via ' + PROV_LABEL + '...');
       return;
     }}
     const latest = nodes[nodes.length - 1];
-    const md = domToMd(latest);
-    const cits = extractCitations(latest.closest('article, model-response, [data-message-author-role="assistant"]') || latest);
-    const streaming = isStreaming();
+    const md = PROV_ID === 'web:perplexity' && nodes.length > 1
+      ? nodes.map(n => domToMd(n)).filter(Boolean).join('\n\n')
+      : domToMd(latest);
+    const citsRoot = PROV_ID === 'web:perplexity' ? (document.querySelector('main') || latest) : (latest.closest('article, model-response, [data-message-author-role="assistant"]') || latest);
+    const cits = extractCitations(citsRoot);
     if (md && md !== lastMd) {{
       lastMd = md;
       stableTicks = 0;
@@ -553,10 +595,14 @@ mod tests {
 
     #[test]
     fn test_format_web_prompt_and_runner_script() {
-        let p = format_web_prompt("write me a poem", "quick", "all", &[], None);
+        let p = format_web_prompt("write me a poem", "quick", "all", "balanced", &[], None);
         assert_eq!(p, "write me a poem");
 
-        let p_deep = format_web_prompt("rust vs go", "deep", "all", &[], None);
+        let p_friendly = format_web_prompt("the meaning of life", "quick", "writing", "friendly", &[], None);
+        assert!(p_friendly.contains("warm, friendly"));
+        assert!(p_friendly.contains("Write the requested piece directly"));
+
+        let p_deep = format_web_prompt("rust vs go", "deep", "all", "balanced", &[], None);
         assert!(p_deep.contains("thorough, well-structured"));
 
         let hist = vec![AgentHistoryTurn {
@@ -567,13 +613,16 @@ mod tests {
             title: "Docs".to_string(),
             url: "https://tokio.rs".to_string(),
         };
-        let p_ctx = format_web_prompt("summarize", "quick", "all", &hist, Some(&ctx));
+        let p_ctx = format_web_prompt("summarize", "quick", "all", "balanced", &hist, Some(&ctx));
         assert!(p_ctx.contains("Docs (https://tokio.rs)"));
         assert!(p_ctx.contains("Prev Q: tokio"));
 
         let script = build_runner_script("req-1", WebAiProvider::Gemini, "write a poem", "quick");
         assert!(script.contains("auth_required"));
         assert!(script.contains("cf-turnstile"));
+        assert!(script.contains("aria-disabled"));
+        assert!(script.contains("dataset.agJob"));
+        assert!(script.contains(".result-streaming"));
         assert!(script.contains("window.ipc.postMessage"));
         assert!(script.contains("domToMd"));
         assert!(!script.contains("__gridAgentSecret"));
