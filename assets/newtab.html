@@ -332,6 +332,23 @@
     body.work-mode #work-bg-canvas {
         display: block;
     }
+    body.work-mode {
+        user-select: none;
+        -webkit-user-select: none;
+    }
+    body.work-mode img {
+        -webkit-user-drag: none;
+        user-drag: none;
+    }
+    body.work-mode input,
+    body.work-mode textarea {
+        user-select: text;
+        -webkit-user-select: text;
+    }
+    body.bg-dragging {
+        user-select: none;
+        -webkit-user-select: none;
+    }
     html:not(.no-crt) body.work-mode::after {
         content: "";
         position: fixed;
@@ -1700,8 +1717,27 @@
     const WORK_STEP = 48;
     const WORK_FONT = '600 26px "Cascadia Mono", "Fira Code", Consolas, monospace';
     const WORK_ALPHA_LEVELS = [0.12, 0.22, 0.32, 0.42, 0.52, 0.64, 0.76, 0.90];
-    const workPointer = { x: -9999, y: -9999, active: false, last: 0 };
+    const workPointer = {
+        x: -9999,
+        y: -9999,
+        active: false,
+        dragging: false,
+        pointerId: null,
+        last: 0,
+        lastMoveX: 0,
+        lastMoveY: 0,
+        lastTrailX: 0,
+        lastTrailY: 0,
+        lastRippleX: 0,
+        lastRippleY: 0,
+        lastRippleAt: 0,
+        dragDist: 0,
+        vx: 0,
+        vy: 0,
+        dragEnergy: 0,
+    };
     const workRipples = [];
+    const workTrail = [];
     let workGlyphCache = null;
     let workGlyphKey = '';
     let workGlowCache = null;
@@ -1807,28 +1843,168 @@
         }
     });
 
-    function spawnWorkRipple(x, y) {
+    function spawnWorkRipple(x, y, kind = 'click', strength = 1.0) {
         if (!window.__gridWorkMode || isWorkReducedMotion()) return;
-        workRipples.push({ x, y, r: 0, alpha: 1.0 });
-        if (workRipples.length > 3) workRipples.shift();
+        const maxSide = Math.max(window.innerWidth, window.innerHeight);
+        let rp;
+        if (kind === 'drag') {
+            rp = {
+                x, y, r: 6,
+                alpha: 0.78 * strength,
+                speed: 10.5,
+                decay: 0.925,
+                ringW: 32,
+                maxR: Math.min(maxSide * 0.55, 520),
+            };
+        } else if (kind === 'hold') {
+            rp = {
+                x, y, r: 4,
+                alpha: 0.72,
+                speed: 9.5,
+                decay: 0.93,
+                ringW: 34,
+                maxR: Math.min(maxSide * 0.5, 460),
+            };
+        } else if (kind === 'release') {
+            rp = {
+                x, y, r: 4,
+                alpha: Math.min(0.95, 0.68 * strength),
+                speed: 11.5,
+                decay: 0.93,
+                ringW: 36,
+                maxR: Math.min(maxSide * 0.65, 620),
+            };
+        } else {
+            rp = {
+                x, y, r: 0,
+                alpha: 1.0,
+                speed: 12,
+                decay: 0.94,
+                ringW: 38,
+                maxR: maxSide,
+            };
+        }
+        workRipples.push(rp);
+        if (workRipples.length > 8) workRipples.shift();
+    }
+    function pushWorkTrail(x, y, vx = 0, vy = 0, alpha = 0.95) {
+        if (!window.__gridWorkMode || isWorkReducedMotion()) return;
+        const cvx = Math.max(-28, Math.min(28, vx));
+        const cvy = Math.max(-28, Math.min(28, vy));
+        workTrail.push({ x, y, vx: cvx, vy: cvy, r: 44, alpha });
+        if (workTrail.length > 20) workTrail.shift();
+    }
+    function endWorkDrag(e, allowReleaseRipple = true) {
+        if (!workPointer.dragging) return;
+        if (e && workPointer.pointerId !== null && e.pointerId !== undefined && e.pointerId !== workPointer.pointerId) return;
+        if (allowReleaseRipple && workPointer.dragDist >= 32 && performance.now() - workPointer.lastRippleAt >= 75) {
+            const speed = Math.hypot(workPointer.vx, workPointer.vy);
+            spawnWorkRipple(workPointer.x, workPointer.y, 'release', Math.min(1.35, 0.95 + speed * 0.016));
+        }
+        workPointer.dragging = false;
+        workPointer.pointerId = null;
+        document.body.classList.remove('bg-dragging');
     }
     window.addEventListener('pointermove', (e) => {
         if (!window.__gridWorkMode || isWorkReducedMotion()) return;
+        const now = performance.now();
         workPointer.x = e.clientX;
         workPointer.y = e.clientY;
         workPointer.active = true;
-        workPointer.last = performance.now();
+        workPointer.last = now;
+        if (workPointer.dragging && e.pointerType === 'mouse' && (e.buttons & 1) === 0) {
+            endWorkDrag(e, false);
+            return;
+        }
+        if (workPointer.dragging && (workPointer.pointerId === null || e.pointerId === workPointer.pointerId)) {
+            const mdx = e.clientX - workPointer.lastMoveX;
+            const mdy = e.clientY - workPointer.lastMoveY;
+            workPointer.vx = workPointer.vx * 0.45 + mdx * 0.55;
+            workPointer.vy = workPointer.vy * 0.45 + mdy * 0.55;
+            workPointer.dragDist += Math.hypot(mdx, mdy);
+            workPointer.lastMoveX = e.clientX;
+            workPointer.lastMoveY = e.clientY;
+
+            const tdx = e.clientX - workPointer.lastTrailX;
+            const tdy = e.clientY - workPointer.lastTrailY;
+            const tDist = Math.hypot(tdx, tdy);
+            if (tDist >= 18) {
+                const steps = Math.min(4, Math.floor(tDist / 18));
+                for (let s = 1; s <= steps; s++) {
+                    const frac = s / steps;
+                    pushWorkTrail(
+                        workPointer.lastTrailX + tdx * frac,
+                        workPointer.lastTrailY + tdy * frac,
+                        workPointer.vx,
+                        workPointer.vy,
+                        0.95
+                    );
+                }
+                workPointer.lastTrailX = e.clientX;
+                workPointer.lastTrailY = e.clientY;
+            }
+
+            const rDist = Math.hypot(e.clientX - workPointer.lastRippleX, e.clientY - workPointer.lastRippleY);
+            if (rDist >= 88 || (rDist >= 44 && now - workPointer.lastRippleAt >= 130)) {
+                const speed = Math.hypot(workPointer.vx, workPointer.vy);
+                spawnWorkRipple(e.clientX, e.clientY, 'drag', Math.min(1.25, 0.85 + speed * 0.015));
+                workPointer.lastRippleX = e.clientX;
+                workPointer.lastRippleY = e.clientY;
+                workPointer.lastRippleAt = now;
+            }
+        }
     }, { passive: true });
     window.addEventListener('pointerdown', (e) => {
         if (!window.__gridWorkMode || isWorkReducedMotion()) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
         if (e.target.closest('input, button, a, select, textarea, .landing-hub')) return;
+        if (e.pointerType !== 'touch') {
+            e.preventDefault();
+        }
+        const ae = document.activeElement;
+        if (ae && ae.matches && ae.matches('input, textarea, select')) ae.blur();
+        const sel = window.getSelection ? window.getSelection() : null;
+        if (sel && sel.rangeCount > 0 && !sel.isCollapsed) sel.removeAllRanges();
+        const now = performance.now();
         workPointer.x = e.clientX;
         workPointer.y = e.clientY;
         workPointer.active = true;
-        workPointer.last = performance.now();
-        spawnWorkRipple(e.clientX, e.clientY);
+        workPointer.dragging = true;
+        workPointer.pointerId = e.pointerId !== undefined ? e.pointerId : null;
+        workPointer.last = now;
+        workPointer.lastMoveX = e.clientX;
+        workPointer.lastMoveY = e.clientY;
+        workPointer.lastTrailX = e.clientX;
+        workPointer.lastTrailY = e.clientY;
+        workPointer.lastRippleX = e.clientX;
+        workPointer.lastRippleY = e.clientY;
+        workPointer.lastRippleAt = now;
+        workPointer.dragDist = 0;
+        workPointer.vx = 0;
+        workPointer.vy = 0;
+        workPointer.dragEnergy = Math.max(workPointer.dragEnergy, 0.45);
+        document.body.classList.add('bg-dragging');
+        spawnWorkRipple(e.clientX, e.clientY, 'click');
+        pushWorkTrail(e.clientX, e.clientY, 0, 0, 0.9);
+    });
+    window.addEventListener('pointerup', (e) => { endWorkDrag(e, true); }, { passive: true });
+    window.addEventListener('pointercancel', (e) => { endWorkDrag(e, false); }, { passive: true });
+    window.addEventListener('pointerleave', (e) => {
+        if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) {
+            endWorkDrag(e, false);
+        }
+        if (!workPointer.dragging) workPointer.active = false;
     }, { passive: true });
-    window.addEventListener('pointerleave', () => { workPointer.active = false; }, { passive: true });
+    window.addEventListener('blur', () => {
+        endWorkDrag(null, false);
+        workPointer.active = false;
+    }, { passive: true });
+    document.addEventListener('selectstart', (e) => {
+        if (workPointer.dragging) e.preventDefault();
+    });
+    document.addEventListener('dragstart', (e) => {
+        if (workPointer.dragging) e.preventDefault();
+    });
 
     function updateWorkClock() {
         if (!workClockTime) return;
@@ -1851,11 +2027,11 @@
             return;
         }
         const staticMode = forceStatic || isWorkReducedMotion();
-        const pointerActive = !staticMode && workPointer.active && (now - workPointer.last < 1200);
+        const pointerActive = !staticMode && ((workPointer.active && (now - workPointer.last < 1200)) || workPointer.dragging);
         if (!staticMode) {
             workRafId = requestAnimationFrame(drawWorkFrame);
-            const interactive = pointerActive || workRipples.length > 0;
-            const frameBudget = interactive ? 41 : 66; // 24fps interactive, 15fps idle
+            const interactive = pointerActive || workRipples.length > 0 || workTrail.length > 0 || workPointer.dragEnergy > 0.02;
+            const frameBudget = (workPointer.dragging || workTrail.length > 0 || workRipples.length > 0) ? 33 : (interactive ? 41 : 66);
             if (now - workLastFrame < frameBudget) return;
             workLastFrame = now;
         } else {
@@ -1873,6 +2049,22 @@
         const mode = cfg.mode;
         const t = staticMode ? 0.8 : now * 0.0012;
         const pulse = staticMode ? 1 : (0.82 + 0.18 * Math.sin(t * 0.9));
+
+        if (!staticMode) {
+            if (workPointer.dragging) {
+                workPointer.last = now;
+                workPointer.dragEnergy = Math.min(1, workPointer.dragEnergy + 0.16);
+                if (now - workPointer.lastRippleAt >= 420) {
+                    spawnWorkRipple(workPointer.x, workPointer.y, 'hold');
+                    pushWorkTrail(workPointer.x, workPointer.y, 0, 0, 0.72);
+                    workPointer.lastRippleAt = now;
+                }
+            } else {
+                workPointer.dragEnergy = workPointer.dragEnergy > 0.01 ? workPointer.dragEnergy * 0.86 : 0;
+                workPointer.vx *= 0.82;
+                workPointer.vy *= 0.82;
+            }
+        }
 
         workCtx.clearRect(0, 0, w, h);
 
@@ -1910,17 +2102,79 @@
         workCtx.stroke();
         workCtx.restore();
 
-        if (pointerActive) {
-            const glow = buildWorkGlow(isLight, col2);
-            workCtx.drawImage(glow, workPointer.x - 160, workPointer.y - 160);
+        let trailMinY = Infinity;
+        let trailMaxY = -Infinity;
+        if (!staticMode) {
+            for (let i = workTrail.length - 1; i >= 0; i--) {
+                const pt = workTrail[i];
+                pt.r += 2.2;
+                pt.alpha *= 0.89;
+                pt.vx *= 0.88;
+                pt.vy *= 0.88;
+                if (pt.alpha < 0.04) {
+                    workTrail.splice(i, 1);
+                } else {
+                    const pad = pt.r + 64;
+                    if (pt.y - pad < trailMinY) trailMinY = pt.y - pad;
+                    if (pt.y + pad > trailMaxY) trailMaxY = pt.y + pad;
+                }
+            }
+        }
+
+        const glow = (!staticMode && (pointerActive || workTrail.length > 0)) ? buildWorkGlow(isLight, col2) : null;
+        if (!staticMode && workTrail.length >= 2) {
+            workCtx.save();
+            workCtx.lineCap = 'round';
+            workCtx.lineJoin = 'round';
+            for (let i = 1; i < workTrail.length; i++) {
+                const a = workTrail[i - 1];
+                const b = workTrail[i];
+                const segAlpha = Math.min(a.alpha, b.alpha);
+                if (segAlpha < 0.04) continue;
+                workCtx.strokeStyle = hexToRgba(col2, segAlpha * (isLight ? 0.16 : 0.22));
+                workCtx.lineWidth = 4 + segAlpha * 16;
+                workCtx.beginPath();
+                workCtx.moveTo(a.x, a.y);
+                workCtx.lineTo(b.x, b.y);
+                workCtx.stroke();
+                workCtx.strokeStyle = hexToRgba(col2, segAlpha * (isLight ? 0.24 : 0.34));
+                workCtx.lineWidth = 1.5 + segAlpha * 3;
+                workCtx.beginPath();
+                workCtx.moveTo(a.x, a.y);
+                workCtx.lineTo(b.x, b.y);
+                workCtx.stroke();
+            }
+            workCtx.restore();
+        }
+        if (!staticMode && workTrail.length > 0 && glow) {
+            workCtx.save();
+            for (let i = 0; i < workTrail.length; i += 2) {
+                const pt = workTrail[i];
+                const gSize = 150 + pt.r * 1.1;
+                workCtx.globalAlpha = pt.alpha * (isLight ? 0.35 : 0.48);
+                workCtx.drawImage(glow, pt.x - gSize / 2, pt.y - gSize / 2, gSize, gSize);
+            }
+            workCtx.restore();
+        }
+
+        if (pointerActive && glow) {
+            const headSize = 320 + workPointer.dragEnergy * 90;
+            if (workPointer.dragEnergy > 0.02) {
+                workCtx.save();
+                workCtx.globalAlpha = Math.min(1, 0.85 + workPointer.dragEnergy * 0.15);
+                workCtx.drawImage(glow, workPointer.x - headSize / 2, workPointer.y - headSize / 2, headSize, headSize);
+                workCtx.restore();
+            } else {
+                workCtx.drawImage(glow, workPointer.x - 160, workPointer.y - 160);
+            }
         }
 
         if (!staticMode) {
             for (let i = workRipples.length - 1; i >= 0; i--) {
                 const rp = workRipples[i];
-                rp.r += 12;
-                rp.alpha *= 0.94;
-                if (rp.alpha < 0.05 || rp.r > Math.max(w, h)) workRipples.splice(i, 1);
+                rp.r += rp.speed;
+                rp.alpha *= rp.decay;
+                if (rp.alpha < 0.05 || rp.r > rp.maxR) workRipples.splice(i, 1);
             }
         }
 
@@ -1931,7 +2185,10 @@
         const charLen = chars.length;
         const px = workPointer.x;
         const py = workPointer.y;
-        const pointerR2 = 150 * 150;
+        const pointerR = 150 + workPointer.dragEnergy * 60;
+        const pointerR2 = pointerR * pointerR;
+        const pushScale = 10 + workPointer.dragEnergy * 9;
+        const boostScale = 0.85 + workPointer.dragEnergy * 0.35;
 
         if (mode === 'rain') {
             if (!staticMode) {
@@ -1968,7 +2225,8 @@
 
         for (let r = 0; r <= rows; r++) {
             const baseY = r * step + step * 0.5;
-            const rowNearPointer = pointerActive && Math.abs(baseY - py) < 150;
+            const rowNearPointer = pointerActive && Math.abs(baseY - py) < pointerR;
+            const rowNearTrail = !staticMode && workTrail.length > 0 && baseY >= trailMinY && baseY <= trailMaxY;
             for (let c = 0; c <= cols; c++) {
                 const baseX = c * step + step * 0.5;
                 let wave = 0;
@@ -1996,10 +2254,31 @@
                     const d2 = dx * dx + dy * dy;
                     if (d2 < pointerR2 && d2 > 0.01) {
                         const dist = Math.sqrt(d2);
-                        const f = 1 - dist / 150;
-                        boost = f * 0.85;
-                        dxOffset = (dx / dist) * f * 10;
-                        dyOffset += (dy / dist) * f * 10;
+                        const f = 1 - dist / pointerR;
+                        boost = f * boostScale;
+                        dxOffset = (dx / dist) * f * pushScale;
+                        dyOffset += (dy / dist) * f * pushScale;
+                    }
+                }
+
+                let trailBoost = 0;
+                if (rowNearTrail) {
+                    for (let k = 0; k < workTrail.length; k++) {
+                        const pt = workTrail[k];
+                        const tr = pt.r + 56;
+                        const dy = baseY - pt.y;
+                        if (Math.abs(dy) > tr) continue;
+                        const dx = baseX - pt.x;
+                        if (Math.abs(dx) > tr) continue;
+                        const d2 = dx * dx + dy * dy;
+                        if (d2 < tr * tr && d2 > 0.01) {
+                            const dist = Math.sqrt(d2);
+                            const tf = (1 - dist / tr) * pt.alpha;
+                            const tb = tf * 0.72;
+                            if (tb > trailBoost) trailBoost = tb;
+                            dxOffset += (dx / dist) * tf * 7 + pt.vx * tf * 0.35;
+                            dyOffset += (dy / dist) * tf * 7 + pt.vy * tf * 0.35;
+                        }
                     }
                 }
 
@@ -2007,25 +2286,26 @@
                 if (!staticMode) {
                     for (let k = 0; k < workRipples.length; k++) {
                         const rp = workRipples[k];
+                        const rw = rp.ringW || 38;
                         const dy = baseY - rp.y;
-                        if (Math.abs(dy) > rp.r + 38) continue;
+                        if (Math.abs(dy) > rp.r + rw) continue;
                         const dx = baseX - rp.x;
                         const ring = Math.abs(Math.sqrt(dx * dx + dy * dy) - rp.r);
-                        if (ring < 38) {
-                            const rb = (1 - ring / 38) * rp.alpha;
+                        if (ring < rw) {
+                            const rb = (1 - ring / rw) * rp.alpha;
                             if (rb > rippleBoost) rippleBoost = rb;
                         }
                     }
                 }
 
-                const energy = wave * 0.45 + boost + rippleBoost;
+                const energy = wave * 0.45 + boost + rippleBoost + trailBoost;
                 if (energy < 0.1) continue;
                 const alpha = (isLight ? (0.14 + energy * 0.65) : (0.10 + energy * 0.78)) * pulse;
                 if (alpha < 0.12) continue;
 
                 const charIdx = Math.abs(Math.floor((wave * 3.5 + energy * (charLen - 1) + (mode === 'rain' ? Math.floor(t * 4 + r) : 0))) % charLen);
                 const level = Math.min(WORK_ALPHA_LEVELS.length - 1, Math.max(0, Math.floor(alpha * 8)));
-                const sheet = (boost > 0.25 || rippleBoost > 0.2 || (mode === 'rain' && wave > 0.82)) ? glyphs.col2 : glyphs.col1;
+                const sheet = (boost > 0.25 || rippleBoost > 0.2 || trailBoost > 0.22 || (mode === 'rain' && wave > 0.82)) ? glyphs.col2 : glyphs.col1;
                 workCtx.drawImage(sheet[level], charIdx * step, 0, step, step, baseX + dxOffset - step / 2, baseY + dyOffset - step / 2, step, step);
             }
         }
@@ -2069,9 +2349,20 @@
                 }
             };
             requestAnimationFrame(() => reassert(20));
-        } else if (workRafId !== null) {
-            cancelAnimationFrame(workRafId);
-            workRafId = null;
+        } else {
+            if (workRafId !== null) {
+                cancelAnimationFrame(workRafId);
+                workRafId = null;
+            }
+            if (!on) {
+                workRipples.length = 0;
+                workTrail.length = 0;
+                workPointer.active = false;
+                workPointer.dragging = false;
+                workPointer.pointerId = null;
+                workPointer.dragEnergy = 0;
+                document.body.classList.remove('bg-dragging');
+            }
         }
     }
     document.addEventListener('visibilitychange', () => {

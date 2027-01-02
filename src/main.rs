@@ -7842,6 +7842,10 @@ mod tests {
                 "__setTvMode",
                 "daily-run-chip",
                 "tab-best",
+                "body.work-mode",
+                "user-select: none",
+                "workTrail",
+                "pointerup",
             ] {
                 assert!(html.contains(marker), "{name} missing parity marker `{marker}`");
             }
@@ -8173,6 +8177,11 @@ mod tests {
             "no-crt",
             "home-bg-canvas",
             "HOME_BG_THEMES",
+            "body.mode-home #home-view",
+            "user-select: none",
+            "bg-dragging",
+            "bgTrail",
+            "pointerup",
             "/*ICON_DATA_URI*/",
             "/*THEME_JSON*/{}",
             "/*BOOKMARKS_JSON*/[]",

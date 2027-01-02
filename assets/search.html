@@ -111,6 +111,23 @@
         background-size: 8px 8px;
         background-position: 0 0;
     }
+    body.mode-home #home-view {
+        user-select: none;
+        -webkit-user-select: none;
+    }
+    body.mode-home #home-view img {
+        -webkit-user-drag: none;
+        user-drag: none;
+    }
+    body.mode-home #home-view input,
+    body.mode-home #home-view textarea {
+        user-select: text;
+        -webkit-user-select: text;
+    }
+    body.bg-dragging {
+        user-select: none;
+        -webkit-user-select: none;
+    }
     #home-bg-canvas {
         display: none;
         position: fixed;
@@ -1454,8 +1471,27 @@
     const BG_STEP = 48;
     const BG_FONT = '600 26px "Cascadia Mono", "Fira Code", Consolas, monospace';
     const BG_ALPHA_LEVELS = [0.12, 0.22, 0.32, 0.42, 0.52, 0.64, 0.76, 0.90];
-    const bgPointer = { x: -9999, y: -9999, active: false, last: 0 };
+    const bgPointer = {
+        x: -9999,
+        y: -9999,
+        active: false,
+        dragging: false,
+        pointerId: null,
+        last: 0,
+        lastMoveX: 0,
+        lastMoveY: 0,
+        lastTrailX: 0,
+        lastTrailY: 0,
+        lastRippleX: 0,
+        lastRippleY: 0,
+        lastRippleAt: 0,
+        dragDist: 0,
+        vx: 0,
+        vy: 0,
+        dragEnergy: 0,
+    };
     const bgRipples = [];
+    const bgTrail = [];
     let bgGlyphCache = null;
     let bgGlyphKey = '';
     let bgGlowCache = null;
@@ -1550,10 +1586,69 @@
         bgRainDrops = Array.from({ length: bgCols }, (_, i) => ((i * 7) % 35) * BG_STEP);
     }
 
-    function spawnHomeBgRipple(x, y) {
+    function spawnHomeBgRipple(x, y, kind = 'click', strength = 1.0) {
         if (state.mode !== 'home' || document.hidden) return;
-        bgRipples.push({ x, y, r: 0, alpha: 1.0 });
-        if (bgRipples.length > 3) bgRipples.shift();
+        const maxSide = Math.max(window.innerWidth, window.innerHeight);
+        let rp;
+        if (kind === 'drag') {
+            rp = {
+                x, y, r: 6,
+                alpha: 0.78 * strength,
+                speed: 10.5,
+                decay: 0.925,
+                ringW: 32,
+                maxR: Math.min(maxSide * 0.55, 520),
+            };
+        } else if (kind === 'hold') {
+            rp = {
+                x, y, r: 4,
+                alpha: 0.72,
+                speed: 9.5,
+                decay: 0.93,
+                ringW: 34,
+                maxR: Math.min(maxSide * 0.5, 460),
+            };
+        } else if (kind === 'release') {
+            rp = {
+                x, y, r: 4,
+                alpha: Math.min(0.95, 0.68 * strength),
+                speed: 11.5,
+                decay: 0.93,
+                ringW: 36,
+                maxR: Math.min(maxSide * 0.65, 620),
+            };
+        } else {
+            rp = {
+                x, y, r: 0,
+                alpha: 1.0,
+                speed: 12,
+                decay: 0.94,
+                ringW: 38,
+                maxR: maxSide,
+            };
+        }
+        bgRipples.push(rp);
+        if (bgRipples.length > 8) bgRipples.shift();
+    }
+
+    function pushHomeBgTrail(x, y, vx = 0, vy = 0, alpha = 0.95) {
+        if (state.mode !== 'home' || document.hidden) return;
+        const cvx = Math.max(-28, Math.min(28, vx));
+        const cvy = Math.max(-28, Math.min(28, vy));
+        bgTrail.push({ x, y, vx: cvx, vy: cvy, r: 44, alpha });
+        if (bgTrail.length > 20) bgTrail.shift();
+    }
+
+    function endHomeBgDrag(e, allowReleaseRipple = true) {
+        if (!bgPointer.dragging) return;
+        if (e && bgPointer.pointerId !== null && e.pointerId !== undefined && e.pointerId !== bgPointer.pointerId) return;
+        if (allowReleaseRipple && bgPointer.dragDist >= 32 && performance.now() - bgPointer.lastRippleAt >= 75) {
+            const speed = Math.hypot(bgPointer.vx, bgPointer.vy);
+            spawnHomeBgRipple(bgPointer.x, bgPointer.y, 'release', Math.min(1.35, 0.95 + speed * 0.016));
+        }
+        bgPointer.dragging = false;
+        bgPointer.pointerId = null;
+        document.body.classList.remove('bg-dragging');
     }
 
     function drawHomeBgFrame(now) {
@@ -1562,9 +1657,9 @@
             return;
         }
         bgRafId = requestAnimationFrame(drawHomeBgFrame);
-        const pointerActive = bgPointer.active && (now - bgPointer.last < 1200);
-        const interactive = pointerActive || bgRipples.length > 0;
-        const frameBudget = interactive ? 41 : 66;
+        const pointerActive = (bgPointer.active && (now - bgPointer.last < 1200)) || bgPointer.dragging;
+        const interactive = pointerActive || bgRipples.length > 0 || bgTrail.length > 0 || bgPointer.dragEnergy > 0.02;
+        const frameBudget = (bgPointer.dragging || bgTrail.length > 0 || bgRipples.length > 0) ? 33 : (pointerActive ? 41 : 66);
         if (bgLastFrame !== 0 && now - bgLastFrame < frameBudget) return;
         bgLastFrame = now;
 
@@ -1580,6 +1675,20 @@
         const mode = cfg.mode;
         const t = now * 0.0012;
         const pulse = 0.82 + 0.18 * Math.sin(t * 0.9);
+
+        if (bgPointer.dragging) {
+            bgPointer.last = now;
+            bgPointer.dragEnergy = Math.min(1, bgPointer.dragEnergy + 0.16);
+            if (now - bgPointer.lastRippleAt >= 420) {
+                spawnHomeBgRipple(bgPointer.x, bgPointer.y, 'hold');
+                pushHomeBgTrail(bgPointer.x, bgPointer.y, 0, 0, 0.72);
+                bgPointer.lastRippleAt = now;
+            }
+        } else {
+            bgPointer.dragEnergy = bgPointer.dragEnergy > 0.01 ? bgPointer.dragEnergy * 0.86 : 0;
+            bgPointer.vx *= 0.82;
+            bgPointer.vy *= 0.82;
+        }
 
         homeBgCtx.clearRect(0, 0, w, h);
 
@@ -1617,16 +1726,78 @@
         homeBgCtx.stroke();
         homeBgCtx.restore();
 
-        if (pointerActive) {
-            const glow = buildHomeBgGlow(isLight, col2);
-            homeBgCtx.drawImage(glow, bgPointer.x - 160, bgPointer.y - 160);
+        // Advance drag trail nodes and track vertical bounds for fast row early-out
+        let trailMinY = Infinity;
+        let trailMaxY = -Infinity;
+        for (let i = bgTrail.length - 1; i >= 0; i--) {
+            const pt = bgTrail[i];
+            pt.r += 2.2;
+            pt.alpha *= 0.89;
+            pt.vx *= 0.88;
+            pt.vy *= 0.88;
+            if (pt.alpha < 0.04) {
+                bgTrail.splice(i, 1);
+            } else {
+                const pad = pt.r + 64;
+                if (pt.y - pad < trailMinY) trailMinY = pt.y - pad;
+                if (pt.y + pad > trailMaxY) trailMaxY = pt.y + pad;
+            }
+        }
+
+        // Luminous drag wake ribbon and glow stamps behind ASCII glyphs
+        const glow = (pointerActive || bgTrail.length > 0) ? buildHomeBgGlow(isLight, col2) : null;
+        if (bgTrail.length >= 2) {
+            homeBgCtx.save();
+            homeBgCtx.lineCap = 'round';
+            homeBgCtx.lineJoin = 'round';
+            for (let i = 1; i < bgTrail.length; i++) {
+                const a = bgTrail[i - 1];
+                const b = bgTrail[i];
+                const segAlpha = Math.min(a.alpha, b.alpha);
+                if (segAlpha < 0.04) continue;
+                homeBgCtx.strokeStyle = hexToRgba(col2, segAlpha * (isLight ? 0.16 : 0.22));
+                homeBgCtx.lineWidth = 4 + segAlpha * 16;
+                homeBgCtx.beginPath();
+                homeBgCtx.moveTo(a.x, a.y);
+                homeBgCtx.lineTo(b.x, b.y);
+                homeBgCtx.stroke();
+                homeBgCtx.strokeStyle = hexToRgba(col2, segAlpha * (isLight ? 0.24 : 0.34));
+                homeBgCtx.lineWidth = 1.5 + segAlpha * 3;
+                homeBgCtx.beginPath();
+                homeBgCtx.moveTo(a.x, a.y);
+                homeBgCtx.lineTo(b.x, b.y);
+                homeBgCtx.stroke();
+            }
+            homeBgCtx.restore();
+        }
+        if (bgTrail.length > 0 && glow) {
+            homeBgCtx.save();
+            for (let i = 0; i < bgTrail.length; i += 2) {
+                const pt = bgTrail[i];
+                const gSize = 150 + pt.r * 1.1;
+                homeBgCtx.globalAlpha = pt.alpha * (isLight ? 0.35 : 0.48);
+                homeBgCtx.drawImage(glow, pt.x - gSize / 2, pt.y - gSize / 2, gSize, gSize);
+            }
+            homeBgCtx.restore();
+        }
+
+        if (pointerActive && glow) {
+            const headSize = 320 + bgPointer.dragEnergy * 90;
+            if (bgPointer.dragEnergy > 0.02) {
+                homeBgCtx.save();
+                homeBgCtx.globalAlpha = Math.min(1, 0.85 + bgPointer.dragEnergy * 0.15);
+                homeBgCtx.drawImage(glow, bgPointer.x - headSize / 2, bgPointer.y - headSize / 2, headSize, headSize);
+                homeBgCtx.restore();
+            } else {
+                homeBgCtx.drawImage(glow, bgPointer.x - 160, bgPointer.y - 160);
+            }
         }
 
         for (let i = bgRipples.length - 1; i >= 0; i--) {
             const rp = bgRipples[i];
-            rp.r += 12;
-            rp.alpha *= 0.94;
-            if (rp.alpha < 0.05 || rp.r > Math.max(w, h)) bgRipples.splice(i, 1);
+            rp.r += rp.speed;
+            rp.alpha *= rp.decay;
+            if (rp.alpha < 0.05 || rp.r > rp.maxR) bgRipples.splice(i, 1);
         }
 
         const step = BG_STEP;
@@ -1636,7 +1807,10 @@
         const charLen = chars.length;
         const px = bgPointer.x;
         const py = bgPointer.y;
-        const pointerR2 = 150 * 150;
+        const pointerR = 150 + bgPointer.dragEnergy * 60;
+        const pointerR2 = pointerR * pointerR;
+        const pushScale = 10 + bgPointer.dragEnergy * 9;
+        const boostScale = 0.85 + bgPointer.dragEnergy * 0.35;
 
         if (mode === 'rain') {
             for (let c = 0; c < cols; c++) bgRainDrops[c] = ((bgRainDrops[c] || 0) + 6) % (h + 260);
@@ -1671,7 +1845,8 @@
 
         for (let r = 0; r <= rows; r++) {
             const baseY = r * step + step * 0.5;
-            const rowNearPointer = pointerActive && Math.abs(baseY - py) < 150;
+            const rowNearPointer = pointerActive && Math.abs(baseY - py) < pointerR;
+            const rowNearTrail = bgTrail.length > 0 && baseY >= trailMinY && baseY <= trailMaxY;
             for (let c = 0; c <= cols; c++) {
                 const baseX = c * step + step * 0.5;
                 let wave = 0;
@@ -1699,34 +1874,56 @@
                     const d2 = dx * dx + dy * dy;
                     if (d2 < pointerR2 && d2 > 0.01) {
                         const dist = Math.sqrt(d2);
-                        const f = 1 - dist / 150;
-                        boost = f * 0.85;
-                        dxOffset = (dx / dist) * f * 10;
-                        dyOffset += (dy / dist) * f * 10;
+                        const f = 1 - dist / pointerR;
+                        boost = f * boostScale;
+                        dxOffset = (dx / dist) * f * pushScale;
+                        dyOffset += (dy / dist) * f * pushScale;
+                    }
+                }
+
+                let trailBoost = 0;
+                if (rowNearTrail) {
+                    for (let k = 0; k < bgTrail.length; k++) {
+                        const pt = bgTrail[k];
+                        const tr = pt.r + 56;
+                        const dy = baseY - pt.y;
+                        if (Math.abs(dy) > tr) continue;
+                        const dx = baseX - pt.x;
+                        if (Math.abs(dx) > tr) continue;
+                        const d2 = dx * dx + dy * dy;
+                        if (d2 < tr * tr && d2 > 0.01) {
+                            const dist = Math.sqrt(d2);
+                            const tf = (1 - dist / tr) * pt.alpha;
+                            const tb = tf * 0.72;
+                            if (tb > trailBoost) trailBoost = tb;
+                            dxOffset += (dx / dist) * tf * 7 + pt.vx * tf * 0.35;
+                            dyOffset += (dy / dist) * tf * 7 + pt.vy * tf * 0.35;
+                        }
                     }
                 }
 
                 let rippleBoost = 0;
                 for (let k = 0; k < bgRipples.length; k++) {
                     const rp = bgRipples[k];
+                    const rw = rp.ringW || 38;
                     const dy = baseY - rp.y;
-                    if (Math.abs(dy) > rp.r + 38) continue;
+                    if (Math.abs(dy) > rp.r + rw) continue;
                     const dx = baseX - rp.x;
                     const ring = Math.abs(Math.sqrt(dx * dx + dy * dy) - rp.r);
-                    if (ring < 38) {
-                        const rb = (1 - ring / 38) * rp.alpha;
+                    if (ring < rw) {
+                        const rb = (1 - ring / rw) * rp.alpha;
                         if (rb > rippleBoost) rippleBoost = rb;
                     }
                 }
 
-                const energy = wave * 0.45 + boost + rippleBoost;
+                const energy = wave * 0.45 + boost + rippleBoost + trailBoost;
                 if (energy < 0.1) continue;
                 const alpha = (isLight ? (0.14 + energy * 0.65) : (0.10 + energy * 0.78)) * pulse;
                 if (alpha < 0.12) continue;
 
                 const charIdx = Math.abs(Math.floor((wave * 3.5 + energy * (charLen - 1) + (mode === 'rain' ? Math.floor(t * 4 + r) : 0))) % charLen);
                 const level = Math.min(BG_ALPHA_LEVELS.length - 1, Math.max(0, Math.floor(alpha * 8)));
-                const sheet = (boost > 0.25 || rippleBoost > 0.2 || (mode === 'rain' && wave > 0.82)) ? glyphs.col2 : glyphs.col1;
+                const sheet = (boost > 0.25 || rippleBoost > 0.2 || trailBoost > 0.22 || (mode === 'rain' && wave > 0.82)) ? glyphs.col2 : glyphs.col1;
                 homeBgCtx.drawImage(sheet[level], charIdx * step, 0, step, step, baseX + dxOffset - step / 2, baseY + dyOffset - step / 2, step, step);
             }
         }
@@ -1748,7 +1945,12 @@
             }
             if (state.mode !== 'home') {
                 bgRipples.length = 0;
+                bgTrail.length = 0;
                 bgPointer.active = false;
+                bgPointer.dragging = false;
+                bgPointer.pointerId = null;
+                bgPointer.dragEnergy = 0;
+                document.body.classList.remove('bg-dragging');
             }
         }
     }
@@ -1758,22 +1960,104 @@
     }, { passive: true });
     window.addEventListener('pointermove', (e) => {
         if (state.mode !== 'home' || document.hidden) return;
+        const now = performance.now();
         bgPointer.x = e.clientX;
         bgPointer.y = e.clientY;
         bgPointer.active = true;
-        bgPointer.last = performance.now();
+        bgPointer.last = now;
+        if (bgPointer.dragging && e.pointerType === 'mouse' && (e.buttons & 1) === 0) {
+            endHomeBgDrag(e, false);
+            return;
+        }
+        if (bgPointer.dragging && (bgPointer.pointerId === null || e.pointerId === bgPointer.pointerId)) {
+            const mdx = e.clientX - bgPointer.lastMoveX;
+            const mdy = e.clientY - bgPointer.lastMoveY;
+            bgPointer.vx = bgPointer.vx * 0.45 + mdx * 0.55;
+            bgPointer.vy = bgPointer.vy * 0.45 + mdy * 0.55;
+            bgPointer.dragDist += Math.hypot(mdx, mdy);
+            bgPointer.lastMoveX = e.clientX;
+            bgPointer.lastMoveY = e.clientY;
+
+            const tdx = e.clientX - bgPointer.lastTrailX;
+            const tdy = e.clientY - bgPointer.lastTrailY;
+            const tDist = Math.hypot(tdx, tdy);
+            if (tDist >= 18) {
+                const steps = Math.min(4, Math.floor(tDist / 18));
+                for (let s = 1; s <= steps; s++) {
+                    const frac = s / steps;
+                    pushHomeBgTrail(
+                        bgPointer.lastTrailX + tdx * frac,
+                        bgPointer.lastTrailY + tdy * frac,
+                        bgPointer.vx,
+                        bgPointer.vy,
+                        0.95
+                    );
+                }
+                bgPointer.lastTrailX = e.clientX;
+                bgPointer.lastTrailY = e.clientY;
+            }
+
+            const rDist = Math.hypot(e.clientX - bgPointer.lastRippleX, e.clientY - bgPointer.lastRippleY);
+            if (rDist >= 88 || (rDist >= 44 && now - bgPointer.lastRippleAt >= 130)) {
+                const speed = Math.hypot(bgPointer.vx, bgPointer.vy);
+                spawnHomeBgRipple(e.clientX, e.clientY, 'drag', Math.min(1.25, 0.85 + speed * 0.015));
+                bgPointer.lastRippleX = e.clientX;
+                bgPointer.lastRippleY = e.clientY;
+                bgPointer.lastRippleAt = now;
+            }
+        }
     }, { passive: true });
     window.addEventListener('pointerdown', (e) => {
         if (state.mode !== 'home' || document.hidden) return;
-        if (e.target && e.target.closest && e.target.closest('input, button, a, select, textarea, .search-box, .ac-drop, .modal-box, .dial-tile, .arcade-card, .hl-card, .status-pill')) return;
+        if (e.pointerType === 'mouse' && e.button !== 0) return;
+        if (e.target && e.target.closest && e.target.closest('input, button, a, select, textarea, .search-box, .ac-drop, .modal-bg, .dial-tile, .arcade-card, .hl-card, .status-pill')) return;
+        if (e.pointerType !== 'touch') {
+            e.preventDefault();
+        }
+        const ae = document.activeElement;
+        if (ae && ae.matches && ae.matches('input, textarea, select')) ae.blur();
+        const sel = window.getSelection ? window.getSelection() : null;
+        if (sel && sel.rangeCount > 0 && !sel.isCollapsed) sel.removeAllRanges();
+        const now = performance.now();
         bgPointer.x = e.clientX;
         bgPointer.y = e.clientY;
         bgPointer.active = true;
-        bgPointer.last = performance.now();
-        spawnHomeBgRipple(e.clientX, e.clientY);
+        bgPointer.dragging = true;
+        bgPointer.pointerId = e.pointerId !== undefined ? e.pointerId : null;
+        bgPointer.last = now;
+        bgPointer.lastMoveX = e.clientX;
+        bgPointer.lastMoveY = e.clientY;
+        bgPointer.lastTrailX = e.clientX;
+        bgPointer.lastTrailY = e.clientY;
+        bgPointer.lastRippleX = e.clientX;
+        bgPointer.lastRippleY = e.clientY;
+        bgPointer.lastRippleAt = now;
+        bgPointer.dragDist = 0;
+        bgPointer.vx = 0;
+        bgPointer.vy = 0;
+        bgPointer.dragEnergy = Math.max(bgPointer.dragEnergy, 0.45);
+        document.body.classList.add('bg-dragging');
+        spawnHomeBgRipple(e.clientX, e.clientY, 'click');
+        pushHomeBgTrail(e.clientX, e.clientY, 0, 0, 0.9);
+    });
+    window.addEventListener('pointerup', (e) => { endHomeBgDrag(e, true); }, { passive: true });
+    window.addEventListener('pointercancel', (e) => { endHomeBgDrag(e, false); }, { passive: true });
+    window.addEventListener('pointerleave', (e) => {
+        if (e.pointerType === 'mouse' && (e.buttons & 1) === 0) {
+            endHomeBgDrag(e, false);
+        }
+        if (!bgPointer.dragging) bgPointer.active = false;
     }, { passive: true });
-    window.addEventListener('pointerleave', () => { bgPointer.active = false; }, { passive: true });
-    window.addEventListener('blur', () => { bgPointer.active = false; }, { passive: true });
+    window.addEventListener('blur', () => {
+        endHomeBgDrag(null, false);
+        bgPointer.active = false;
+    }, { passive: true });
+    document.addEventListener('selectstart', (e) => {
+        if (bgPointer.dragging) e.preventDefault();
+    });
+    document.addEventListener('dragstart', (e) => {
+        if (bgPointer.dragging) e.preventDefault();
+    });
     document.addEventListener('visibilitychange', () => { syncHomeBgCanvas(); });
 
     function applyTheme(t) {
