@@ -511,6 +511,22 @@ impl Default for CouchLibraryItem {
     }
 }
 
+pub fn default_torrentio_addon() -> CouchAddon {
+    CouchAddon {
+        id: "com.stremio.torrentio.addon".to_string(),
+        name: "Torrentio".to_string(),
+        manifest_url: "https://torrentio.strem.fun/manifest.json".to_string(),
+        version: "0.0.15".to_string(),
+        description: "Torrent and optional Debrid streams for movies, series, and anime."
+            .to_string(),
+        logo: "https://torrentio.strem.fun/images/logo_v1.png".to_string(),
+        configure_url: "https://torrentio.strem.fun/configure".to_string(),
+        enabled: true,
+        manifest_json: None,
+        builtin: true,
+    }
+}
+
 pub fn default_couch_addons() -> Vec<CouchAddon> {
     vec![
         CouchAddon {
@@ -525,6 +541,7 @@ pub fn default_couch_addons() -> Vec<CouchAddon> {
             manifest_json: None,
             builtin: true,
         },
+        default_torrentio_addon(),
         CouchAddon {
             id: "org.stremio.opensubtitlesv3".to_string(),
             name: "OpenSubtitles v3".to_string(),
@@ -571,6 +588,8 @@ pub struct CouchState {
     pub addons: Vec<CouchAddon>,
     pub library: Vec<CouchLibraryItem>,
     pub continue_watching: Vec<CouchWatchItem>,
+    #[serde(default)]
+    pub torrentio_default_seeded: bool,
 }
 
 impl Default for CouchState {
@@ -580,6 +599,7 @@ impl Default for CouchState {
             addons: default_couch_addons(),
             library: Vec::new(),
             continue_watching: Vec::new(),
+            torrentio_default_seeded: true,
         }
     }
 }
@@ -825,6 +845,19 @@ impl BrowserData {
                 data.settings.search_engine_migrated_to_grid = true;
                 if data.settings.search_engine == "google" {
                     data.settings.search_engine = "grid".to_string();
+                }
+                dirty = true;
+            }
+            if !data.couch.torrentio_default_seeded {
+                data.couch.torrentio_default_seeded = true;
+                let has_torrentio = data.couch.addons.iter().any(|a| {
+                    a.id.eq_ignore_ascii_case("com.stremio.torrentio.addon")
+                        || a.manifest_url
+                            .to_ascii_lowercase()
+                            .contains("torrentio.strem.fun")
+                });
+                if !has_torrentio {
+                    data.couch.addons.push(default_torrentio_addon());
                 }
                 dirty = true;
             }
@@ -1355,6 +1388,7 @@ impl BrowserData {
 
     pub fn reset_couch_addons_to_defaults(&mut self) {
         self.couch.addons = default_couch_addons();
+        self.couch.torrentio_default_seeded = true;
         self.save();
     }
 
@@ -2276,7 +2310,8 @@ mod tests {
         assert!(legacy.couch.settings.prefer_direct_play);
         assert!(legacy.couch.settings.auto_clear_cache);
         assert_eq!(legacy.couch.settings.max_cache_mb, 512);
-        assert_eq!(legacy.couch.addons.len(), 4);
+        assert_eq!(legacy.couch.addons.len(), 5);
+        assert!(legacy.couch.torrentio_default_seeded);
         assert!(
             legacy
                 .couch
@@ -2284,6 +2319,12 @@ mod tests {
                 .iter()
                 .any(|a| a.id == "com.linvo.cinemeta")
         );
+        assert!(legacy.couch.addons.iter().any(|a| {
+            a.id == "com.stremio.torrentio.addon"
+                && a.manifest_url == "https://torrentio.strem.fun/manifest.json"
+                && a.builtin
+                && a.enabled
+        }));
         assert!(
             legacy
                 .couch
@@ -2291,6 +2332,71 @@ mod tests {
                 .iter()
                 .any(|a| a.id == "org.stremio.opensubtitlesv3")
         );
+    }
+
+    #[test]
+    fn test_one_time_torrentio_default_migration() {
+        let dir = std::env::temp_dir().join(format!(
+            "grid-torrentio-migrate-test-{}",
+            Utc::now().timestamp_nanos_opt().unwrap_or(0)
+        ));
+        fs::create_dir_all(&dir).unwrap();
+
+        // Pre-v0.12.1 profile without Torrentio gets it seeded once.
+        let p1 = dir.join("legacy_no_torrentio.json");
+        fs::write(
+            &p1,
+            r#"{"couch":{"addons":[{"id":"com.linvo.cinemeta","name":"Cinemeta","manifest_url":"https://v3-cinemeta.strem.io/manifest.json","enabled":true,"builtin":true}]}}"#,
+        )
+        .unwrap();
+        let d1 = BrowserData::load_from(&p1, &PlatformBackend);
+        assert!(d1.couch.torrentio_default_seeded);
+        assert!(
+            d1.couch
+                .addons
+                .iter()
+                .any(|a| a.id == "com.stremio.torrentio.addon"
+                    && a.manifest_url == "https://torrentio.strem.fun/manifest.json")
+        );
+
+        // User who already removed Torrentio after seeding does not get it re-added.
+        let p2 = dir.join("removed_after_seed.json");
+        fs::write(
+            &p2,
+            r#"{"couch":{"torrentio_default_seeded":true,"addons":[{"id":"com.linvo.cinemeta","name":"Cinemeta","manifest_url":"https://v3-cinemeta.strem.io/manifest.json","enabled":true,"builtin":true}]}}"#,
+        )
+        .unwrap();
+        let d2 = BrowserData::load_from(&p2, &PlatformBackend);
+        assert!(d2.couch.torrentio_default_seeded);
+        assert!(
+            !d2.couch
+                .addons
+                .iter()
+                .any(|a| a.id == "com.stremio.torrentio.addon")
+        );
+
+        // User with custom Debrid Torrentio URL is not duplicated or overwritten.
+        let p3 = dir.join("custom_debrid.json");
+        let custom_url = "https://torrentio.strem.fun/realdebrid=xxx/manifest.json";
+        fs::write(
+            &p3,
+            format!(
+                r#"{{"couch":{{"addons":[{{"id":"com.stremio.torrentio.addon","name":"Torrentio RD","manifest_url":"{custom_url}","enabled":true,"builtin":false}}]}}}}"#
+            ),
+        )
+        .unwrap();
+        let d3 = BrowserData::load_from(&p3, &PlatformBackend);
+        assert!(d3.couch.torrentio_default_seeded);
+        let t_matches: Vec<_> = d3
+            .couch
+            .addons
+            .iter()
+            .filter(|a| a.manifest_url.contains("torrentio.strem.fun"))
+            .collect();
+        assert_eq!(t_matches.len(), 1);
+        assert_eq!(t_matches[0].manifest_url, custom_url);
+
+        let _ = fs::remove_dir_all(&dir);
     }
 
     #[test]

@@ -8276,6 +8276,7 @@ mod tests {
         assert!(html.contains("3840"));
         assert!(html.contains("4K UHD"));
         assert!(html.contains("com.linvo.cinemeta"));
+        assert!(html.contains("com.stremio.torrentio.addon"));
         assert!(!html.contains("/*COUCH_STATE_JSON*/{}"));
         assert!(!html.contains("/*DISPLAY_PROFILE_JSON*/{}"));
     }
