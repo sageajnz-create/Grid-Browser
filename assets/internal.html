@@ -626,13 +626,13 @@
         color: var(--accent-2);
         font-weight: 600;
         font-size: 13.5px;
-        cursor: pointer;
+        cursor: var(--c-p, pointer);
         text-decoration: none;
         word-break: break-all;
     }
     .list-link:hover { text-decoration: underline; color: var(--accent); }
     .list-meta { font-size: 12px; color: var(--ink-3); margin-top: 2px; word-break: break-all; }
-    .drag-handle { cursor: grab; color: var(--ink-3); font-size: 14px; }
+    .drag-handle { cursor: var(--c-g, grab); color: var(--ink-3); font-size: 14px; }
     .status-line { font-size: 12.5px; font-weight: 600; color: var(--ink-2); }
     .status-ok { color: var(--signal-ok); }
     .status-err { color: var(--signal-err); }
@@ -1945,7 +1945,7 @@
             <div class="card" id="bm-import-card">
                 <div class="card-title">Import Bookmarks from Installed Browsers</div>
                 <div id="bm-browsers-list" style="display:flex;flex-direction:column;gap:8px;margin-bottom:10px"></div>
-                <label style="display:flex;align-items:flex-start;gap:8px;margin-bottom:10px;cursor:pointer">
+                <label style="display:flex;align-items:flex-start;gap:8px;margin-bottom:10px;cursor:var(--c-p, pointer)">
                     <input type="checkbox" id="bm-import-logins" style="margin-top:3px">
                     <span>Also import saved logins (local only — nothing is uploaded). Leave unticked to import bookmarks only.</span>
                 </label>
@@ -1964,7 +1964,7 @@
             DETECTED_BROWSERS.forEach(b => {
                 const label = document.createElement('label');
                 label.className = 'list-item';
-                label.style.cursor = 'pointer';
+                label.style.cursor = 'var(--c-p, pointer)';
                 label.innerHTML = `
                     <div style="display:flex;align-items:center;gap:10px">
                         <input type="checkbox" class="bm-browser-cb" value="${esc(b.id)}" ${b.count > 0 ? 'checked' : ''}>
@@ -2004,7 +2004,7 @@
             div.className = 'list-item';
             div.draggable = true;
             const folderBadge = b.folder
-                ? `<span class="badge" style="cursor:pointer;margin-right:6px" title="Click to change or clear folder">📁 ${esc(b.folder)}</span>`
+                ? `<span class="badge" style="cursor:var(--c-p, pointer);margin-right:6px" title="Click to change or clear folder">📁 ${esc(b.folder)}</span>`
                 : `<button class="btn btn-secondary btn-xs" style="margin-right:6px" title="Assign to a folder">📁 +</button>`;
             div.innerHTML = `
                 <div style="display:flex;align-items:center;gap:10px;min-width:0;flex:1">

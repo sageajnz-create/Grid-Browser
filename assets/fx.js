@@ -357,29 +357,52 @@
         };
     }
 
+    function preloadCursors(svgs, key) {
+        if (window.__gridCursorPreloadKey === key) return;
+        window.__gridCursorPreloadKey = key;
+        if (typeof Image !== 'function') {
+            window.__gridCursorCache = [];
+            return;
+        }
+        const cache = [];
+        for (const [k] of CURSOR_VAR_MAP) {
+            const entry = svgs[k];
+            if (entry && entry.u) {
+                const img = new Image();
+                img.src = entry.u;
+                cache.push(img);
+            }
+        }
+        window.__gridCursorCache = cache;
+    }
+
     function teardownCursorMapper() {
         const st = window.__gridCursorState;
-        if (!st) return;
-        try {
-            if (st.observer) st.observer.disconnect();
-            if (st.activeEl && st.activeEl.removeAttribute) st.activeEl.removeAttribute('data-c-m');
-            if (st.onOver) document.removeEventListener('pointerover', st.onOver, true);
-            if (st.onAction) {
-                document.removeEventListener('pointerdown', st.onAction, true);
-                document.removeEventListener('pointerup', st.onAction, true);
-                document.removeEventListener('dragstart', st.onAction, true);
-                document.removeEventListener('dragend', st.onAction, true);
-            }
-            if (st.onLeave) document.documentElement.removeEventListener('pointerleave', st.onLeave, true);
-            if (st.shadowRoots) {
-                st.shadowRoots.forEach(r => {
-                    const se = r.getElementById && r.getElementById('grid-cursor-style');
-                    if (se) se.remove();
-                });
-                st.shadowRoots.clear();
-            }
-        } catch (_) {}
-        delete window.__gridCursorState;
+        if (st) {
+            try {
+                if (st.observer) st.observer.disconnect();
+                if (st.activeEl && st.activeEl.removeAttribute) st.activeEl.removeAttribute('data-c-m');
+                if (st.onOver) document.removeEventListener('pointerover', st.onOver, true);
+                if (st.onMove) document.removeEventListener('pointermove', st.onMove, true);
+                if (st.onAction) {
+                    document.removeEventListener('pointerdown', st.onAction, true);
+                    document.removeEventListener('pointerup', st.onAction, true);
+                    document.removeEventListener('dragstart', st.onAction, true);
+                    document.removeEventListener('dragend', st.onAction, true);
+                }
+                if (st.onLeave) document.documentElement.removeEventListener('pointerleave', st.onLeave, true);
+                if (st.shadowRoots) {
+                    st.shadowRoots.forEach(r => {
+                        const se = r.getElementById && r.getElementById('grid-cursor-style');
+                        if (se) se.remove();
+                    });
+                    st.shadowRoots.clear();
+                }
+            } catch (_) {}
+            delete window.__gridCursorState;
+        }
+        delete window.__gridCursorPreloadKey;
+        delete window.__gridCursorCache;
     }
 
     function syncShadowCursorStyles(css) {
@@ -478,6 +501,12 @@
             }
             syncCursor(t);
         };
+        st.onMove = (e) => {
+            let t = (e.composedPath && e.composedPath()[0]) || e.target;
+            while (t && t.nodeType !== 1) t = t.parentNode;
+            if (t === st.activeEl) return;
+            st.onOver(e);
+        };
         st.onAction = () => {
             if (st.activeEl) syncCursor(st.activeEl);
             if (!st.rafId && window.requestAnimationFrame) {
@@ -489,6 +518,7 @@
         };
         st.onLeave = () => clearActive();
         document.addEventListener('pointerover', st.onOver, true);
+        document.addEventListener('pointermove', st.onMove, { capture: true, passive: true });
         document.addEventListener('pointerdown', st.onAction, true);
         document.addEventListener('pointerup', st.onAction, true);
         document.addEventListener('dragstart', st.onAction, true);
@@ -506,6 +536,8 @@
             return cfg;
         }
         const svgs = buildCursorSvgs(cfg.cursorStyle, cfg.cursorPx, cfg.accent, cfg.accent2, cfg.bg, cfg.ink);
+        const preloadKey = `${cfg.cursorStyle}|${cfg.cursorPx}|${cfg.accent}|${cfg.accent2}|${cfg.bg}|${cfg.ink}`;
+        preloadCursors(svgs, preloadKey);
         const vars = CURSOR_VAR_MAP.map(([k, v, fb]) => {
             const c = svgs[k];
             return `--c-${v}: url("${c.u}") ${c.x} ${c.y}, ${fb};`;
@@ -514,8 +546,11 @@
         const css = `@media (hover: hover) and (pointer: fine) {
   :root, :host { ${vars} }
   html, body { cursor: var(--c-d); }
-  a[href], button:not(:disabled), [role="button"]:not([aria-disabled="true"]), select:not(:disabled), summary, label[for], input[type="button"], input[type="submit"], input[type="reset"], input[type="checkbox"], input[type="radio"], input[type="range"], input[type="color"], input[type="file"] {
+  a[href], a.list-link, button:not(:disabled), [role="button"]:not([aria-disabled="true"]), select:not(:disabled), summary, label[for], label, input[type="button"], input[type="submit"], input[type="reset"], input[type="checkbox"], input[type="radio"], input[type="range"], input[type="color"], input[type="file"], .bm-chip, .bm-chip *, .bm-overflow-btn, .pm-item, .pm-item *, .dial-tile, .dial-tile *, .tab, .tab *, .nav-item, .icon-btn, .star-btn, .win-btn {
     cursor: var(--c-p);
+  }
+  .drag-handle, .brand-badge, .drag-spacer {
+    cursor: var(--c-g);
   }
   button:disabled, input:disabled, select:disabled, textarea:disabled, [aria-disabled="true"] {
     cursor: var(--c-na);
@@ -530,8 +565,8 @@
 }`;
         const styleEl = existing || document.createElement('style');
         styleEl.id = 'grid-cursor-style';
-        styleEl.textContent = css;
-        if (!existing && (document.head || document.documentElement)) {
+        if (styleEl.textContent !== css) styleEl.textContent = css;
+        if (!styleEl.parentNode && (document.head || document.documentElement)) {
             (document.head || document.documentElement).appendChild(styleEl);
         }
         installCursorMapper();
