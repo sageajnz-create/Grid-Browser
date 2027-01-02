@@ -228,6 +228,64 @@ class SearchEngineTest {
     }
 
     @Test
+    fun ranksPrimaryGoldResultsAboveTangentialWikiOnlyHit() {
+        val enNz = GridSearchEngine.parseBcp47("en-NZ")!!
+        val parsed = GridSearchEngine.parseQuery("gold")
+
+        val goldPrice = GridSearchEngine.WebResult(
+            title = "Gold Price Charts & Historical Data - GoldPrice.org",
+            url = "https://goldprice.org/",
+            displayUrl = "goldprice.org",
+            siteName = "GoldPrice",
+            domain = "goldprice.org",
+            snippet = "Live gold spot price."
+        )
+        val kitco = GridSearchEngine.WebResult(
+            title = "Price of Gold Per Ounce - KITCO",
+            url = "https://www.kitco.com/charts/gold",
+            displayUrl = "kitco.com > charts > gold",
+            siteName = "KITCO",
+            domain = "kitco.com",
+            snippet = "Gold spot chart."
+        )
+        val goldWiki = GridSearchEngine.WebResult(
+            title = "Gold - Wikipedia",
+            url = "https://en.wikipedia.org/wiki/Gold",
+            displayUrl = "en.wikipedia.org > wiki > Gold",
+            siteName = "Wikipedia",
+            domain = "en.wikipedia.org",
+            snippet = "Gold is a chemical element."
+        )
+        val andrewGold = GridSearchEngine.WebResult(
+            title = "Andrew Gold",
+            url = "https://en.wikipedia.org/wiki/Andrew_Gold",
+            displayUrl = "en.wikipedia.org > wiki > Andrew_Gold",
+            siteName = "Wikipedia",
+            domain = "en.wikipedia.org",
+            snippet = "American singer and musician."
+        )
+        val views = mapOf(
+            GridSearchEngine.canonicalDedupKey(goldWiki.url) to 21_757L,
+            GridSearchEngine.canonicalDedupKey(andrewGold.url) to 6_571L
+        )
+        val ranked = GridSearchEngine.fuseAndRankWeb(
+            lists = listOf(
+                Triple("Bing", 2.40, listOf(goldPrice, kitco, goldWiki)),
+                Triple("Wikipedia", 0.75, listOf(andrewGold, goldWiki))
+            ),
+            parsed = parsed,
+            boostedDomains = emptyList(),
+            blockedDomains = emptyList(),
+            locale = enNz,
+            wikiViews = views
+        )
+        assertTrue(ranked.first().title.contains("Gold") && !ranked.first().title.contains("Andrew"))
+        val goldIdx = ranked.indexOfFirst { it.url == goldWiki.url }
+        val andrewIdx = ranked.indexOfFirst { it.url == andrewGold.url }
+        assertTrue("Gold - Wikipedia ($goldIdx) must outrank Andrew Gold ($andrewIdx)", goldIdx < andrewIdx)
+    }
+
+    @Test
     fun avoidsFalseDidYouMeanForAcronyms() {
         val wikiAnime = GridSearchEngine.WebResult(
             title = "Dragon Ball Z",

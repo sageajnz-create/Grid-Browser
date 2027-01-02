@@ -51,7 +51,7 @@ object GridSearchEngine {
 
     private const val STD_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-    private const val API_UA = "GridBrowser/0.8.4 (+https://github.com/sageajnz-create/Grid-Browser)"
+    private const val API_UA = "GridBrowser/0.8.5 (+https://github.com/sageajnz-create/Grid-Browser)"
 
     private const val MAX_CACHE_ENTRIES = 128
     private const val WEB_CACHE_TTL_MS = 600_000L
@@ -62,8 +62,11 @@ object GridSearchEngine {
     private const val CIRCUIT_OPEN_MS = 90_000L
     private const val CIRCUIT_FAIL_THRESHOLD = 3
 
-    private val executor: ExecutorService = Executors.newFixedThreadPool(4) { r ->
+    private val outerExecutor: ExecutorService = Executors.newFixedThreadPool(4) { r ->
         Thread(r, "grid-search").apply { isDaemon = true }
+    }
+    private val ioExecutor: ExecutorService = Executors.newCachedThreadPool { r ->
+        Thread(r, "grid-search-io").apply { isDaemon = true }
     }
     private val rng = SecureRandom()
 
@@ -1893,9 +1896,10 @@ object GridSearchEngine {
 
         val merged = linkedMapOf<String, WebResult>()
         for ((provider, weight, items) in lists) {
+            val denom = if (provider == "Wikipedia") 10.0 else 8.0
             items.forEachIndexed { rank, item ->
                 val key = canonicalDedupKey(item.url)
-                val rrf = weight / (12.0 + rank.toDouble())
+                val rrf = weight / (denom + rank.toDouble())
                 val ex = merged[key]
                 if (ex != null) {
                     ex.score += rrf
@@ -1939,8 +1943,14 @@ object GridSearchEngine {
                 val pl = phrase.lowercase(Locale.US)
                 if (tl.contains(pl)) item.score += 0.40 else if (sl.contains(pl)) item.score += 0.20
             }
+            val cleanTitle = tl
+                .removeSuffix(" - wikipedia")
+                .removeSuffix(" | wikipedia")
+                .removeSuffix(" — wikipedia")
+                .trim()
             if (ql.isNotEmpty()) {
-                if (tl.contains(ql)) item.score += if (isShortAcronym) 0.08 else 0.32
+                if (cleanTitle == ql) item.score += 0.26
+                else if (tl.contains(ql)) item.score += if (isShortAcronym) 0.08 else 0.32
                 else if (sl.contains(ql)) item.score += 0.12
             }
             if (qTokens.isNotEmpty()) {
@@ -1948,10 +1958,14 @@ object GridSearchEngine {
                 item.score += (matched.toDouble() / qTokens.size) * 0.25
             }
             val views = wikiViews[canonicalDedupKey(item.url)] ?: 0L
-            if (views > 0L) item.score += (log10(views.toDouble() + 1.0) * 0.10).coerceAtMost(0.50)
+            if (views > 0L) {
+                item.score += (((log10(views.toDouble() + 1.0) - 3.0).coerceAtLeast(0.0)) * 0.09).coerceAtMost(0.22)
+            }
             val domLabel = dom.substringBefore('.')
             if (compactQ.length >= 3 && (domLabel == compactQ || dom.replace(".", "") == compactQ)) item.score += 0.65
-            if (!foreignScript && AUTHORITATIVE_DOMAINS.any { dom == it || dom.endsWith(".$it") }) item.score += 0.14
+            val isWikiOnly = dom.endsWith("wikipedia.org") && item.sources.size == 1 && item.sources[0] == "Wikipedia"
+            val allowAuth = !foreignScript && (!isWikiOnly || cleanTitle == ql || views >= 25_000L)
+            if (allowAuth && AUTHORITATIVE_DOMAINS.any { dom == it || dom.endsWith(".$it") }) item.score += 0.14
             if (dom in SPAM_FARM_DOMAINS) item.score -= 0.18
             if (foreignScript) item.score -= 1.50
             if (boostedSet.any { it.isNotEmpty() && (dom == it || dom.endsWith(".$it")) }) {
@@ -2144,7 +2158,7 @@ object GridSearchEngine {
     }
 
     private fun <T> asyncTask(block: () -> T): CompletableFuture<T> =
-        CompletableFuture.supplyAsync({ block() }, executor)
+        CompletableFuture.supplyAsync({ block() }, ioExecutor)
 
     // -----------------------------------------------------------------------
     // Upstream fetchers
@@ -2302,8 +2316,10 @@ object GridSearchEngine {
                     val pages = JSONObject(pvRes.body).optJSONObject("query")?.optJSONObject("pages")
                     pages?.keys()?.forEach { pid ->
                         val pg = pages.optJSONObject(pid) ?: return@forEach
-                        val t = pg.optString("title").lowercase(Locale.US)
+                        val t = pg.optString("title")
                         if (t.isEmpty()) return@forEach
+                        // Key on exact MediaWiki title so all-caps disambiguation pages (e.g. "GOLD")
+                        // never drop or overwrite the real primary article ("Gold").
                         if (pg.optJSONObject("pageprops")?.has("disambiguation") == true) {
                             disambigs.add(t); return@forEach
                         }
@@ -2317,9 +2333,8 @@ object GridSearchEngine {
             val viewsByUrl = mutableMapOf<String, Long>()
             val ranked = mutableListOf<Pair<Double, WebResult>>()
             for ((idx, item) in raw) {
-                val tl = item.title.lowercase(Locale.US)
-                if (tl in disambigs) continue
-                val views = viewsByTitle[tl] ?: 0L
+                if (item.title in disambigs) continue
+                val views = viewsByTitle[item.title] ?: 0L
                 viewsByUrl[canonicalDedupKey(item.url)] = views
                 val score = (1.0 / (1.0 + idx * 0.25)) + log10(views + 10.0) * 0.85
                 ranked.add(score to item)
@@ -2636,7 +2651,7 @@ object GridSearchEngine {
     }
 
     fun fetchHeadlinesAsync(language: String, onDone: (JSONArray) -> Unit) {
-        executor.execute { onDone(fetchHeadlines(language)) }
+        outerExecutor.execute { onDone(fetchHeadlines(language)) }
     }
 
     fun suggest(req: SuggestRequest): JSONObject {
@@ -2702,7 +2717,7 @@ object GridSearchEngine {
     }
 
     fun suggestAsync(req: SuggestRequest, onDone: (JSONObject) -> Unit) {
-        executor.execute { onDone(suggest(req)) }
+        outerExecutor.execute { onDone(suggest(req)) }
     }
 
     fun execute(req: SearchRequest): JSONObject {
@@ -2891,13 +2906,13 @@ object GridSearchEngine {
                 payload.put("related_searches", JSONArray(related))
 
                 val lists = mutableListOf(
-                    Triple("Bing", 1.15, bingR.items),
-                    Triple("DuckDuckGo", 1.05, ddgR.first),
-                    Triple("Wikipedia", 0.90, wikiR.items)
+                    Triple("Bing", 2.40, bingR.items),
+                    Triple("DuckDuckGo", 2.00, ddgR.first),
+                    Triple("Wikipedia", 0.75, wikiR.items)
                 )
                 provStatuses.add(bingR.status); provStatuses.add(ddgR.second); provStatuses.add(wikiR.status)
-                if (gR != null) { lists.add(Triple("Google", 1.35, gR.first)); provStatuses.add(gR.second) }
-                if (sxR != null) { lists.add(Triple("SearXNG", 1.20, sxR.first)); provStatuses.add(sxR.second) }
+                if (gR != null) { lists.add(Triple("Google", 2.80, gR.first)); provStatuses.add(gR.second) }
+                if (sxR != null) { lists.add(Triple("SearXNG", 2.20, sxR.first)); provStatuses.add(sxR.second) }
 
                 val fused = fuseAndRankWeb(lists, parsed, req.boostedDomains, req.blockedDomains, locale, wikiR.viewsByUrl)
                 payload.put("web_results", JSONArray().apply { fused.forEach { put(it.toJson()) } })
@@ -2935,6 +2950,6 @@ object GridSearchEngine {
     }
 
     fun executeAsync(req: SearchRequest, onDone: (JSONObject) -> Unit) {
-        executor.execute { onDone(execute(req)) }
+        outerExecutor.execute { onDone(execute(req)) }
     }
 }

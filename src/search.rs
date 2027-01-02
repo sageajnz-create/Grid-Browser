@@ -3442,7 +3442,8 @@ pub fn fuse_and_rank_web(
     for (provider, weight, items) in lists {
         for (rank, item) in items.into_iter().enumerate() {
             let key = canonical_dedup_key(&item.url);
-            let rrf = weight / (12.0 + rank as f64);
+            let denom = if provider == "Wikipedia" { 10.0 } else { 8.0 };
+            let rrf = weight / (denom + rank as f64);
             merged
                 .entry(key)
                 .and_modify(|existing| {
@@ -3525,8 +3526,18 @@ pub fn fuse_and_rank_web(
                 item.score += 0.20;
             }
         }
+        let clean_title = tl
+            .strip_suffix(" - wikipedia")
+            .or_else(|| tl.strip_suffix(" | wikipedia"))
+            .or_else(|| tl.strip_suffix(" — wikipedia"))
+            .unwrap_or(&tl)
+            .trim();
         if !ql.is_empty() {
-            if tl.contains(&ql) {
+            if clean_title == ql {
+                // Exact primary entity match (e.g. "Gold - Wikipedia" for "gold") beats
+                // tangential matches ("Andrew Gold") even for short 1-4 char queries.
+                item.score += 0.26;
+            } else if tl.contains(&ql) {
                 // Short acronyms like "dbz" should not let niche parenthetical titles (e.g. "dBZ (meteorology)")
                 // artificially leapfrog the far more popular primary entity ("Dragon Ball Z").
                 item.score += if is_short_acronym { 0.08 } else { 0.32 };
@@ -3546,10 +3557,9 @@ pub fn fuse_and_rank_web(
 
         // Real-world entity popularity boost from 14-day Wikipedia traffic.
         let key = canonical_dedup_key(&item.url);
-        if let Some(&views) = wiki_views.get(&key)
-            && views > 0
-        {
-            item.score += ((views as f64 + 1.0).log10() * 0.10).min(0.50);
+        let wiki_pv = wiki_views.get(&key).copied().unwrap_or(0);
+        if wiki_pv > 0 {
+            item.score += (((wiki_pv as f64 + 1.0).log10() - 3.0).max(0.0) * 0.09).min(0.22);
         }
 
         // Navigational exact domain boost.
@@ -3561,8 +3571,13 @@ pub fn fuse_and_rank_web(
             item.score += 0.65;
         }
 
-        // Authoritative docs bonus (skip for foreign-script results) & soft spam-farm demotion.
-        if !foreign_script
+        // Authoritative docs bonus (skip for foreign-script results and uncorroborated
+        // tangential Wikipedia-only hits like "Andrew Gold" for "gold") & soft spam-farm demotion.
+        let is_wiki_only = dom.ends_with("wikipedia.org")
+            && item.sources.len() == 1
+            && item.sources[0] == "Wikipedia";
+        let allow_auth = !foreign_script && (!is_wiki_only || clean_title == ql || wiki_pv >= 25_000);
+        if allow_auth
             && AUTHORITATIVE_DOMAINS
                 .iter()
                 .any(|a| dom == *a || dom.ends_with(&format!(".{a}")))
@@ -4272,17 +4287,17 @@ impl SearchEngine {
                 payload.related_searches = bing_related;
 
                 let mut lists = vec![
-                    ("Bing", 1.15, bing_items),
-                    ("DuckDuckGo", 1.05, ddg_items),
-                    ("Wikipedia", 0.90, wiki_items.clone()),
+                    ("Bing", 2.40, bing_items),
+                    ("DuckDuckGo", 2.00, ddg_items),
+                    ("Wikipedia", 0.75, wiki_items.clone()),
                 ];
                 let mut provs = vec![bing_status, ddg_status, wiki_status];
                 if let Some((g_items, g_status)) = google_res {
-                    lists.push(("Google", 1.35, g_items));
+                    lists.push(("Google", 2.80, g_items));
                     provs.push(g_status);
                 }
                 if let Some((sx_items, sx_status)) = searxng_res {
-                    lists.push(("SearXNG", 1.20, sx_items));
+                    lists.push(("SearXNG", 2.20, sx_items));
                     provs.push(sx_status);
                 }
                 payload.web_results = fuse_and_rank_web(
@@ -4829,9 +4844,10 @@ impl SearchEngine {
                                 if t.is_empty() {
                                     continue;
                                 }
-                                let tl = t.to_ascii_lowercase();
+                                // Key on exact MediaWiki title so all-caps disambiguation pages (e.g. "GOLD")
+                                // never drop or overwrite the real primary article ("Gold").
                                 if pg.pointer("/pageprops/disambiguation").is_some() {
-                                    disambigs.insert(tl);
+                                    disambigs.insert(t.to_string());
                                     continue;
                                 }
                                 let sum: u64 = pg
@@ -4839,7 +4855,7 @@ impl SearchEngine {
                                     .and_then(|x| x.as_object())
                                     .map(|m| m.values().filter_map(|v| v.as_u64()).sum())
                                     .unwrap_or(0);
-                                views_by_title.insert(tl, sum);
+                                views_by_title.insert(t.to_string(), sum);
                             }
                         }
                     }
@@ -4847,11 +4863,10 @@ impl SearchEngine {
                     let mut views_by_url: HashMap<String, u64> = HashMap::new();
                     let mut ranked: Vec<(f64, WebResult)> = Vec::new();
                     for (idx, item) in raw_items {
-                        let tl = item.title.to_ascii_lowercase();
-                        if disambigs.contains(&tl) {
+                        if disambigs.contains(&item.title) {
                             continue;
                         }
-                        let views = views_by_title.get(&tl).copied().unwrap_or(0);
+                        let views = views_by_title.get(&item.title).copied().unwrap_or(0);
                         views_by_url.insert(canonical_dedup_key(&item.url), views);
                         let rank_score = (1.0 / (1.0 + idx as f64 * 0.25)) + (views as f64 + 10.0).log10() * 0.85;
                         ranked.push((rank_score, item));
@@ -6341,6 +6356,59 @@ mod tests {
         };
         let merged = merge_knowledge_panel(Some(ddg_niche), Some(wiki_pop), 14054, 752).unwrap();
         assert_eq!(merged.title, "Dragon Ball Z");
+    }
+
+    #[test]
+    fn test_gold_ranking_beats_tangential_wiki_only_hit() {
+        let nz = UserLocale {
+            tag: "en-NZ".to_string(),
+            lang: "en".to_string(),
+            region: Some("NZ".to_string()),
+        };
+        let mk = |url: &str, title: &str, snip: &str| WebResult {
+            title: title.to_string(),
+            url: url.to_string(),
+            display_url: display_breadcrumb(url),
+            site_name: domain_from_url(url),
+            domain: domain_from_url(url),
+            snippet: snip.to_string(),
+            date: None,
+            sources: Vec::new(),
+            score: 0.0,
+            sitelinks: Vec::new(),
+            boosted: false,
+            filetype: None,
+        };
+        let parsed = parse_query("gold");
+        let bing = vec![
+            mk("https://goldprice.org/", "Gold Price Charts & Historical Data - GoldPrice.org", "Live gold spot price."),
+            mk("https://www.kitco.com/charts/gold", "Price of Gold Per Ounce - KITCO", "Gold spot chart."),
+            mk("https://en.wikipedia.org/wiki/Gold", "Gold - Wikipedia", "Gold is a chemical element."),
+        ];
+        let wiki = vec![
+            mk("https://en.wikipedia.org/wiki/Andrew_Gold", "Andrew Gold", "American singer and musician."),
+            mk("https://en.wikipedia.org/wiki/Gold", "Gold", "Chemical element with symbol Au."),
+        ];
+        let mut views = HashMap::new();
+        views.insert(canonical_dedup_key("https://en.wikipedia.org/wiki/Gold"), 21757);
+        views.insert(canonical_dedup_key("https://en.wikipedia.org/wiki/Andrew_Gold"), 6571);
+
+        let fused = fuse_and_rank_web(
+            vec![("Bing", 2.40, bing), ("Wikipedia", 0.75, wiki)],
+            &parsed,
+            &[],
+            &[],
+            &nz,
+            &views,
+        );
+        assert!(
+            fused[0].title.contains("Gold") && !fused[0].title.contains("Andrew"),
+            "expected primary Gold result #1, got {:?}",
+            fused[0].title
+        );
+        let andrew_pos = fused.iter().position(|r| r.title.contains("Andrew Gold")).unwrap();
+        let gold_wiki_pos = fused.iter().position(|r| r.url.ends_with("/wiki/Gold")).unwrap();
+        assert!(gold_wiki_pos < andrew_pos, "Gold - Wikipedia must outrank Andrew Gold");
     }
 
     #[test]

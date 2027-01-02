@@ -991,6 +991,38 @@
     body.is-android .act-split,
     body.is-android #vm-split,
     body.is-android [data-nav="grid://couch"] { display: none !important; }
+    body.is-android .home-topbar { justify-content: center; padding: 10px 16px 0; }
+    body.is-android .home-nav,
+    body.is-android .status-strip .status-pill:first-child { display: none; }
+    body.is-android .home-main { width: calc(100% - 24px); padding: 18px 0 28px; gap: 16px; }
+    body.is-android .hero-svg { width: 40px; height: 40px; }
+    body.is-android .hero-wordmark { font-size: 34px; letter-spacing: 0.16em; }
+    body.is-android .hero-plate { font-size: 9.5px; letter-spacing: 0.24em; }
+    body.is-android #home-bangs-btn,
+    body.is-android #home-go-btn { display: none; }
+    body.is-android .scope-chips {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+        justify-content: flex-start;
+        width: 100%;
+        padding-bottom: 2px;
+    }
+    body.is-android .scope-chips::-webkit-scrollbar { display: none; }
+    body.is-android .dial-grid { grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 8px; }
+    body.is-android .dial-tile { padding: 10px 6px; box-shadow: none; background-image: none; }
+    body.is-android .serp-top-row { flex-wrap: nowrap; gap: 8px; padding: 8px 12px 6px; }
+    body.is-android .serp-brand-txt,
+    body.is-android #serp-bangs-btn { display: none; }
+    body.is-android .vert-tabs {
+        flex-wrap: nowrap;
+        overflow-x: auto;
+        -webkit-overflow-scrolling: touch;
+        scrollbar-width: none;
+    }
+    body.is-android .vert-tabs::-webkit-scrollbar { display: none; }
+    body.is-android .res-card { padding: 12px 13px; box-shadow: none; }
 </style>
 </head>
 <body class="mode-home">
@@ -1790,7 +1822,10 @@
     });
     document.getElementById('home-lucky-btn').addEventListener('click', () => {
         const q = homeInput.value.trim();
-        if (!q) { homeInput.focus(); return; }
+        if (!q) {
+            nav('https://en.wikipedia.org/wiki/Special:Random');
+            return;
+        }
         state.feelingLuckyPending = true;
         runSearch(q, 'all', 1, true);
     });
@@ -1859,7 +1894,7 @@
         // Show skeleton loading shimmer immediately.
         document.getElementById('serp-dym').innerHTML = '';
         document.getElementById('serp-pager').innerHTML = '';
-        document.getElementById('serp-meta').textContent = 'Searching Grid...';
+        document.getElementById('serp-meta').textContent = feelingLucky ? 'Finding top result...' : 'Searching Grid...';
         document.getElementById('serp-content').innerHTML = `
             <div style="display:flex;flex-direction:column;gap:12px">
                 <div class="skel-card"></div><div class="skel-card"></div><div class="skel-card"></div><div class="skel-card"></div>
@@ -1945,9 +1980,13 @@
         // I'm Feeling Lucky jumps straight to #1 hit.
         if (state.feelingLuckyPending) {
             state.feelingLuckyPending = false;
-            const first = (payload.web_results && payload.web_results[0]) || (payload.local_results && payload.local_results[0]);
-            if (first && first.url) {
-                nav(first.url);
+            const luckyUrl =
+                (payload.web_results && payload.web_results[0] && payload.web_results[0].url) ||
+                (payload.local_results && payload.local_results[0] && payload.local_results[0].url) ||
+                (payload.knowledge_panel && (payload.knowledge_panel.official_url || payload.knowledge_panel.wiki_url)) ||
+                '';
+            if (luckyUrl) {
+                nav(luckyUrl);
                 return;
             }
         }
