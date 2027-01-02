@@ -5167,7 +5167,27 @@ fn main() {
                                 let mut g = data.write().unwrap();
                                 match msg {
                                     IpcMsg::SetCrt { enabled } => g.settings.crt_enabled = enabled,
-                                    IpcMsg::ToggleWorkMode => g.settings.work_mode = !g.settings.work_mode,
+                                    IpcMsg::ToggleWorkMode => {
+                                        let in_arcade = tabs
+                                            .iter()
+                                            .find(|t| t.id == active_tab_id)
+                                            .is_some_and(|t| t.url.starts_with("grid://arcade"));
+                                        if in_arcade {
+                                            g.settings.work_mode = true;
+                                            if let Some(t) = tabs.iter_mut().find(|t| t.id == active_tab_id) {
+                                                t.url = "grid://newtab".to_string();
+                                                t.blocked_count = 0;
+                                                let _ = t.webview.load_url(&to_webview_url("grid://newtab"));
+                                            }
+                                        } else {
+                                            g.settings.work_mode = false;
+                                            if let Some(t) = tabs.iter_mut().find(|t| t.id == active_tab_id) {
+                                                t.url = "grid://arcade".to_string();
+                                                t.blocked_count = 0;
+                                                let _ = t.webview.load_url(&to_webview_url("grid://arcade"));
+                                            }
+                                        }
+                                    }
                                     _ => {}
                                 }
                                 g.save();
@@ -7594,6 +7614,10 @@ mod tests {
         assert!(!SEARCH_HTML.to_ascii_lowercase().contains("#fefce8"), "SEARCH_HTML must not reference legacy `#fefce8`");
         assert!(!SEARCH_HTML.contains("tools-providers"), "SEARCH_HTML must not expose upstream provider badges");
         assert!(!SEARCH_HTML.contains("prov-badge"), "SEARCH_HTML must not contain unused prov-badge styles");
+        assert!(!SEARCH_HTML.contains("id=\"arcade-deck\""), "SEARCH_HTML must not include Arcade deck");
+        assert!(!SEARCH_HTML.contains("data-nav=\"grid://arcade\""), "SEARCH_HTML must not include Arcade nav button");
+        assert!(!SEARCH_HTML.contains("data-nav=\"grid://couch\""), "SEARCH_HTML must not include Couch nav button");
+        assert!(!SEARCH_HTML.contains("Special:Random"), "SEARCH_HTML Lucky button must not jump to Wikipedia Special:Random");
     }
 
     #[test]

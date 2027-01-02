@@ -157,9 +157,7 @@
     .app-shell { position: relative; z-index: 3; min-height: 100vh; display: flex; flex-direction: column; }
     body.mode-home #results-view { display: none; }
     body.mode-results #home-view { display: none; }
-    body.work-mode .arcade-deck,
-    body.work-mode .discover-section,
-    body.work-mode .home-arcade-nav { display: none !important; }
+    body.work-mode .discover-section { display: none !important; }
     body.work-mode .work-clock-bar { display: flex; }
 
     a { color: inherit; text-decoration: none; }
@@ -514,36 +512,6 @@
     .dial-rm:hover { color: var(--signal-err); background: var(--c-void); }
     .dial-add { border-style: dashed; color: var(--ink-3); }
 
-    /* Arcade Quick Deck */
-    .arcade-deck {
-        width: 100%;
-        display: grid;
-        grid-template-columns: repeat(3, minmax(0, 1fr));
-        gap: 10px;
-    }
-    .arcade-card {
-        display: flex;
-        align-items: center;
-        justify-content: space-between;
-        gap: 10px;
-        padding: 10px 14px;
-        border-radius: 5px;
-        background: var(--c-panel);
-        border: 1px solid var(--rule);
-        border-left: 3px solid var(--accent);
-        box-shadow: inset 0 1px 0 var(--inset-hi), 2px 2px 0 var(--shadow-offset);
-        cursor: pointer;
-    }
-    .arcade-card:hover { border-color: var(--accent); background: var(--c-panel-hi); }
-    .arcade-card-l { display: flex; align-items: center; gap: 9px; min-width: 0; }
-    .arcade-card-t { font-size: 13px; font-weight: 700; white-space: nowrap; }
-    .arcade-card-s { font-family: var(--font-mono); font-size: 10.5px; color: var(--ink-3); }
-    .arcade-play-tag {
-        font-family: var(--font-mono); font-size: 10px; font-weight: 700;
-        color: var(--accent); border: 1px solid var(--accent-bd); background: var(--accent-soft);
-        padding: 2px 7px; border-radius: 3px;
-    }
-
     /* Discover Headlines Strip */
     .discover-section { width: 100%; display: flex; flex-direction: column; gap: 8px; }
     .discover-grid {
@@ -736,6 +704,41 @@
         border-radius: 4px; padding: 8px 10px; cursor: pointer; font-weight: 700;
     }
     .conv-swap:hover { border-color: var(--accent); color: var(--accent); }
+    .ia-cat-sel {
+        width: 100%; margin-bottom: 10px; padding: 7px 10px; border-radius: 4px;
+        background: var(--c-void); border: 1px solid var(--rule); color: var(--ink-1);
+        font-family: var(--font-mono); font-size: 12px; font-weight: 600;
+    }
+    .ia-pills { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin: 8px 0; }
+    .ia-pill {
+        padding: 4px 10px; border-radius: 4px; border: 1px solid var(--rule);
+        background: var(--c-void); color: var(--ink-2); font-family: var(--font-mono);
+        font-size: 11.5px; font-weight: 700; cursor: pointer;
+    }
+    .ia-pill:hover { border-color: var(--accent-2); color: var(--ink-1); }
+    .ia-pill.active { background: var(--accent); color: var(--btn-ink); border-color: var(--btn-bd); }
+    .ia-stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(110px, 1fr)); gap: 8px; margin-top: 10px; }
+    .ia-stat {
+        background: var(--c-void); border: 1px solid var(--rule); border-radius: 4px;
+        padding: 8px 10px; font-family: var(--font-mono);
+    }
+    .ia-stat span { display: block; font-size: 9.5px; color: var(--ink-3); text-transform: uppercase; letter-spacing: 0.06em; margin-bottom: 2px; }
+    .ia-stat strong { font-size: 17px; color: var(--accent); }
+    .ia-textarea {
+        width: 100%; min-height: 92px; padding: 9px 11px; border-radius: 4px; resize: vertical;
+        background: var(--c-void); border: 1px solid var(--rule); color: var(--ink-1);
+        font-size: 13.5px; line-height: 1.45;
+    }
+    .ia-pct-row {
+        display: flex; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px;
+        font-size: 13.5px; color: var(--ink-2);
+    }
+    .ia-pct-inp {
+        width: 90px; padding: 6px 8px; border-radius: 4px;
+        background: var(--c-void); border: 1px solid var(--rule); color: var(--ink-1);
+        font-family: var(--font-mono); font-size: 13.5px; font-weight: 700;
+    }
+    .ia-pct-out { font-family: var(--font-mono); font-size: 15px; font-weight: 700; color: var(--accent); margin-left: auto; }
 
     .weather-top { display: flex; align-items: center; justify-content: space-between; gap: 14px; flex-wrap: wrap; margin-bottom: 12px; }
     .weather-temp { font-family: var(--font-display); font-size: 40px; font-weight: 700; line-height: 1; }
@@ -1001,7 +1004,7 @@
     }
     @media (max-width: 680px) {
         .hero-wordmark { font-size: 38px; letter-spacing: 0.14em; }
-        .arcade-deck, .discover-grid { grid-template-columns: 1fr; }
+        .discover-grid { grid-template-columns: 1fr; }
         .related-grid, .news-list { grid-template-columns: 1fr; }
         .serp-top-row { flex-wrap: wrap; padding: 10px 14px 6px; }
         .serp-right-quick { display: none; }
@@ -1014,8 +1017,7 @@
         .skel-card { animation: none; }
     }
     body.is-android .act-split,
-    body.is-android #vm-split,
-    body.is-android [data-nav="grid://couch"] { display: none !important; }
+    body.is-android #vm-split { display: none !important; }
     body.is-android .home-topbar { justify-content: center; padding: 10px 16px 0; }
     body.is-android .home-nav,
     body.is-android .status-strip .status-pill:first-child { display: none; }
@@ -1091,8 +1093,6 @@
                 <button type="button" class="nav-pill" data-home-vert="code">Code</button>
                 <button type="button" class="nav-pill" data-home-vert="discussions">Forums</button>
                 <span class="nav-sep"></span>
-                <button type="button" class="nav-pill home-arcade-nav" data-nav="grid://arcade">🕹 Arcade</button>
-                <button type="button" class="nav-pill" data-nav="grid://couch">🛋 Couch</button>
                 <button type="button" class="nav-pill" data-nav="grid://bookmarks">★ Bookmarks</button>
                 <button type="button" class="nav-pill" data-nav="grid://settings">⚙ Settings</button>
             </nav>
@@ -1155,8 +1155,6 @@
                 <div class="dial-grid" id="dial-grid"></div>
             </section>
 
-            <section class="arcade-deck" id="arcade-deck" aria-label="Grid Arcade"></section>
-
             <section class="discover-section" id="discover-section">
                 <div class="section-head">
                     <span>Today on the Grid</span>
@@ -1203,7 +1201,6 @@
                     </div>
                 </div>
                 <div class="serp-right-quick">
-                    <button type="button" class="nav-pill" data-nav="grid://arcade" title="Grid Arcade">🕹</button>
                     <button type="button" class="nav-pill" data-nav="grid://settings" title="Settings">⚙</button>
                 </div>
             </div>
@@ -1821,20 +1818,6 @@
         });
     }
 
-    // Arcade quick deck
-    const arcadeDeck = document.getElementById('arcade-deck');
-    [
-        { game: 'pacman', icon: '🟡', name: 'Pac-Man DX+', best: INIT_ARCADE.pacman_high || 0 },
-        { game: 'invaders', icon: '🚀', name: 'Neon Invaders', best: INIT_ARCADE.invaders_high || 0 },
-        { game: 'chess', icon: '♟', name: 'Grid Chess', best: INIT_ARCADE.chess_high || 0 },
-    ].forEach(g => {
-        const card = document.createElement('div');
-        card.className = 'arcade-card';
-        card.innerHTML = `<div class="arcade-card-l"><span style="font-size:20px">${g.icon}</span><div><div class="arcade-card-t">${esc(g.name)}</div><div class="arcade-card-s">Best: ${Number(g.best).toLocaleString()}</div></div></div><span class="arcade-play-tag">PLAY</span>`;
-        card.addEventListener('click', () => nav(`grid://arcade?play=1&game=${g.game}`));
-        arcadeDeck.appendChild(card);
-    });
-
     // Speed Dial
     function renderSpeedDial() {
         const grid = document.getElementById('dial-grid');
@@ -1874,8 +1857,6 @@
                 { title: 'YouTube', url: 'https://www.youtube.com' },
                 { title: 'Wikipedia', url: 'https://en.wikipedia.org' },
                 { title: 'Reddit', url: 'https://www.reddit.com' },
-                { title: 'Grid Arcade', url: 'grid://arcade' },
-                { title: 'Couch Mode', url: 'grid://couch' },
             ].forEach(d => tiles.push(d));
         }
 
@@ -2218,7 +2199,19 @@
     document.getElementById('home-lucky-btn').addEventListener('click', () => {
         const q = homeInput.value.trim();
         if (!q) {
-            nav('https://en.wikipedia.org/wiki/Special:Random');
+            const picks = [
+                'top tech news today',
+                'nasa astronomy picture of the day',
+                'space exploration news',
+                'science breakthroughs',
+                'best indie games',
+                'world travel guides',
+                'weather',
+                'currency converter'
+            ];
+            const pick = picks[Math.floor(Math.random() * picks.length)];
+            homeInput.value = pick;
+            runSearch(pick, 'all', 1, false);
             return;
         }
         state.feelingLuckyPending = true;
@@ -2419,14 +2412,27 @@
             nav(payload.bang.url);
             return;
         }
-        // I'm Feeling Lucky jumps straight to #1 hit.
+        // I'm Feeling Lucky jumps straight to #1 non-wiki result (unless wiki explicitly requested).
         if (state.feelingLuckyPending) {
             state.feelingLuckyPending = false;
-            const luckyUrl =
-                (payload.web_results && payload.web_results[0] && payload.web_results[0].url) ||
-                (payload.local_results && payload.local_results[0] && payload.local_results[0].url) ||
-                (payload.knowledge_panel && (payload.knowledge_panel.official_url || payload.knowledge_panel.wiki_url)) ||
-                '';
+            const rawQ = payload.query || state.query || '';
+            const wantsWiki = /\bwiki(pedia)?\b|site:wikipedia/i.test(rawQ);
+            const isWikiDomain = dom => {
+                const d = String(dom || '').toLowerCase();
+                return d.endsWith('wikipedia.org') || d.endsWith('wiktionary.org') || d.endsWith('wikibooks.org') || d.endsWith('wikiquote.org');
+            };
+            const firstNonWiki = (payload.web_results || []).find(r => r && r.url && !isWikiDomain(r.domain));
+            const firstPlaceUrl = payload.instant_answer && payload.instant_answer.kind === 'places' && payload.instant_answer.items && payload.instant_answer.items[0] && payload.instant_answer.items[0].maps_url;
+            const luckyUrl = wantsWiki
+                ? ((payload.web_results && payload.web_results[0] && payload.web_results[0].url) ||
+                    (payload.knowledge_panel && (payload.knowledge_panel.wiki_url || payload.knowledge_panel.official_url)) || '')
+                : ((firstNonWiki && firstNonWiki.url) ||
+                    firstPlaceUrl ||
+                    (payload.knowledge_panel && payload.knowledge_panel.official_url) ||
+                    (payload.local_results && payload.local_results[0] && payload.local_results[0].url) ||
+                    (payload.web_results && payload.web_results[0] && payload.web_results[0].url) ||
+                    (payload.knowledge_panel && payload.knowledge_panel.wiki_url) ||
+                    '');
             if (luckyUrl) {
                 nav(luckyUrl);
                 return;
@@ -2927,61 +2933,143 @@
         }
 
         if (ia.kind === 'unit') {
+            const UNIT_CATS = {
+                Length: { mm: 0.001, cm: 0.01, m: 1, km: 1000, in: 0.0254, ft: 0.3048, yd: 0.9144, mi: 1609.344, nmi: 1852 },
+                Mass: { mg: 1e-6, g: 0.001, kg: 1, t: 1000, oz: 0.028349523125, lb: 0.45359237, st: 6.35029318 },
+                Temperature: { '°C': 1, '°F': 1, K: 1 },
+                Volume: { ml: 0.001, l: 1, tsp: 0.00492892, tbsp: 0.0147868, cup: 0.236588, floz: 0.0295735, pt: 0.473176, qt: 0.946353, gal: 3.785411784 },
+                Area: { m2: 1, km2: 1e6, ft2: 0.09290304, mi2: 2589988.11, acre: 4046.8564224, ha: 10000 },
+                Speed: { 'm/s': 1, 'km/h': 1 / 3.6, mph: 0.44704, knot: 0.514444 },
+                Time: { ms: 0.001, s: 1, min: 60, h: 3600, day: 86400, week: 604800, year: 31557600 },
+                Data: { B: 1, KB: 1e3, MB: 1e6, GB: 1e9, TB: 1e12, PB: 1e15, KiB: 1024, MiB: 1048576, GiB: 1073741824, TiB: 1099511627776 },
+                Pressure: { Pa: 1, kPa: 1000, bar: 100000, psi: 6894.757, atm: 101325 },
+                Energy: { J: 1, kJ: 1000, cal: 4.184, kcal: 4184, Wh: 3600, kWh: 3600000 },
+            };
+            const fmtU = n => {
+                if (!Number.isFinite(n)) return '0';
+                if (Math.abs(n) < 1e-12) return '0';
+                return String(Number(n.toPrecision(10)));
+            };
+            const convertU = (cat, v, fr, to) => {
+                if (cat === 'Temperature') {
+                    const c = fr === '°C' ? v : fr === '°F' ? (v - 32) * 5 / 9 : v - 273.15;
+                    return to === '°C' ? c : to === '°F' ? c * 9 / 5 + 32 : c + 273.15;
+                }
+                const tbl = UNIT_CATS[cat] || UNIT_CATS.Length;
+                return (v * (tbl[fr] || 1)) / (tbl[to] || 1);
+            };
+            const initCat = UNIT_CATS[ia.category] ? ia.category : 'Length';
+            const catOpts = Object.keys(UNIT_CATS).map(c => `<option value="${esc(c)}" ${c === initCat ? 'selected' : ''}>${esc(c)}</option>`).join('');
             card.innerHTML = `
-                <div class="ia-head"><span>${esc(ia.category)} Converter</span><span>${esc(ia.formula)}</span></div>
+                <div class="ia-head"><span id="uc-head">${esc(initCat)} Converter</span><span id="uc-formula">${esc(ia.formula || '')}</span></div>
+                <select class="ia-cat-sel" id="uc-cat">${catOpts}</select>
                 <div class="conv-row">
-                    <div class="conv-box"><input id="uc-in" type="number" step="any" value="${esc(ia.value)}" /><span style="font-family:var(--font-mono);font-size:12px;color:var(--ink-3)">${esc(ia.from_unit)}</span></div>
+                    <div class="conv-box"><input id="uc-in" type="number" step="any" value="${esc(ia.value)}" /><select id="uc-from"></select></div>
                     <button type="button" class="conv-swap" id="uc-swap" title="Swap units">⇄</button>
-                    <div class="conv-box"><input id="uc-out" type="text" readonly value="${esc(ia.result_text)}" /><span style="font-family:var(--font-mono);font-size:12px;color:var(--accent-2)">${esc(ia.to_unit)}</span></div>
+                    <div class="conv-box"><input id="uc-out" type="number" step="any" value="${esc(ia.result_text)}" /><select id="uc-to"></select></div>
                 </div>`;
-            const ratio = ia.value !== 0 ? ia.result / ia.value : 1;
+            const catSel = card.querySelector('#uc-cat');
+            const fromSel = card.querySelector('#uc-from');
+            const toSel = card.querySelector('#uc-to');
             const inp = card.querySelector('#uc-in');
             const out = card.querySelector('#uc-out');
-            inp.addEventListener('input', () => {
-                const v = parseFloat(inp.value);
-                if (Number.isFinite(v)) {
-                    out.value = ia.category === 'Temperature'
-                        ? (() => {
-                            const f = ia.from_unit, t = ia.to_unit;
-                            const c = f === '°C' ? v : f === '°F' ? (v - 32) * 5 / 9 : v - 273.15;
-                            const r = t === '°C' ? c : t === '°F' ? c * 9 / 5 + 32 : c + 273.15;
-                            return String(Number(r.toFixed(6)));
-                        })()
-                        : String(Number((v * ratio).toPrecision(10)));
+            const headEl = card.querySelector('#uc-head');
+            const formEl = card.querySelector('#uc-formula');
+            const populateUnits = (cat, fDef, tDef) => {
+                const keys = Object.keys(UNIT_CATS[cat]);
+                const mk = sel => keys.map(u => `<option value="${esc(u)}" ${u === sel ? 'selected' : ''}>${esc(u)}</option>`).join('');
+                fromSel.innerHTML = mk(keys.includes(fDef) ? fDef : keys[0]);
+                toSel.innerHTML = mk(keys.includes(tDef) ? tDef : (keys[1] || keys[0]));
+            };
+            const updateFormula = () => {
+                const cat = catSel.value;
+                headEl.textContent = `${cat} Converter`;
+                if (cat === 'Temperature') {
+                    formEl.textContent = `${fromSel.value} → ${toSel.value}`;
+                } else {
+                    formEl.textContent = `1 ${fromSel.value} = ${fmtU(convertU(cat, 1, fromSel.value, toSel.value))} ${toSel.value}`;
                 }
+            };
+            const recalcForward = () => {
+                const v = parseFloat(inp.value);
+                if (Number.isFinite(v)) out.value = fmtU(convertU(catSel.value, v, fromSel.value, toSel.value));
+                updateFormula();
+            };
+            const recalcBackward = () => {
+                const v = parseFloat(out.value);
+                if (Number.isFinite(v)) inp.value = fmtU(convertU(catSel.value, v, toSel.value, fromSel.value));
+                updateFormula();
+            };
+            populateUnits(initCat, ia.from_unit, ia.to_unit);
+            recalcForward();
+            catSel.addEventListener('change', () => {
+                const keys = Object.keys(UNIT_CATS[catSel.value]);
+                populateUnits(catSel.value, keys[0], keys[1] || keys[0]);
+                recalcForward();
             });
+            inp.addEventListener('input', recalcForward);
+            out.addEventListener('input', recalcBackward);
+            fromSel.addEventListener('change', recalcForward);
+            toSel.addEventListener('change', recalcForward);
             card.querySelector('#uc-swap').addEventListener('click', () => {
-                runSearch(`${ia.result_text} ${ia.to_unit} to ${ia.from_unit}`, 'all', 1);
+                const tmp = fromSel.value;
+                fromSel.value = toSel.value;
+                toSel.value = tmp;
+                recalcForward();
             });
             return card;
         }
 
         if (ia.kind === 'currency') {
-            const codes = Object.keys(ia.rates || {}).sort();
+            const rates = ia.rates || {};
+            const codes = Object.keys(rates).sort();
             const opts = (sel) => codes.map(c => `<option value="${esc(c)}" ${c === sel ? 'selected' : ''}>${esc(c)}</option>`).join('');
             card.innerHTML = `
                 <div class="ia-head"><span>Currency Converter</span><span>ECB Rate · ${esc(ia.date)}</span></div>
                 <div class="conv-row">
                     <div class="conv-box"><input id="fx-amt" type="number" step="any" value="${esc(ia.amount)}" /><select id="fx-from">${opts(ia.from_code)}</select></div>
-                    <button type="button" class="conv-swap" id="fx-swap">⇄</button>
-                    <div class="conv-box"><input id="fx-out" type="text" readonly value="${esc(Number(ia.result).toFixed(2))}" /><select id="fx-to">${opts(ia.to_code)}</select></div>
+                    <button type="button" class="conv-swap" id="fx-swap" title="Swap currencies">⇄</button>
+                    <div class="conv-box"><input id="fx-out" type="number" step="any" value="${esc(Number(ia.result).toFixed(2))}" /><select id="fx-to">${opts(ia.to_code)}</select></div>
                 </div>
-                <div style="margin-top:8px;font-family:var(--font-mono);font-size:11.5px;color:var(--ink-3)">1 ${esc(ia.from_code)} = ${esc(Number(ia.rate).toFixed(4))} ${esc(ia.to_code)}</div>`;
-            const recalc = () => {
-                const a = parseFloat(card.querySelector('#fx-amt').value) || 0;
-                const fr = card.querySelector('#fx-from').value;
-                const to = card.querySelector('#fx-to').value;
-                if (fr === ia.from_code && ia.rates[to]) {
-                    card.querySelector('#fx-out').value = (a * ia.rates[to]).toFixed(2);
-                } else {
-                    runSearch(`${a} ${fr} to ${to}`, 'all', 1);
-                }
+                <div id="fx-rate-line" style="margin-top:8px;font-family:var(--font-mono);font-size:11.5px;color:var(--ink-3)">1 ${esc(ia.from_code)} = ${esc(Number(ia.rate).toFixed(4))} ${esc(ia.to_code)}</div>`;
+            const amtEl = card.querySelector('#fx-amt');
+            const outEl = card.querySelector('#fx-out');
+            const fromEl = card.querySelector('#fx-from');
+            const toEl = card.querySelector('#fx-to');
+            const lineEl = card.querySelector('#fx-rate-line');
+            const getCrossRate = (fr, to) => {
+                if (fr === to) return 1;
+                const rf = rates[fr];
+                const rt = rates[to];
+                if (rf && rt) return rt / rf;
+                return null;
             };
-            card.querySelector('#fx-amt').addEventListener('input', recalc);
-            card.querySelector('#fx-from').addEventListener('change', recalc);
-            card.querySelector('#fx-to').addEventListener('change', recalc);
+            const recalc = (reverse = false) => {
+                const fr = fromEl.value;
+                const to = toEl.value;
+                const r = getCrossRate(fr, to);
+                if (r === null) {
+                    runSearch(`${amtEl.value || 1} ${fr} to ${to}`, 'all', 1);
+                    return;
+                }
+                if (reverse) {
+                    const o = parseFloat(outEl.value);
+                    if (Number.isFinite(o)) amtEl.value = (r === 0 ? 0 : o / r).toFixed(2);
+                } else {
+                    const a = parseFloat(amtEl.value);
+                    if (Number.isFinite(a)) outEl.value = (a * r).toFixed(2);
+                }
+                lineEl.textContent = `1 ${fr} = ${r.toFixed(4)} ${to}`;
+            };
+            amtEl.addEventListener('input', () => recalc(false));
+            outEl.addEventListener('input', () => recalc(true));
+            fromEl.addEventListener('change', () => recalc(false));
+            toEl.addEventListener('change', () => recalc(false));
             card.querySelector('#fx-swap').addEventListener('click', () => {
-                runSearch(`${card.querySelector('#fx-amt').value || 1} ${ia.to_code} to ${ia.from_code}`, 'all', 1);
+                const tmp = fromEl.value;
+                fromEl.value = toEl.value;
+                toEl.value = tmp;
+                recalc(false);
             });
             return card;
         }
@@ -3134,14 +3222,129 @@
         }
 
         if (ia.kind === 'utility') {
+            if (ia.tool === 'tip') {
+                let tipPct = (ia.params && ia.params.tip_pct) || 18;
+                let people = (ia.params && ia.params.people) || 2;
+                const initBill = (ia.params && ia.params.bill) || 60;
+                card.innerHTML = `
+                    <div class="ia-head"><span>${esc(ia.title)}</span><span>${esc(ia.detail)}</span></div>
+                    <div class="conv-row" style="grid-template-columns:1fr 1fr">
+                        <div class="conv-box"><span style="font-family:var(--font-mono);color:var(--ink-3)">$</span><input id="tip-bill" type="number" min="0" step="0.01" value="${initBill}" placeholder="Bill amount" /></div>
+                        <div class="conv-box"><input id="tip-custom" type="number" min="0" max="100" step="1" value="${tipPct}" /><span style="font-family:var(--font-mono);color:var(--ink-3)">%</span></div>
+                    </div>
+                    <div class="ia-pills" id="tip-pills"></div>
+                    <div class="ia-pills">
+                        <span style="font-family:var(--font-mono);font-size:11px;color:var(--ink-3);text-transform:uppercase">Split:</span>
+                        <button type="button" class="ia-pill" id="tip-dec">−</button>
+                        <strong id="tip-ppl" style="font-family:var(--font-mono);min-width:68px;text-align:center">${people} people</strong>
+                        <button type="button" class="ia-pill" id="tip-inc">+</button>
+                    </div>
+                    <div class="ia-stat-grid">
+                        <div class="ia-stat"><span>Tip Total</span><strong id="tip-amt">$0.00</strong></div>
+                        <div class="ia-stat"><span>Grand Total</span><strong id="tip-tot">$0.00</strong></div>
+                        <div class="ia-stat"><span>Per Person</span><strong id="tip-pp">$0.00</strong></div>
+                    </div>`;
+                const billEl = card.querySelector('#tip-bill');
+                const customEl = card.querySelector('#tip-custom');
+                const pillsEl = card.querySelector('#tip-pills');
+                const pplEl = card.querySelector('#tip-ppl');
+                const updateTip = () => {
+                    const bill = Math.max(0, parseFloat(billEl.value) || 0);
+                    const pct = Math.max(0, parseFloat(customEl.value) || 0);
+                    const tip = bill * (pct / 100);
+                    const tot = bill + tip;
+                    const pp = tot / Math.max(1, people);
+                    card.querySelector('#tip-amt').textContent = `$${tip.toFixed(2)}`;
+                    card.querySelector('#tip-tot').textContent = `$${tot.toFixed(2)}`;
+                    card.querySelector('#tip-pp').textContent = `$${pp.toFixed(2)}`;
+                    pplEl.textContent = people === 1 ? '1 person' : `${people} people`;
+                    pillsEl.querySelectorAll('.ia-pill').forEach(b => {
+                        b.classList.toggle('active', Number(b.dataset.pct) === pct);
+                    });
+                };
+                [10, 15, 18, 20, 25].forEach(p => {
+                    const b = document.createElement('button');
+                    b.type = 'button'; b.className = 'ia-pill'; b.dataset.pct = String(p); b.textContent = `${p}%`;
+                    b.addEventListener('click', () => { tipPct = p; customEl.value = String(p); updateTip(); });
+                    pillsEl.appendChild(b);
+                });
+                billEl.addEventListener('input', updateTip);
+                customEl.addEventListener('input', updateTip);
+                card.querySelector('#tip-dec').addEventListener('click', () => { people = Math.max(1, people - 1); updateTip(); });
+                card.querySelector('#tip-inc').addEventListener('click', () => { people = Math.min(20, people + 1); updateTip(); });
+                updateTip();
+                return card;
+            }
+            if (ia.tool === 'percent') {
+                card.innerHTML = `
+                    <div class="ia-head"><span>${esc(ia.title)}</span><span>${esc(ia.detail)}</span></div>
+                    <div class="ia-pct-row">
+                        <span>What is</span>
+                        <input id="pc-a1" class="ia-pct-inp" type="number" step="any" value="20" />
+                        <span>% of</span>
+                        <input id="pc-b1" class="ia-pct-inp" type="number" step="any" value="150" />
+                        <span>?</span>
+                        <span class="ia-pct-out" id="pc-o1">30</span>
+                    </div>
+                    <div class="ia-pct-row">
+                        <input id="pc-a2" class="ia-pct-inp" type="number" step="any" value="30" />
+                        <span>is what % of</span>
+                        <input id="pc-b2" class="ia-pct-inp" type="number" step="any" value="150" />
+                        <span>?</span>
+                        <span class="ia-pct-out" id="pc-o2">20%</span>
+                    </div>`;
+                const upd = () => {
+                    const a1 = parseFloat(card.querySelector('#pc-a1').value) || 0;
+                    const b1 = parseFloat(card.querySelector('#pc-b1').value) || 0;
+                    card.querySelector('#pc-o1').textContent = String(Number(((a1 / 100) * b1).toPrecision(10)));
+                    const a2 = parseFloat(card.querySelector('#pc-a2').value) || 0;
+                    const b2 = parseFloat(card.querySelector('#pc-b2').value) || 0;
+                    card.querySelector('#pc-o2').textContent = b2 === 0 ? '—' : `${String(Number(((a2 / b2) * 100).toPrecision(8)))}%`;
+                };
+                ['#pc-a1', '#pc-b1', '#pc-a2', '#pc-b2'].forEach(sel => card.querySelector(sel).addEventListener('input', upd));
+                upd();
+                return card;
+            }
+            if (ia.tool === 'wordcount') {
+                card.innerHTML = `
+                    <div class="ia-head"><span>${esc(ia.title)}</span><span>${esc(ia.detail)}</span></div>
+                    <textarea id="wc-inp" class="ia-textarea" placeholder="Start typing or paste text here..."></textarea>
+                    <div class="ia-stat-grid">
+                        <div class="ia-stat"><span>Words</span><strong id="wc-words">0</strong></div>
+                        <div class="ia-stat"><span>Characters</span><strong id="wc-chars">0</strong></div>
+                        <div class="ia-stat"><span>Sentences</span><strong id="wc-sents">0</strong></div>
+                        <div class="ia-stat"><span>Read Time</span><strong id="wc-read">0s</strong></div>
+                    </div>`;
+                const ta = card.querySelector('#wc-inp');
+                const upd = () => {
+                    const txt = ta.value;
+                    const trimmed = txt.trim();
+                    const words = trimmed ? trimmed.split(/\s+/).length : 0;
+                    const chars = txt.length;
+                    const sents = trimmed ? (trimmed.match(/[.!?]+(?:\s|$)/g) || []).length || 1 : 0;
+                    const secs = Math.round((words / 220) * 60);
+                    const read = secs >= 60 ? `${Math.ceil(secs / 60)}m` : `${secs}s`;
+                    card.querySelector('#wc-words').textContent = String(words);
+                    card.querySelector('#wc-chars').textContent = String(chars);
+                    card.querySelector('#wc-sents').textContent = String(sents);
+                    card.querySelector('#wc-read').textContent = read;
+                };
+                ta.addEventListener('input', upd);
+                return card;
+            }
             card.innerHTML = `<div class="ia-head"><span>${esc(ia.title)}</span><span id="ut-detail">${esc(ia.detail)}</span></div><div class="util-big" id="ut-val">${esc(ia.value)}</div><div style="display:flex;gap:8px;flex-wrap:wrap" id="ut-acts"></div>`;
             const valEl = card.querySelector('#ut-val');
+            const detailEl = card.querySelector('#ut-detail');
             const acts = card.querySelector('#ut-acts');
             if (ia.tool === 'timer') {
                 let rem = (ia.params && ia.params.seconds) || 300;
                 const fmt = s => `${String(Math.floor(s / 3600)).padStart(2, '0')}:${String(Math.floor((s % 3600) / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`;
                 const st = document.createElement('button'); st.className = 'btn-tac primary'; st.textContent = 'Start / Pause';
                 const rs = document.createElement('button'); rs.className = 'btn-tac'; rs.textContent = 'Reset';
+                const p1 = document.createElement('button'); p1.className = 'btn-tac'; p1.textContent = '+1m';
+                const p5 = document.createElement('button'); p5.className = 'btn-tac'; p5.textContent = '+5m';
+                p1.addEventListener('click', () => { rem = Math.min(86400, rem + 60); valEl.textContent = fmt(rem); });
+                p5.addEventListener('click', () => { rem = Math.min(86400, rem + 300); valEl.textContent = fmt(rem); });
                 st.addEventListener('click', () => {
                     if (utilInterval) { clearInterval(utilInterval); utilInterval = null; }
                     else utilInterval = setInterval(() => {
@@ -3150,7 +3353,7 @@
                     }, 1000);
                 });
                 rs.addEventListener('click', () => { if (utilInterval) { clearInterval(utilInterval); utilInterval = null; } rem = (ia.params && ia.params.seconds) || 300; valEl.textContent = fmt(rem); });
-                acts.append(st, rs);
+                acts.append(st, p1, p5, rs);
             } else if (ia.tool === 'stopwatch') {
                 let elapsed = 0, startTs = 0;
                 const st = document.createElement('button'); st.className = 'btn-tac primary'; st.textContent = 'Start / Pause';
@@ -3167,7 +3370,45 @@
                 });
                 rs.addEventListener('click', () => { if (utilInterval) { clearInterval(utilInterval); utilInterval = null; } elapsed = 0; valEl.textContent = '00:00.0'; });
                 acts.append(st, rs);
-            } else if (ia.tool === 'coin' || ia.tool === 'dice' || ia.tool === 'random' || ia.tool === 'password' || ia.tool === 'uuid') {
+            } else if (ia.tool === 'dice') {
+                const again = document.createElement('button'); again.className = 'btn-tac primary'; again.textContent = '↻ Roll Again';
+                again.addEventListener('click', () => runSearch(state.query, 'all', 1, false, false));
+                acts.append(again);
+                [4, 6, 8, 10, 12, 20].forEach(sides => {
+                    const chip = document.createElement('button'); chip.type = 'button'; chip.className = 'ia-pill'; chip.textContent = `d${sides}`;
+                    chip.addEventListener('click', () => {
+                        const r = Math.floor(Math.random() * sides) + 1;
+                        valEl.textContent = String(r);
+                        detailEl.textContent = `d${sides} roll`;
+                    });
+                    acts.append(chip);
+                });
+            } else if (ia.tool === 'password') {
+                const charset = 'ABCDEFGHJKLMNPQRSTUVWXYZabcdefghijkmnopqrstuvwxyz23456789!@#$%&*-_';
+                let curLen = (ia.params && ia.params.length) || 18;
+                const genPw = len => {
+                    const arr = new Uint32Array(len);
+                    (window.crypto || window.msCrypto).getRandomValues(arr);
+                    let out = '';
+                    for (let i = 0; i < len; i++) out += charset[arr[i] % charset.length];
+                    curLen = len;
+                    valEl.textContent = out;
+                    detailEl.textContent = `${len} characters · generated locally`;
+                    acts.querySelectorAll('.ia-pill').forEach(b => b.classList.toggle('active', Number(b.dataset.len) === len));
+                };
+                const again = document.createElement('button'); again.className = 'btn-tac primary'; again.textContent = '↻ Regenerate';
+                again.addEventListener('click', () => genPw(curLen));
+                const cp = document.createElement('button'); cp.className = 'btn-tac'; cp.textContent = 'Copy';
+                cp.addEventListener('click', () => copyText(valEl.textContent, cp));
+                acts.append(again, cp);
+                [12, 18, 24, 32].forEach(len => {
+                    const chip = document.createElement('button'); chip.type = 'button';
+                    chip.className = `ia-pill${len === curLen ? ' active' : ''}`;
+                    chip.dataset.len = String(len); chip.textContent = `${len}`;
+                    chip.addEventListener('click', () => genPw(len));
+                    acts.append(chip);
+                });
+            } else if (ia.tool === 'coin' || ia.tool === 'random' || ia.tool === 'uuid') {
                 const again = document.createElement('button'); again.className = 'btn-tac primary'; again.textContent = '↻ Generate Again';
                 again.addEventListener('click', () => runSearch(state.query, 'all', 1, false, false));
                 const cp = document.createElement('button'); cp.className = 'btn-tac'; cp.textContent = 'Copy';

@@ -51,7 +51,7 @@ object GridSearchEngine {
 
     private const val STD_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-    private const val API_UA = "GridBrowser/0.8.9 (+https://github.com/sageajnz-create/Grid-Browser)"
+    private const val API_UA = "GridBrowser/0.8.10 (+https://github.com/sageajnz-create/Grid-Browser)"
 
     private const val MAX_CACHE_ENTRIES = 128
     private const val WEB_CACHE_TTL_MS = 600_000L
@@ -900,6 +900,36 @@ object GridSearchEngine {
 
     fun evalUnitConversion(raw: String): JSONObject? {
         val lower = raw.trim().lowercase(Locale.US)
+        val bare = when (lower) {
+            "unit converter", "converter", "metric converter", "length converter" ->
+                Triple("Length", 1.0 to "m", Triple("ft", 3.280839895, "1 m = 3.28084 ft"))
+            "weight converter", "mass converter" ->
+                Triple("Mass", 1.0 to "kg", Triple("lb", 2.2046226218, "1 kg = 2.20462 lb"))
+            "temperature converter", "temp converter" ->
+                Triple("Temperature", 0.0 to "°C", Triple("°F", 32.0, "(0 × 9/5) + 32"))
+            "volume converter" ->
+                Triple("Volume", 1.0 to "l", Triple("gal", 0.2641720524, "1 l = 0.264172 gal"))
+            "area converter" ->
+                Triple("Area", 1.0 to "m2", Triple("ft2", 10.7639104167, "1 m2 = 10.76391 ft2"))
+            "speed converter" ->
+                Triple("Speed", 100.0 to "km/h", Triple("mph", 62.1371192237, "1 km/h = 0.621371 mph"))
+            "time converter" ->
+                Triple("Time", 1.0 to "h", Triple("min", 60.0, "1 h = 60 min"))
+            "data converter" ->
+                Triple("Data", 1.0 to "GB", Triple("MB", 1000.0, "1 GB = 1000 MB"))
+            "pressure converter" ->
+                Triple("Pressure", 1.0 to "bar", Triple("psi", 14.503773773, "1 bar = 14.503774 psi"))
+            "energy converter" ->
+                Triple("Energy", 1.0 to "kcal", Triple("kJ", 4.184, "1 kcal = 4.184 kJ"))
+            else -> null
+        }
+        if (bare != null) {
+            val (cat, fromPair, toTriple) = bare
+            return JSONObject().put("kind", "unit").put("category", cat)
+                .put("value", fromPair.first).put("from_unit", fromPair.second).put("to_unit", toTriple.first)
+                .put("result", toTriple.second).put("result_text", fmtNumber(toTriple.second))
+                .put("formula", toTriple.third)
+        }
         val sep = listOf(" to ", " in ", " as ").firstOrNull { lower.contains(it) } ?: return null
         val lhs = lower.substringBefore(sep).trim()
         val rhs = lower.substringAfter(sep).trim()
@@ -963,7 +993,11 @@ object GridSearchEngine {
                 .put("hex", String.format(Locale.US, "#%02X%02X%02X", r, g, b))
                 .put("r", r).put("g", g).put("b", b).put("h", h).put("s", s).put("l", l)
         }
-        if (lower in setOf("color picker", "colour picker", "hex color", "rgb picker")) return mkColor(223, 125, 68)
+        if (lower in setOf(
+                "color picker", "colour picker", "hex color", "rgb picker",
+                "color converter", "colour converter", "hex to rgb", "rgb to hex"
+            )
+        ) return mkColor(223, 125, 68)
         if (trimmed.startsWith("#")) {
             val hx = trimmed.substring(1)
             if (hx.length == 3 && hx.all { it.lowercaseChar() in "0123456789abcdef" }) {
@@ -1101,6 +1135,16 @@ object GridSearchEngine {
         fun util(tool: String, title: String, value: String, detail: String, params: JSONObject = JSONObject()) =
             JSONObject().put("kind", "utility").put("tool", tool).put("title", title)
                 .put("value", value).put("detail", detail).put("params", params)
+
+        if (lower in setOf("tip calculator", "split bill", "bill splitter", "tip calc"))
+            return util("tip", "Tip & Split Calculator", "$0.00", "Interactive tip & bill splitter",
+                JSONObject().put("bill", 60.0).put("tip_pct", 18.0).put("people", 2))
+
+        if (lower in setOf("percentage calculator", "percent calculator", "percent calc"))
+            return util("percent", "Percentage Calculator", "0", "Instant percentage solver")
+
+        if (lower in setOf("word counter", "character counter", "letter counter", "word count"))
+            return util("wordcount", "Word & Character Counter", "0 words", "Type or paste text below")
 
         if (lower in setOf("stopwatch", "online stopwatch"))
             return util("stopwatch", "Stopwatch", "00:00.0", "Live precision stopwatch")
@@ -1472,8 +1516,23 @@ object GridSearchEngine {
         else -> raw.trim().uppercase(Locale.US).takeIf { it in CURRENCY_CODES }
     }
 
-    private fun detectCurrencyQuery(raw: String): Triple<Double, String, String>? {
+    private fun defaultRegionCurrency(locale: UserLocale): String = when (locale.region) {
+        "NZ" -> "NZD"; "AU" -> "AUD"; "GB" -> "GBP"; "CA" -> "CAD"; "JP" -> "JPY"
+        "DE", "FR", "ES", "IT", "NL", "IE", "PT" -> "EUR"
+        else -> "USD"
+    }
+
+    internal fun detectCurrencyQuery(raw: String, locale: UserLocale = UserLocale("en-US", "en", "US")): Triple<Double, String, String>? {
         val lower = raw.trim().lowercase(Locale.US)
+        if (lower in setOf(
+                "currency converter", "currency", "exchange rate", "exchange rates",
+                "forex", "forex converter", "money converter", "convert currency"
+            )
+        ) {
+            val localCode = defaultRegionCurrency(locale)
+            val target = if (localCode == "USD") "EUR" else "USD"
+            return Triple(1.0, localCode, target)
+        }
         val sep = listOf(" to ", " in ").firstOrNull { lower.contains(it) } ?: return null
         val lhs = lower.substringBefore(sep).trim()
         val rhs = lower.substringAfter(sep).trim()
@@ -3153,7 +3212,7 @@ object GridSearchEngine {
                 val placesInput = if (page == 1 && localIa == null && localCore != null && resolvedGeo != null) {
                     localCore to resolvedGeo
                 } else null
-                val fxReq = if (page == 1 && localIa == null) detectCurrencyQuery(parsed.raw) else null
+                val fxReq = if (page == 1 && localIa == null) detectCurrencyQuery(parsed.raw, locale) else null
                 val dictWord = if (page == 1 && localIa == null) detectDictionaryWord(parsed.raw) else null
 
                 val fBing = asyncTask { fetchBingWeb(upstreamQ, req.timeframe, req.safesearch, page, locale) }

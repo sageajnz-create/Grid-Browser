@@ -125,7 +125,7 @@ impl Default for Settings {
             theme_accent: "arcade".to_string(),
             theme_mode: "dark".to_string(),
             crt_enabled: true,
-            work_mode: false,
+            work_mode: true,
             block_popups: true,
             cosmetic_filtering: true,
             leaderboard_endpoint: "https://pacbrowse-leaderboard.pacbrowselb.workers.dev".to_string(),

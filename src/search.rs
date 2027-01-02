@@ -1413,6 +1413,50 @@ fn temp_unit(raw: &str) -> Option<&'static str> {
 
 pub fn eval_unit_conversion(raw: &str) -> Option<InstantAnswer> {
     let lower = raw.trim().to_ascii_lowercase();
+    let bare_default = match lower.as_str() {
+        "unit converter" | "converter" | "metric converter" | "length converter" => {
+            Some(("Length", 1.0, "m", "ft", 3.280839895, "1 m = 3.28084 ft"))
+        }
+        "weight converter" | "mass converter" => {
+            Some(("Mass", 1.0, "kg", "lb", 2.2046226218, "1 kg = 2.20462 lb"))
+        }
+        "temperature converter" | "temp converter" => {
+            Some(("Temperature", 0.0, "°C", "°F", 32.0, "(0 × 9/5) + 32"))
+        }
+        "volume converter" => {
+            Some(("Volume", 1.0, "l", "gal", 0.2641720524, "1 l = 0.264172 gal"))
+        }
+        "area converter" => {
+            Some(("Area", 1.0, "m2", "ft2", 10.7639104167, "1 m2 = 10.76391 ft2"))
+        }
+        "speed converter" => {
+            Some(("Speed", 100.0, "km/h", "mph", 62.1371192237, "1 km/h = 0.621371 mph"))
+        }
+        "time converter" => {
+            Some(("Time", 1.0, "h", "min", 60.0, "1 h = 60 min"))
+        }
+        "data converter" => {
+            Some(("Data", 1.0, "GB", "MB", 1000.0, "1 GB = 1000 MB"))
+        }
+        "pressure converter" => {
+            Some(("Pressure", 1.0, "bar", "psi", 14.503773773, "1 bar = 14.503774 psi"))
+        }
+        "energy converter" => {
+            Some(("Energy", 1.0, "kcal", "kJ", 4.184, "1 kcal = 4.184 kJ"))
+        }
+        _ => None,
+    };
+    if let Some((cat, val, from_u, to_u, res, formula)) = bare_default {
+        return Some(InstantAnswer::Unit {
+            category: cat.to_string(),
+            value: val,
+            from_unit: from_u.to_string(),
+            to_unit: to_u.to_string(),
+            result: res,
+            result_text: fmt_number(res),
+            formula: formula.to_string(),
+        });
+    }
     let (lhs, rhs) = lower
         .split_once(" to ")
         .or_else(|| lower.split_once(" in "))
@@ -1544,7 +1588,17 @@ fn hsl_to_rgb(h: f64, s: f64, l: f64) -> (u8, u8, u8) {
 pub fn parse_color_query(raw: &str) -> Option<InstantAnswer> {
     let trimmed = raw.trim();
     let lower = trimmed.to_ascii_lowercase();
-    if matches!(lower.as_str(), "color picker" | "colour picker" | "hex color" | "rgb picker") {
+    if matches!(
+        lower.as_str(),
+        "color picker"
+            | "colour picker"
+            | "hex color"
+            | "rgb picker"
+            | "color converter"
+            | "colour converter"
+            | "hex to rgb"
+            | "rgb to hex"
+    ) {
         let (r, g, b) = (223u8, 125u8, 68u8); // Grid Arcade amber
         let (h, s, l) = rgb_to_hsl(r, g, b);
         return Some(InstantAnswer::Color {
@@ -1765,6 +1819,48 @@ fn pseudo_random_u64() -> u64 {
 pub fn eval_utility_tool(raw: &str) -> Option<InstantAnswer> {
     let trimmed = raw.trim();
     let lower = trimmed.to_ascii_lowercase();
+
+    // Tip & Split Calculator
+    if matches!(
+        lower.as_str(),
+        "tip calculator" | "split bill" | "bill splitter" | "tip calc"
+    ) {
+        return Some(InstantAnswer::Utility {
+            tool: "tip".to_string(),
+            title: "Tip & Split Calculator".to_string(),
+            value: "$0.00".to_string(),
+            detail: "Interactive tip & bill splitter".to_string(),
+            params: serde_json::json!({ "bill": 60.0, "tip_pct": 18.0, "people": 2 }),
+        });
+    }
+
+    // Percentage Calculator
+    if matches!(
+        lower.as_str(),
+        "percentage calculator" | "percent calculator" | "percent calc"
+    ) {
+        return Some(InstantAnswer::Utility {
+            tool: "percent".to_string(),
+            title: "Percentage Calculator".to_string(),
+            value: "0".to_string(),
+            detail: "Instant percentage solver".to_string(),
+            params: serde_json::json!({}),
+        });
+    }
+
+    // Word & Character Counter
+    if matches!(
+        lower.as_str(),
+        "word counter" | "character counter" | "letter counter" | "word count"
+    ) {
+        return Some(InstantAnswer::Utility {
+            tool: "wordcount".to_string(),
+            title: "Word & Character Counter".to_string(),
+            value: "0 words".to_string(),
+            detail: "Type or paste text below".to_string(),
+            params: serde_json::json!({}),
+        });
+    }
 
     // Stopwatch
     if matches!(lower.as_str(), "stopwatch" | "online stopwatch") {
@@ -2248,8 +2344,35 @@ fn normalize_currency(raw: &str) -> Option<&'static str> {
     CURRENCY_CODES.iter().copied().find(|c| *c == key)
 }
 
-fn detect_currency_query(raw: &str) -> Option<(f64, &'static str, &'static str)> {
+fn default_region_currency(locale: &UserLocale) -> &'static str {
+    match locale.region.as_deref() {
+        Some("NZ") => "NZD",
+        Some("AU") => "AUD",
+        Some("GB") => "GBP",
+        Some("CA") => "CAD",
+        Some("JP") => "JPY",
+        Some("DE") | Some("FR") | Some("ES") | Some("IT") | Some("NL") | Some("IE") | Some("PT") => "EUR",
+        _ => "USD",
+    }
+}
+
+fn detect_currency_query(raw: &str, locale: &UserLocale) -> Option<(f64, &'static str, &'static str)> {
     let lower = raw.trim().to_ascii_lowercase();
+    if matches!(
+        lower.as_str(),
+        "currency converter"
+            | "currency"
+            | "exchange rate"
+            | "exchange rates"
+            | "forex"
+            | "forex converter"
+            | "money converter"
+            | "convert currency"
+    ) {
+        let local_code = default_region_currency(locale);
+        let target = if local_code == "USD" { "EUR" } else { "USD" };
+        return Some((1.0, local_code, target));
+    }
     let (lhs, rhs) = lower
         .split_once(" to ")
         .or_else(|| lower.split_once(" in "))?;
@@ -4649,7 +4772,7 @@ impl SearchEngine {
                     None
                 };
                 let currency_req = if page == 1 && payload.instant_answer.is_none() {
-                    detect_currency_query(&parsed.raw)
+                    detect_currency_query(&parsed.raw, &locale)
                 } else {
                     None
                 };
@@ -7133,6 +7256,46 @@ mod tests {
         );
         assert_eq!(local_ranked[0].domain, "localcafe.co.nz");
         assert!(local_ranked.last().unwrap().domain.ends_with("wikipedia.org"));
+    }
+
+    #[test]
+    fn test_bare_converter_and_utility_modules() {
+        let nz = UserLocale {
+            tag: "en-NZ".to_string(),
+            lang: "en".to_string(),
+            region: Some("NZ".to_string()),
+        };
+        let us = UserLocale {
+            tag: "en-US".to_string(),
+            lang: "en".to_string(),
+            region: Some("US".to_string()),
+        };
+        assert_eq!(detect_currency_query("currency converter", &nz), Some((1.0, "NZD", "USD")));
+        assert_eq!(detect_currency_query("exchange rates", &us), Some((1.0, "USD", "EUR")));
+        assert!(matches!(
+            eval_unit_conversion("unit converter"),
+            Some(InstantAnswer::Unit { category, .. }) if category == "Length"
+        ));
+        assert!(matches!(
+            eval_unit_conversion("temperature converter"),
+            Some(InstantAnswer::Unit { category, .. }) if category == "Temperature"
+        ));
+        assert!(matches!(
+            parse_color_query("color converter"),
+            Some(InstantAnswer::Color { .. })
+        ));
+        assert!(matches!(
+            eval_utility_tool("tip calculator"),
+            Some(InstantAnswer::Utility { tool, .. }) if tool == "tip"
+        ));
+        assert!(matches!(
+            eval_utility_tool("percentage calculator"),
+            Some(InstantAnswer::Utility { tool, .. }) if tool == "percent"
+        ));
+        assert!(matches!(
+            eval_utility_tool("word counter"),
+            Some(InstantAnswer::Utility { tool, .. }) if tool == "wordcount"
+        ));
     }
 
     #[test]

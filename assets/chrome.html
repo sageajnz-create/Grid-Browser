@@ -2237,7 +2237,7 @@
         </button>
 
         <button class="workmode-btn couch-btn" id="btn-couch" title="Couch Streamer Mode (Alt+C)">🛋 Couch</button>
-        <button class="workmode-btn to-work" id="btn-workmode" title="Work Mode — clean focus home">💼 Work</button>
+        <button class="workmode-btn to-arcade" id="btn-workmode" title="Switch to Arcade Mode">🕹️ Arcade</button>
 
         <button class="update-btn hidden" id="btn-update" title="Click to install update & restart">⬆ Update</button>
 
@@ -4121,12 +4121,13 @@
             couchBtn.classList.toggle('active', String(state.activeUrl || '').startsWith('grid://couch'));
         }
         if (wmBtn) {
-            wmBtn.classList.toggle('to-arcade', isWork);
-            wmBtn.classList.toggle('to-work', !isWork);
-            wmBtn.textContent = isWork ? '🕹️ Arcade' : '💼 Work';
-            wmBtn.title = isWork
-                ? 'Arcade Mode — games home'
-                : 'Work Mode — clean focus home';
+            const inArcade = String(state.activeUrl || '').startsWith('grid://arcade');
+            wmBtn.classList.toggle('to-arcade', !inArcade);
+            wmBtn.classList.toggle('to-work', inArcade);
+            wmBtn.textContent = inArcade ? '💼 Work' : '🕹️ Arcade';
+            wmBtn.title = inArcade
+                ? 'Switch to Work Mode'
+                : 'Switch to Arcade Mode';
         }
         const uname = state.username || 'Guest';
         document.getElementById('pm-username').textContent = uname;

@@ -420,4 +420,18 @@ class SearchEngineTest {
         assertEquals("localcafe.co.nz", localRanked[0].domain)
         assertTrue(localRanked.last().domain.endsWith("wikipedia.org"))
     }
+
+    @Test
+    fun triggersBareConverterAndUtilityModules() {
+        val nz = GridSearchEngine.parseBcp47("en-NZ")!!
+        val us = GridSearchEngine.parseBcp47("en-US")!!
+        assertEquals(Triple(1.0, "NZD", "USD"), GridSearchEngine.detectCurrencyQuery("currency converter", nz))
+        assertEquals(Triple(1.0, "USD", "EUR"), GridSearchEngine.detectCurrencyQuery("exchange rates", us))
+        assertEquals("Length", GridSearchEngine.evalUnitConversion("unit converter")?.optString("category"))
+        assertEquals("Temperature", GridSearchEngine.evalUnitConversion("temperature converter")?.optString("category"))
+        assertEquals("color", GridSearchEngine.parseColorQuery("color converter")?.optString("kind"))
+        assertEquals("tip", GridSearchEngine.evalUtilityTool("tip calculator")?.optString("tool"))
+        assertEquals("percent", GridSearchEngine.evalUtilityTool("percentage calculator")?.optString("tool"))
+        assertEquals("wordcount", GridSearchEngine.evalUtilityTool("word counter")?.optString("tool"))
+    }
 }
