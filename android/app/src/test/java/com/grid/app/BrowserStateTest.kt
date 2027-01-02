@@ -74,6 +74,14 @@ class BrowserStateTest {
         )
         assertEquals(1, data.search.pinnedShortcuts.size)
         assertEquals("GitHub", data.search.pinnedShortcuts[0].title)
+
+        assertEquals("off", data.search.locationMode)
+        assertEquals("", data.search.locationLabel)
+        data.search.locationMode = "manual"
+        data.search.locationLabel = "Auckland, NZ"
+        val parsed = SearchState.fromJson(data.search.toJson())
+        assertEquals("manual", parsed.locationMode)
+        assertEquals("Auckland, NZ", parsed.locationLabel)
     }
 
     @Test

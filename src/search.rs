@@ -49,6 +49,8 @@ pub struct SearchRequest {
     pub boosted_domains: Vec<String>,
     pub blocked_domains: Vec<String>,
     pub default_weather_city: String,
+    pub location_mode: String,
+    pub location_label: String,
     pub language: String,
     pub google_api_key: String,
     pub google_cx: String,
@@ -468,6 +470,26 @@ pub struct DictionaryMeaning {
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct PlaceItem {
+    pub name: String,
+    pub category: String,
+    pub address: String,
+    pub distance_km: Option<f64>,
+    pub lat: f64,
+    pub lon: f64,
+    pub osm_url: String,
+    pub maps_url: String,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+pub struct GeoLocation {
+    pub label: String,
+    pub city: String,
+    pub lat: Option<f64>,
+    pub lon: Option<f64>,
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum InstantAnswer {
     Calculator {
@@ -533,6 +555,11 @@ pub enum InstantAnswer {
         detail: String,
         params: serde_json::Value,
     },
+    Places {
+        query: String,
+        location: String,
+        items: Vec<PlaceItem>,
+    },
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -559,6 +586,8 @@ pub struct SearchResponsePayload {
     pub providers: Vec<ProviderStatus>,
     pub has_more: bool,
     pub cached: bool,
+    pub location_used: Option<String>,
+    pub location_prompt: bool,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
@@ -1965,6 +1994,209 @@ pub fn eval_utility_tool(raw: &str) -> Option<InstantAnswer> {
 // ---------------------------------------------------------------------------
 // Intent detectors for live instant answers & inline verticals
 // ---------------------------------------------------------------------------
+
+fn is_bare_weather_query(raw: &str) -> bool {
+    let lower = raw
+        .trim()
+        .to_ascii_lowercase()
+        .trim_end_matches('?')
+        .trim()
+        .to_string();
+    matches!(lower.as_str(), "weather" | "forecast" | "local weather" | "weather today")
+}
+
+pub fn detect_local_intent(raw: &str) -> Option<String> {
+    let trimmed = raw.trim().trim_end_matches(['?', '.', '!']).trim();
+    if trimmed.is_empty() {
+        return None;
+    }
+    let lower = trimmed.to_ascii_lowercase();
+    let mut core: Option<String> = None;
+
+    for phrase in [
+        "closest to me",
+        "close to me",
+        "around here",
+        "in my area",
+        "around me",
+        "near here",
+        "near me",
+        "nearby",
+    ] {
+        if let Some(pos) = lower.find(phrase) {
+            let before_ok = pos == 0 || !lower.as_bytes()[pos - 1].is_ascii_alphanumeric();
+            let after_idx = pos + phrase.len();
+            let after_ok =
+                after_idx == lower.len() || !lower.as_bytes()[after_idx].is_ascii_alphanumeric();
+            if before_ok && after_ok {
+                let left = trimmed[..pos].trim();
+                let right = trimmed[after_idx..].trim();
+                let combined = format!("{left} {right}");
+                core = Some(combined.split_whitespace().collect::<Vec<_>>().join(" "));
+                break;
+            }
+        }
+    }
+
+    if core.is_none() {
+        for prefix in ["nearest ", "local "] {
+            if let Some(rest) = lower.strip_prefix(prefix) {
+                let idx = prefix.len();
+                if !rest.trim().is_empty() {
+                    core = Some(trimmed[idx..].trim().to_string());
+                    break;
+                }
+            }
+        }
+    }
+
+    let mut clean = core?;
+    loop {
+        let low = clean.to_ascii_lowercase();
+        let mut stripped = false;
+        for suf in [" in", " at", " for"] {
+            if low.ends_with(suf) {
+                clean.truncate(clean.len() - suf.len());
+                clean = clean.trim().to_string();
+                stripped = true;
+                break;
+            }
+        }
+        if !stripped {
+            break;
+        }
+    }
+    if clean.is_empty() {
+        None
+    } else {
+        Some(clean)
+    }
+}
+
+pub fn haversine_km(lat1: f64, lon1: f64, lat2: f64, lon2: f64) -> f64 {
+    let r = 6371.0_f64;
+    let dlat = (lat2 - lat1).to_radians();
+    let dlon = (lon2 - lon1).to_radians();
+    let a = (dlat / 2.0).sin().powi(2)
+        + lat1.to_radians().cos() * lat2.to_radians().cos() * (dlon / 2.0).sin().powi(2);
+    let c = 2.0 * a.sqrt().atan2((1.0 - a).max(0.0).sqrt());
+    r * c
+}
+
+pub fn parse_nominatim_places_json(
+    json_str: &str,
+    user_lat: Option<f64>,
+    user_lon: Option<f64>,
+) -> Vec<PlaceItem> {
+    let Ok(val) = serde_json::from_str::<serde_json::Value>(json_str) else {
+        return Vec::new();
+    };
+    let Some(arr) = val.as_array() else {
+        return Vec::new();
+    };
+    let mut out = Vec::new();
+    for it in arr {
+        let lat = it
+            .get("lat")
+            .and_then(|v| v.as_str().and_then(|s| s.parse::<f64>().ok()).or_else(|| v.as_f64()));
+        let lon = it
+            .get("lon")
+            .and_then(|v| v.as_str().and_then(|s| s.parse::<f64>().ok()).or_else(|| v.as_f64()));
+        let (Some(lat), Some(lon)) = (lat, lon) else {
+            continue;
+        };
+        let display = it
+            .get("display_name")
+            .and_then(|v| v.as_str())
+            .unwrap_or("")
+            .trim();
+        let name = it
+            .get("name")
+            .and_then(|v| v.as_str())
+            .map(str::trim)
+            .filter(|s| !s.is_empty())
+            .or_else(|| display.split(',').next().map(str::trim).filter(|s| !s.is_empty()))
+            .unwrap_or("")
+            .to_string();
+        if name.is_empty() {
+            continue;
+        }
+        let raw_cat = it
+            .get("type")
+            .and_then(|v| v.as_str())
+            .filter(|s| !s.is_empty() && *s != "yes")
+            .or_else(|| it.get("category").and_then(|v| v.as_str()))
+            .unwrap_or("place");
+        let category = raw_cat.replace('_', " ");
+
+        let address = if let Some(addr) = it.get("address").and_then(|v| v.as_object()) {
+            let mut parts: Vec<String> = Vec::new();
+            let street = match (
+                addr.get("house_number").and_then(|v| v.as_str()),
+                addr.get("road").and_then(|v| v.as_str()),
+            ) {
+                (Some(num), Some(rd)) => Some(format!("{num} {rd}")),
+                (None, Some(rd)) => Some(rd.to_string()),
+                _ => None,
+            };
+            if let Some(st) = street {
+                parts.push(st);
+            }
+            for k in ["suburb", "neighbourhood", "city_district", "city", "town", "village"] {
+                if let Some(v) = addr.get(k).and_then(|x| x.as_str()).map(str::trim).filter(|s| !s.is_empty())
+                    && !parts.iter().any(|p| p.eq_ignore_ascii_case(v))
+                {
+                    parts.push(v.to_string());
+                    if parts.len() >= 3 {
+                        break;
+                    }
+                }
+            }
+            if parts.is_empty() {
+                display.split(',').take(3).map(str::trim).collect::<Vec<_>>().join(", ")
+            } else {
+                parts.join(", ")
+            }
+        } else {
+            display.split(',').take(3).map(str::trim).collect::<Vec<_>>().join(", ")
+        };
+
+        let distance_km = match (user_lat, user_lon) {
+            (Some(ulat), Some(ulon)) => {
+                let d = haversine_km(ulat, ulon, lat, lon);
+                Some((d * 10.0).round() / 10.0)
+            }
+            _ => None,
+        };
+        let osm_url = format!("https://www.openstreetmap.org/?mlat={lat:.6}&mlon={lon:.6}#map=16/{lat:.6}/{lon:.6}");
+        let maps_q = if address.is_empty() {
+            name.clone()
+        } else {
+            format!("{name}, {address}")
+        };
+        let maps_url = format!("https://www.google.com/maps/search/?api=1&query={}", url_encode(&maps_q));
+        out.push(PlaceItem {
+            name,
+            category,
+            address,
+            distance_km,
+            lat,
+            lon,
+            osm_url,
+            maps_url,
+        });
+    }
+    if user_lat.is_some() && user_lon.is_some() {
+        out.sort_by(|a, b| {
+            a.distance_km
+                .unwrap_or(f64::MAX)
+                .partial_cmp(&b.distance_km.unwrap_or(f64::MAX))
+                .unwrap_or(std::cmp::Ordering::Equal)
+        });
+    }
+    out.truncate(5);
+    out
+}
 
 fn detect_weather_city(raw: &str, default_city: &str) -> Option<String> {
     let lower = raw
@@ -3750,6 +3982,7 @@ pub struct SearchEngine {
     api_client: Client,
     health: HealthRegistry,
     cache: TtlCache,
+    geo_cache: Mutex<HashMap<String, (Instant, GeoLocation)>>,
 }
 
 static ENGINE: OnceLock<SearchEngine> = OnceLock::new();
@@ -3780,11 +4013,165 @@ pub fn engine() -> &'static SearchEngine {
             api_client,
             health: HealthRegistry::default(),
             cache: TtlCache::default(),
+            geo_cache: Mutex::new(HashMap::new()),
         }
     })
 }
 
+const GEO_CACHE_TTL: Duration = Duration::from_secs(1800);
+
 impl SearchEngine {
+    async fn resolve_optional_location(&self, mode: &str, label: &str) -> Option<GeoLocation> {
+        let m = mode.trim().to_ascii_lowercase();
+        if m == "off" || m.is_empty() {
+            return None;
+        }
+        let cache_key = if m == "manual" {
+            let clean = label.trim();
+            if clean.is_empty() {
+                return None;
+            }
+            format!("manual:{}", clean.to_ascii_lowercase())
+        } else {
+            "auto".to_string()
+        };
+        if let Ok(mut g) = self.geo_cache.lock() {
+            if let Some((ins, loc)) = g.get(&cache_key) {
+                if ins.elapsed() < GEO_CACHE_TTL {
+                    return Some(loc.clone());
+                }
+                g.remove(&cache_key);
+            }
+        }
+        let resolved = if m == "auto" {
+            let resp = self
+                .api_client
+                .get("https://get.geojs.io/v1/ip/geo.json")
+                .timeout(Duration::from_millis(2200))
+                .send()
+                .await
+                .ok()?;
+            if !resp.status().is_success() {
+                return None;
+            }
+            let v: serde_json::Value = resp.json().await.ok()?;
+            let city = v.get("city").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+            let region = v.get("region").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+            let country = v.get("country").and_then(|x| x.as_str()).unwrap_or("").trim().to_string();
+            let lat = v
+                .get("latitude")
+                .and_then(|x| x.as_str().and_then(|s| s.parse::<f64>().ok()).or_else(|| x.as_f64()));
+            let lon = v
+                .get("longitude")
+                .and_then(|x| x.as_str().and_then(|s| s.parse::<f64>().ok()).or_else(|| x.as_f64()));
+            let loc_label = match (!city.is_empty(), !country.is_empty(), !region.is_empty()) {
+                (true, true, _) => format!("{city}, {country}"),
+                (true, false, true) => format!("{city}, {region}"),
+                (true, false, false) => city.clone(),
+                (false, true, _) => country.clone(),
+                _ => return None,
+            };
+            GeoLocation {
+                label: loc_label,
+                city: if city.is_empty() { country } else { city },
+                lat,
+                lon,
+            }
+        } else {
+            let clean = label.trim().to_string();
+            let city_part = clean.split(',').next().unwrap_or(&clean).trim().to_string();
+            let mut coords: Option<(f64, f64)> = None;
+            for q_try in [&clean, &city_part] {
+                let url = format!(
+                    "https://geocoding-api.open-meteo.com/v1/search?name={}&count=1&format=json",
+                    url_encode(q_try)
+                );
+                if let Ok(resp) = self
+                    .api_client
+                    .get(&url)
+                    .timeout(Duration::from_millis(2200))
+                    .send()
+                    .await
+                    && resp.status().is_success()
+                    && let Ok(v) = resp.json::<serde_json::Value>().await
+                    && let Some(place) = v.pointer("/results/0")
+                    && let (Some(lat), Some(lon)) = (
+                        place.get("latitude").and_then(|x| x.as_f64()),
+                        place.get("longitude").and_then(|x| x.as_f64()),
+                    )
+                {
+                    coords = Some((lat, lon));
+                    break;
+                }
+                if q_try == &city_part {
+                    break;
+                }
+            }
+            GeoLocation {
+                label: clean,
+                city: city_part,
+                lat: coords.map(|c| c.0),
+                lon: coords.map(|c| c.1),
+            }
+        };
+        if let Ok(mut g) = self.geo_cache.lock() {
+            g.insert(cache_key, (Instant::now(), resolved.clone()));
+        }
+        Some(resolved)
+    }
+
+    async fn fetch_nearby_places(&self, core: &str, geo: &GeoLocation) -> Option<InstantAnswer> {
+        let mut items = Vec::new();
+        if let (Some(lat), Some(lon)) = (geo.lat, geo.lon) {
+            let d = 0.15_f64;
+            let url = format!(
+                "https://nominatim.openstreetmap.org/search?q={}&format=jsonv2&limit=5&addressdetails=1&viewbox={:.5},{:.5},{:.5},{:.5}&bounded=1",
+                url_encode(core),
+                lon - d,
+                lat + d,
+                lon + d,
+                lat - d
+            );
+            if let Ok(resp) = self
+                .api_client
+                .get(&url)
+                .timeout(Duration::from_millis(2800))
+                .send()
+                .await
+                && resp.status().is_success()
+                && let Ok(txt) = resp.text().await
+            {
+                items = parse_nominatim_places_json(&txt, Some(lat), Some(lon));
+            }
+        }
+        if items.is_empty() {
+            let fallback_q = format!("{core} {}", geo.city);
+            let url = format!(
+                "https://nominatim.openstreetmap.org/search?q={}&format=jsonv2&limit=5&addressdetails=1",
+                url_encode(&fallback_q)
+            );
+            if let Ok(resp) = self
+                .api_client
+                .get(&url)
+                .timeout(Duration::from_millis(2800))
+                .send()
+                .await
+                && resp.status().is_success()
+                && let Ok(txt) = resp.text().await
+            {
+                items = parse_nominatim_places_json(&txt, geo.lat, geo.lon);
+            }
+        }
+        if items.is_empty() {
+            None
+        } else {
+            Some(InstantAnswer::Places {
+                query: core.to_string(),
+                location: geo.label.clone(),
+                items,
+            })
+        }
+    }
     pub fn spawn_search<F>(&self, req: SearchRequest, on_done: F)
     where
         F: FnOnce(SearchResponsePayload) + Send + 'static,
@@ -3851,6 +4238,8 @@ impl SearchEngine {
             providers: Vec::new(),
             has_more: false,
             cached: false,
+            location_used: None,
+            location_prompt: false,
         };
 
         // Bangs redirect immediately without hitting upstream search providers.
@@ -3894,9 +4283,41 @@ impl SearchEngine {
             String::new()
         };
 
+        let loc_mode = match req.location_mode.trim().to_ascii_lowercase().as_str() {
+            "auto" => "auto",
+            "manual" => "manual",
+            _ => "off",
+        };
+        let local_core = if vertical == "all" {
+            detect_local_intent(&parsed.raw)
+        } else {
+            None
+        };
+        let resolved_geo = if local_core.is_some()
+            || (is_bare_weather_query(&parsed.raw) && req.default_weather_city.trim().is_empty())
+        {
+            self.resolve_optional_location(loc_mode, &req.location_label).await
+        } else {
+            None
+        };
+        let location_prompt = local_core.is_some()
+            && (loc_mode == "off" || (loc_mode == "manual" && req.location_label.trim().is_empty()));
+        let location_used = if local_core.is_some() {
+            resolved_geo.as_ref().map(|g| g.label.clone())
+        } else {
+            None
+        };
+        let loc_cache_key = if let Some(ref lbl) = location_used {
+            format!("loc:{loc_mode}:{}", lbl.to_ascii_lowercase())
+        } else {
+            "loc:off".to_string()
+        };
+        payload.location_prompt = location_prompt;
+        payload.location_used = location_used.clone();
+
         // Check in-memory cache (key excludes personal bookmarks/history and raw API keys).
         let cache_key = format!(
-            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+            "{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
             locale.tag,
             vertical,
             parsed.raw.to_ascii_lowercase(),
@@ -3907,6 +4328,7 @@ impl SearchEngine {
             req.blocked_domains.join(","),
             if has_google { "g1" } else { "g0" },
             searxng_host,
+            loc_cache_key,
         );
         if let Some(mut cached) = self.cache.get(&cache_key) {
             cached.local_results = payload.local_results;
@@ -3918,7 +4340,10 @@ impl SearchEngine {
         }
 
         // Upstream query string preserving site:/filetype:/quoted phrases.
-        let mut upstream_q = search_q.clone();
+        let mut upstream_q = match (&local_core, &resolved_geo) {
+            (Some(core), Some(geo)) if !geo.city.is_empty() => format!("{core} in {}", geo.city),
+            _ => search_q.clone(),
+        };
         if let Some(ref site) = parsed.site_filter {
             upstream_q = format!("{upstream_q} site:{site}");
         }
@@ -4065,7 +4490,22 @@ impl SearchEngine {
             _ => {
                 // Live instant answers only run on page 1 when no local answer already matched.
                 let weather_city = if page == 1 && payload.instant_answer.is_none() {
-                    detect_weather_city(&parsed.raw, &req.default_weather_city)
+                    if is_bare_weather_query(&parsed.raw) && req.default_weather_city.trim().is_empty() {
+                        resolved_geo
+                            .as_ref()
+                            .map(|g| g.city.clone())
+                            .or_else(|| detect_weather_city(&parsed.raw, &req.default_weather_city))
+                    } else {
+                        detect_weather_city(&parsed.raw, &req.default_weather_city)
+                    }
+                } else {
+                    None
+                };
+                let places_task_input = if page == 1 && payload.instant_answer.is_none() {
+                    match (&local_core, &resolved_geo) {
+                        (Some(core), Some(geo)) => Some((core.clone(), geo.clone())),
+                        _ => None,
+                    }
                 } else {
                     None
                 };
@@ -4170,6 +4610,8 @@ impl SearchEngine {
                             self.fetch_currency(amt, from_c, to_c).await
                         } else if let Some(word) = dict_word {
                             self.fetch_dictionary(&word).await
+                        } else if let Some((core, geo)) = places_task_input {
+                            self.fetch_nearby_places(&core, &geo).await
                         } else {
                             None
                         }
@@ -6422,6 +6864,50 @@ mod tests {
         assert!(hits.iter().any(|h| h.url.contains("pacman")));
         let bm_hits = search_local_grid("rust", &bms, &[]);
         assert_eq!(bm_hits[0].kind, "bookmark");
+    }
+
+    #[test]
+    fn test_local_intent_and_nominatim_places() {
+        assert_eq!(detect_local_intent("coffee near me").as_deref(), Some("coffee"));
+        assert_eq!(detect_local_intent("nearest pharmacy").as_deref(), Some("pharmacy"));
+        assert_eq!(detect_local_intent("best pizza around here?").as_deref(), Some("best pizza"));
+        assert_eq!(detect_local_intent("ramen nearby").as_deref(), Some("ramen"));
+        assert_eq!(detect_local_intent("hardware store in my area").as_deref(), Some("hardware store"));
+        assert_eq!(detect_local_intent("local bakery").as_deref(), Some("bakery"));
+        assert_eq!(detect_local_intent("near me"), None);
+        assert_eq!(detect_local_intent("gold"), None);
+        assert_eq!(detect_local_intent("dbz"), None);
+        assert_eq!(detect_local_intent("rust tutorial"), None);
+
+        let d = haversine_km(-36.8485, 174.7633, -36.8585, 174.7633);
+        assert!(d > 1.0 && d < 1.25, "expected ~1.11km, got {d}");
+
+        let sample = r#"[
+            {
+                "name": "Far Cafe",
+                "type": "cafe",
+                "lat": "-36.8685",
+                "lon": "174.7633",
+                "display_name": "Far Cafe, Auckland",
+                "address": {"house_number": "99", "road": "Queen St", "city": "Auckland"}
+            },
+            {
+                "name": "Close Cafe",
+                "type": "coffee_shop",
+                "lat": "-36.8495",
+                "lon": "174.7633",
+                "display_name": "Close Cafe, Auckland",
+                "address": {"house_number": "1", "road": "Shortland St", "suburb": "CBD", "city": "Auckland"}
+            }
+        ]"#;
+        let places = parse_nominatim_places_json(sample, Some(-36.8485), Some(174.7633));
+        assert_eq!(places.len(), 2);
+        assert_eq!(places[0].name, "Close Cafe");
+        assert_eq!(places[0].category, "coffee shop");
+        assert_eq!(places[0].address, "1 Shortland St, CBD, Auckland");
+        assert!(places[0].osm_url.contains("openstreetmap.org"));
+        assert!(places[0].maps_url.contains("google.com/maps/search"));
+        assert!(places[0].distance_km.unwrap() < places[1].distance_km.unwrap());
     }
 
     #[test]

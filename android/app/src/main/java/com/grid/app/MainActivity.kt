@@ -3185,6 +3185,8 @@ class MainActivity : AppCompatActivity() {
                         boostedDomains = data.search.boostedDomains.toList(),
                         blockedDomains = data.search.blockedDomains.toList(),
                         defaultWeatherCity = data.search.defaultWeatherCity,
+                        locationMode = data.search.locationMode,
+                        locationLabel = data.search.locationLabel,
                         language = data.search.language,
                         googleApiKey = data.search.googleApiKey,
                         googleCx = data.search.googleCx,
@@ -3265,6 +3267,17 @@ class MainActivity : AppCompatActivity() {
                     }
                     if (obj.has("default_weather_city")) {
                         data.search.defaultWeatherCity = obj.optString("default_weather_city").trim().take(60)
+                    }
+                    if (obj.has("location_mode")) {
+                        val norm = when (obj.optString("location_mode").trim().lowercase(java.util.Locale.US)) {
+                            "auto" -> "auto"
+                            "manual" -> "manual"
+                            else -> "off"
+                        }
+                        data.search.locationMode = norm
+                    }
+                    if (obj.has("location_label")) {
+                        data.search.locationLabel = obj.optString("location_label").trim().take(80)
                     }
                     if (obj.has("language")) {
                         val cleaned = obj.optString("language").trim().replace('_', '-')

@@ -1023,6 +1023,30 @@
     }
     body.is-android .vert-tabs::-webkit-scrollbar { display: none; }
     body.is-android .res-card { padding: 12px 13px; box-shadow: none; }
+    .loc-banner {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap;
+        padding: 9px 12px; margin-bottom: 12px; border-radius: 5px;
+        background: var(--c-panel); border: 1px solid var(--accent-2-bd); font-size: 12.5px; color: var(--ink-1);
+    }
+    .loc-banner.subtle { border-color: var(--rule); color: var(--ink-2); padding: 6px 12px; font-size: 12px; }
+    .loc-banner-acts { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+    .loc-city-inp {
+        width: 170px; max-width: 100%; padding: 4px 8px; border-radius: 4px;
+        background: var(--c-void); border: 1px solid var(--rule); color: var(--ink-1); font-size: 12px;
+    }
+    .places-list { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+    .place-row {
+        display: flex; align-items: center; justify-content: space-between; gap: 10px;
+        padding: 9px 10px; border-radius: 4px; background: var(--c-void); border: 1px solid var(--rule);
+    }
+    .place-main { min-width: 0; flex: 1; }
+    .place-name { font-size: 14px; font-weight: 700; color: var(--ink-1); }
+    .place-meta { font-size: 11.5px; color: var(--ink-3); margin-top: 2px; display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+    .place-dist { font-family: var(--font-mono); font-size: 10.5px; font-weight: 700; color: var(--accent-2); }
+    .place-acts { display: flex; gap: 6px; flex-shrink: 0; }
+    body.is-android .place-row { flex-direction: column; align-items: flex-start; }
+    body.is-android .place-acts { width: 100%; }
+    body.is-android .place-acts .btn-tac { flex: 1; justify-content: center; }
 </style>
 </head>
 <body class="mode-home">
@@ -1187,6 +1211,14 @@
                                 <option value="off">Off</option>
                             </select>
                         </label>
+                        <label>Location
+                            <select class="tool-select" id="tool-loc-mode">
+                                <option value="off">Off</option>
+                                <option value="auto">Auto (City)</option>
+                                <option value="manual">Custom</option>
+                            </select>
+                        </label>
+                        <input type="text" class="loc-city-inp" id="tool-loc-city" placeholder="City (e.g. Auckland, NZ)" style="display:none" />
                         <span id="tools-filter-note" style="color:var(--ink-3)"></span>
                     </div>
                 </div>
@@ -1195,6 +1227,7 @@
 
         <main class="serp-body">
             <div class="serp-meta-line" id="serp-meta"></div>
+            <div id="serp-loc-bar"></div>
             <div id="serp-dym"></div>
             <div id="serp-content"></div>
             <div id="serp-pager"></div>
@@ -1572,6 +1605,7 @@
             const sel = document.getElementById('tool-safe');
             if (sel) sel.value = state.safesearch;
         }
+        syncLocToolControls();
         renderSpeedDial();
         renderDiscoverState();
     };
@@ -1893,6 +1927,7 @@
 
         // Show skeleton loading shimmer immediately.
         document.getElementById('serp-dym').innerHTML = '';
+        document.getElementById('serp-loc-bar').innerHTML = '';
         document.getElementById('serp-pager').innerHTML = '';
         document.getElementById('serp-meta').textContent = feelingLucky ? 'Finding top result...' : 'Searching Grid...';
         document.getElementById('serp-content').innerHTML = `
@@ -1946,6 +1981,51 @@
         post({ type: 'search_save_pref', safe_search: state.safesearch });
         runSearch(state.query, state.vertical, 1, false, false);
     });
+    const locModeSel = document.getElementById('tool-loc-mode');
+    const locCityInp = document.getElementById('tool-loc-city');
+    function syncLocToolControls() {
+        const mode = (SEARCH_STATE && SEARCH_STATE.location_mode) || 'off';
+        const lbl = (SEARCH_STATE && SEARCH_STATE.location_label) || '';
+        if (locModeSel) locModeSel.value = mode;
+        if (locCityInp) {
+            locCityInp.style.display = mode === 'manual' ? 'inline-block' : 'none';
+            if (document.activeElement !== locCityInp) locCityInp.value = lbl;
+        }
+    }
+    syncLocToolControls();
+    if (locModeSel) {
+        locModeSel.addEventListener('change', e => {
+            const mode = e.target.value;
+            SEARCH_STATE.location_mode = mode;
+            syncLocToolControls();
+            post({ type: 'search_save_pref', location_mode: mode, location_label: (locCityInp && locCityInp.value.trim()) || '' });
+            if (mode !== 'manual' || (locCityInp && locCityInp.value.trim())) {
+                runSearch(state.query, state.vertical, 1, false, false);
+            } else if (locCityInp) {
+                locCityInp.focus();
+            }
+        });
+    }
+    if (locCityInp) {
+        locCityInp.addEventListener('keydown', e => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                const city = locCityInp.value.trim();
+                SEARCH_STATE.location_mode = 'manual';
+                SEARCH_STATE.location_label = city;
+                post({ type: 'search_save_pref', location_mode: 'manual', location_label: city });
+                if (city) runSearch(state.query, state.vertical, 1, false, false);
+            }
+        });
+        locCityInp.addEventListener('change', () => {
+            const city = locCityInp.value.trim();
+            if (!city) return;
+            SEARCH_STATE.location_mode = 'manual';
+            SEARCH_STATE.location_label = city;
+            post({ type: 'search_save_pref', location_mode: 'manual', location_label: city });
+            runSearch(state.query, state.vertical, 1, false, false);
+        });
+    }
 
     window.addEventListener('popstate', e => {
         const st = e.state;
@@ -2004,6 +2084,63 @@
         const bd = (SEARCH_STATE.boosted_domains || []).length;
         const hd = (SEARCH_STATE.blocked_domains || []).length;
         fNote.textContent = (bd || hd) ? `Boosted: ${bd} · Hidden: ${hd}` : '';
+
+        // Optional local search location bar / opt-in prompt
+        const locBar = document.getElementById('serp-loc-bar');
+        locBar.innerHTML = '';
+        if (payload.location_prompt) {
+            const b = document.createElement('div');
+            b.className = 'loc-banner';
+            b.innerHTML = `
+                <span>📍 Share approximate location for &ldquo;near me&rdquo; results?</span>
+                <div class="loc-banner-acts">
+                    <button type="button" class="btn-tac primary" id="lb-auto" style="padding:4px 10px;font-size:11.5px">Auto (City)</button>
+                    <input type="text" class="loc-city-inp" id="lb-city" placeholder="Or enter city..." value="${esc((SEARCH_STATE && SEARCH_STATE.location_label) || '')}" />
+                    <button type="button" class="btn-tac" id="lb-set" style="padding:4px 10px;font-size:11.5px">Set</button>
+                    <button type="button" class="s-icon-btn" id="lb-dismiss" title="Dismiss" style="width:24px;height:24px">×</button>
+                </div>`;
+            b.querySelector('#lb-auto').addEventListener('click', () => {
+                SEARCH_STATE.location_mode = 'auto';
+                syncLocToolControls();
+                post({ type: 'search_save_pref', location_mode: 'auto' });
+                runSearch(state.query, state.vertical, 1, false, false);
+            });
+            const applyCity = () => {
+                const city = b.querySelector('#lb-city').value.trim();
+                if (!city) { b.querySelector('#lb-city').focus(); return; }
+                SEARCH_STATE.location_mode = 'manual';
+                SEARCH_STATE.location_label = city;
+                syncLocToolControls();
+                post({ type: 'search_save_pref', location_mode: 'manual', location_label: city });
+                runSearch(state.query, state.vertical, 1, false, false);
+            };
+            b.querySelector('#lb-set').addEventListener('click', applyCity);
+            b.querySelector('#lb-city').addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); applyCity(); } });
+            b.querySelector('#lb-dismiss').addEventListener('click', () => { locBar.innerHTML = ''; });
+            locBar.appendChild(b);
+        } else if (payload.location_used) {
+            const b = document.createElement('div');
+            b.className = 'loc-banner subtle';
+            b.innerHTML = `
+                <span id="lb-used-txt"></span>
+                <div class="loc-banner-acts">
+                    <button type="button" class="text-link-btn" id="lb-change">Change</button>
+                    <button type="button" class="text-link-btn" id="lb-off">Turn off</button>
+                </div>`;
+            b.querySelector('#lb-used-txt').textContent = `📍 Showing local results near ${payload.location_used}`;
+            b.querySelector('#lb-change').addEventListener('click', () => {
+                document.getElementById('tools-bar').classList.add('open');
+                document.getElementById('tools-toggle').classList.add('active');
+                if (locModeSel) locModeSel.focus();
+            });
+            b.querySelector('#lb-off').addEventListener('click', () => {
+                SEARCH_STATE.location_mode = 'off';
+                syncLocToolControls();
+                post({ type: 'search_save_pref', location_mode: 'off' });
+                runSearch(state.query, state.vertical, 1, false, false);
+            });
+            locBar.appendChild(b);
+        }
 
         // Did you mean
         const dymEl = document.getElementById('serp-dym');
@@ -2673,6 +2810,35 @@
                 cp.addEventListener('click', () => copyText(valEl.textContent, cp));
                 acts.append(cp);
             }
+            return card;
+        }
+
+        if (ia.kind === 'places') {
+            card.innerHTML = `<div class="ia-head"><span>📍 Nearby Places</span><span id="pl-loc"></span></div><div class="places-list" id="pl-list"></div>`;
+            card.querySelector('#pl-loc').textContent = ia.location || '';
+            const list = card.querySelector('#pl-list');
+            (ia.items || []).slice(0, 5).forEach(pl => {
+                const row = document.createElement('div');
+                row.className = 'place-row';
+                row.innerHTML = `
+                    <div class="place-main">
+                        <div class="place-name"></div>
+                        <div class="place-meta"><span class="pl-cat"></span><span class="pl-addr"></span><span class="place-dist"></span></div>
+                    </div>
+                    <div class="place-acts">
+                        <button type="button" class="btn-tac pl-map" style="padding:4px 9px;font-size:11px">Map ↗</button>
+                        <button type="button" class="btn-tac primary pl-dir" style="padding:4px 9px;font-size:11px">Directions ↗</button>
+                    </div>`;
+                row.querySelector('.place-name').textContent = pl.name || '';
+                row.querySelector('.pl-cat').textContent = pl.category || '';
+                row.querySelector('.pl-addr').textContent = pl.address ? `· ${pl.address}` : '';
+                if (typeof pl.distance_km === 'number') {
+                    row.querySelector('.place-dist').textContent = `· ${pl.distance_km.toFixed(1)} km`;
+                }
+                row.querySelector('.pl-map').addEventListener('click', () => { if (pl.osm_url) nav(pl.osm_url); });
+                row.querySelector('.pl-dir').addEventListener('click', () => { if (pl.maps_url) nav(pl.maps_url); });
+                list.appendChild(row);
+            });
             return card;
         }
         return card;

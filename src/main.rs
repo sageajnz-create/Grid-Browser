@@ -631,6 +631,10 @@ enum IpcMsg {
         #[serde(default)]
         default_weather_city: Option<String>,
         #[serde(default)]
+        location_mode: Option<String>,
+        #[serde(default)]
+        location_label: Option<String>,
+        #[serde(default)]
         language: Option<String>,
         #[serde(default)]
         google_api_key: Option<String>,
@@ -6255,6 +6259,8 @@ fn main() {
                                 boosted_domains,
                                 blocked_domains,
                                 default_weather_city,
+                                location_mode,
+                                location_label,
                                 language,
                                 google_api_key,
                                 google_cx,
@@ -6295,6 +6301,8 @@ fn main() {
                                     g.search.boosted_domains.clone(),
                                     g.search.blocked_domains.clone(),
                                     g.search.default_weather_city.clone(),
+                                    g.search.location_mode.clone(),
+                                    g.search.location_label.clone(),
                                     g.search.language.clone(),
                                     g.search.google_api_key.clone(),
                                     g.search.google_cx.clone(),
@@ -6314,6 +6322,8 @@ fn main() {
                                 boosted_domains,
                                 blocked_domains,
                                 default_weather_city,
+                                location_mode,
+                                location_label,
                                 language,
                                 google_api_key,
                                 google_cx,
@@ -6401,6 +6411,8 @@ fn main() {
                             safe_search,
                             show_discover_strip,
                             default_weather_city,
+                            location_mode,
+                            location_label,
                             language,
                             google_api_key,
                             google_cx,
@@ -6426,6 +6438,17 @@ fn main() {
                                 }
                                 if let Some(city) = default_weather_city {
                                     g.search.default_weather_city = city.trim().chars().take(60).collect();
+                                }
+                                if let Some(lm) = location_mode {
+                                    let norm = match lm.trim().to_ascii_lowercase().as_str() {
+                                        "auto" => "auto",
+                                        "manual" => "manual",
+                                        _ => "off",
+                                    };
+                                    g.search.location_mode = norm.to_string();
+                                }
+                                if let Some(lbl) = location_label {
+                                    g.search.location_label = lbl.trim().chars().take(80).collect();
                                 }
                                 if let Some(lang) = language {
                                     let cleaned = lang.trim().replace('_', "-");
@@ -7591,7 +7614,7 @@ mod tests {
         .unwrap();
         assert!(matches!(dr, IpcMsg::SearchDomainRule { .. }));
         let pref: IpcMsg = serde_json::from_str(
-            r#"{"type":"search_save_pref","google_api_key":"k","google_cx":"c","searxng_url":"https://searx.example.com"}"#,
+            r#"{"type":"search_save_pref","google_api_key":"k","google_cx":"c","searxng_url":"https://searx.example.com","location_mode":"manual","location_label":"Auckland, NZ"}"#,
         )
         .unwrap();
         assert!(matches!(pref, IpcMsg::SearchSavePref { .. }));

@@ -51,7 +51,7 @@ object GridSearchEngine {
 
     private const val STD_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-    private const val API_UA = "GridBrowser/0.8.6 (+https://github.com/sageajnz-create/Grid-Browser)"
+    private const val API_UA = "GridBrowser/0.8.7 (+https://github.com/sageajnz-create/Grid-Browser)"
 
     private const val MAX_CACHE_ENTRIES = 128
     private const val WEB_CACHE_TTL_MS = 600_000L
@@ -88,6 +88,8 @@ object GridSearchEngine {
         val boostedDomains: List<String> = emptyList(),
         val blockedDomains: List<String> = emptyList(),
         val defaultWeatherCity: String = "",
+        val locationMode: String = "off",
+        val locationLabel: String = "",
         val language: String = "auto",
         val googleApiKey: String = "",
         val googleCx: String = "",
@@ -1204,6 +1206,215 @@ object GridSearchEngine {
         "HKD", "SGD", "KRW", "INR", "BRL", "MXN", "ZAR", "TRY", "PLN", "THB", "MYR", "IDR",
         "PHP", "CZK", "HUF", "ILS", "RON", "ISK", "BGN"
     )
+
+    private data class GeoLocation(val label: String, val city: String, val lat: Double?, val lon: Double?)
+    private data class GeoCacheEntry(val insertedMs: Long, val loc: GeoLocation)
+    private val geoCache = ConcurrentHashMap<String, GeoCacheEntry>()
+    private val GEO_CACHE_TTL_MS = 1_800_000L
+
+    private fun isBareWeatherQuery(raw: String): Boolean {
+        val lower = raw.trim().lowercase(Locale.US).trimEnd('?').trim()
+        return lower in setOf("weather", "forecast", "local weather", "weather today")
+    }
+
+    fun detectLocalIntent(raw: String): String? {
+        val trimmed = raw.trim().trimEnd('?', '.', '!').trim()
+        if (trimmed.isEmpty()) return null
+        val lower = trimmed.lowercase(Locale.US)
+        var core: String? = null
+        for (phrase in listOf(
+            "closest to me",
+            "close to me",
+            "around here",
+            "in my area",
+            "around me",
+            "near here",
+            "near me",
+            "nearby"
+        )) {
+            val pos = lower.indexOf(phrase)
+            if (pos >= 0) {
+                val beforeOk = pos == 0 || !lower[pos - 1].isLetterOrDigit()
+                val afterIdx = pos + phrase.length
+                val afterOk = afterIdx == lower.length || !lower[afterIdx].isLetterOrDigit()
+                if (beforeOk && afterOk) {
+                    val combined = "${trimmed.substring(0, pos).trim()} ${trimmed.substring(afterIdx).trim()}"
+                    core = combined.trim().split(Regex("\\s+")).filter { it.isNotEmpty() }.joinToString(" ")
+                    break
+                }
+            }
+        }
+        if (core == null) {
+            for (prefix in listOf("nearest ", "local ")) {
+                if (lower.startsWith(prefix)) {
+                    val rest = trimmed.substring(prefix.length).trim()
+                    if (rest.isNotEmpty()) { core = rest; break }
+                }
+            }
+        }
+        var clean = core ?: return null
+        while (true) {
+            val low = clean.lowercase(Locale.US)
+            val matched = listOf(" in", " at", " for").firstOrNull { low.endsWith(it) } ?: break
+            clean = clean.dropLast(matched.length).trim()
+        }
+        return clean.ifEmpty { null }
+    }
+
+    fun haversineKm(lat1: Double, lon1: Double, lat2: Double, lon2: Double): Double {
+        val r = 6371.0
+        val dLat = Math.toRadians(lat2 - lat1)
+        val dLon = Math.toRadians(lon2 - lon1)
+        val a = sin(dLat / 2.0).pow(2) +
+            cos(Math.toRadians(lat1)) * cos(Math.toRadians(lat2)) * sin(dLon / 2.0).pow(2)
+        val c = 2.0 * kotlin.math.atan2(sqrt(a), sqrt((1.0 - a).coerceAtLeast(0.0)))
+        return r * c
+    }
+
+    fun parseNominatimPlacesJson(jsonStr: String, userLat: Double?, userLon: Double?): JSONArray {
+        val raw = mutableListOf<Pair<Double?, JSONObject>>()
+        try {
+            val arr = JSONArray(jsonStr)
+            for (i in 0 until arr.length()) {
+                val it = arr.optJSONObject(i) ?: continue
+                val lat = it.optString("lat").toDoubleOrNull() ?: it.optDouble("lat", Double.NaN).takeIf { !it.isNaN() } ?: continue
+                val lon = it.optString("lon").toDoubleOrNull() ?: it.optDouble("lon", Double.NaN).takeIf { !it.isNaN() } ?: continue
+                val display = it.optString("display_name").trim()
+                val name = it.optString("name").trim().ifEmpty { display.substringBefore(',').trim() }
+                if (name.isEmpty()) continue
+                val rawCat = it.optString("type").takeIf { s -> s.isNotEmpty() && s != "yes" }
+                    ?: it.optString("category").takeIf { s -> s.isNotEmpty() }
+                    ?: "place"
+                val category = rawCat.replace('_', ' ')
+                val addrObj = it.optJSONObject("address")
+                val address = if (addrObj != null) {
+                    val parts = mutableListOf<String>()
+                    val house = addrObj.optString("house_number").trim()
+                    val road = addrObj.optString("road").trim()
+                    if (road.isNotEmpty()) parts.add(if (house.isNotEmpty()) "$house $road" else road)
+                    for (k in listOf("suburb", "neighbourhood", "city_district", "city", "town", "village")) {
+                        val v = addrObj.optString(k).trim()
+                        if (v.isNotEmpty() && parts.none { p -> p.equals(v, true) }) {
+                            parts.add(v)
+                            if (parts.size >= 3) break
+                        }
+                    }
+                    if (parts.isEmpty()) display.split(',').take(3).joinToString(", ") { s -> s.trim() }
+                    else parts.joinToString(", ")
+                } else {
+                    display.split(',').take(3).joinToString(", ") { s -> s.trim() }
+                }
+                val dist = if (userLat != null && userLon != null) {
+                    round(haversineKm(userLat, userLon, lat, lon) * 10.0) / 10.0
+                } else null
+                val latStr = String.format(Locale.US, "%.6f", lat)
+                val lonStr = String.format(Locale.US, "%.6f", lon)
+                val osmUrl = "https://www.openstreetmap.org/?mlat=$latStr&mlon=$lonStr#map=16/$latStr/$lonStr"
+                val mapsQ = if (address.isEmpty()) name else "$name, $address"
+                val mapsUrl = "https://www.google.com/maps/search/?api=1&query=${urlEncode(mapsQ)}"
+                val obj = JSONObject()
+                    .put("name", name)
+                    .put("category", category)
+                    .put("address", address)
+                    .put("distance_km", dist ?: JSONObject.NULL)
+                    .put("lat", lat)
+                    .put("lon", lon)
+                    .put("osm_url", osmUrl)
+                    .put("maps_url", mapsUrl)
+                raw.add(dist to obj)
+            }
+        } catch (_: Exception) {
+            return JSONArray()
+        }
+        val sorted = if (userLat != null && userLon != null) raw.sortedBy { it.first ?: Double.MAX_VALUE } else raw
+        return JSONArray().apply { sorted.take(5).forEach { put(it.second) } }
+    }
+
+    private fun resolveOptionalLocation(mode: String, label: String): GeoLocation? {
+        val m = mode.trim().lowercase(Locale.US)
+        if (m == "off" || m.isEmpty()) return null
+        val cacheKey = if (m == "manual") {
+            val clean = label.trim()
+            if (clean.isEmpty()) return null
+            "manual:${clean.lowercase(Locale.US)}"
+        } else "auto"
+        geoCache[cacheKey]?.let { entry ->
+            if (System.currentTimeMillis() - entry.insertedMs < GEO_CACHE_TTL_MS) return entry.loc
+            geoCache.remove(cacheKey)
+        }
+        val resolved = try {
+            if (m == "auto") {
+                val res = httpGet("https://get.geojs.io/v1/ip/geo.json", API_UA, 2200) ?: return null
+                if (res.code != 200) return null
+                val v = JSONObject(res.body)
+                val city = v.optString("city").trim()
+                val region = v.optString("region").trim()
+                val country = v.optString("country").trim()
+                val lat = v.optString("latitude").toDoubleOrNull() ?: v.optDouble("latitude", Double.NaN).takeIf { !it.isNaN() }
+                val lon = v.optString("longitude").toDoubleOrNull() ?: v.optDouble("longitude", Double.NaN).takeIf { !it.isNaN() }
+                val locLabel = when {
+                    city.isNotEmpty() && country.isNotEmpty() -> "$city, $country"
+                    city.isNotEmpty() && region.isNotEmpty() -> "$city, $region"
+                    city.isNotEmpty() -> city
+                    country.isNotEmpty() -> country
+                    else -> return null
+                }
+                GeoLocation(locLabel, city.ifEmpty { country }, lat, lon)
+            } else {
+                val clean = label.trim()
+                val cityPart = clean.substringBefore(',').trim()
+                var lat: Double? = null
+                var lon: Double? = null
+                for (qTry in listOf(clean, cityPart).distinct()) {
+                    val res = httpGet("https://geocoding-api.open-meteo.com/v1/search?name=${urlEncode(qTry)}&count=1&format=json", API_UA, 2200)
+                    if (res != null && res.code == 200) {
+                        val place = JSONObject(res.body).optJSONArray("results")?.optJSONObject(0)
+                        if (place != null) {
+                            lat = place.optDouble("latitude", Double.NaN).takeIf { !it.isNaN() }
+                            lon = place.optDouble("longitude", Double.NaN).takeIf { !it.isNaN() }
+                            if (lat != null && lon != null) break
+                        }
+                    }
+                }
+                GeoLocation(clean, cityPart, lat, lon)
+            }
+        } catch (_: Exception) {
+            return null
+        }
+        geoCache[cacheKey] = GeoCacheEntry(System.currentTimeMillis(), resolved)
+        return resolved
+    }
+
+    private fun fetchNearbyPlaces(core: String, geo: GeoLocation): JSONObject? {
+        var items = JSONArray()
+        if (geo.lat != null && geo.lon != null) {
+            val d = 0.15
+            val url = String.format(
+                Locale.US,
+                "https://nominatim.openstreetmap.org/search?q=%s&format=jsonv2&limit=5&addressdetails=1&viewbox=%.5f,%.5f,%.5f,%.5f&bounded=1",
+                urlEncode(core), geo.lon - d, geo.lat + d, geo.lon + d, geo.lat - d
+            )
+            val res = httpGet(url, API_UA, 2800)
+            if (res != null && res.code == 200) {
+                items = parseNominatimPlacesJson(res.body, geo.lat, geo.lon)
+            }
+        }
+        if (items.length() == 0) {
+            val res = httpGet(
+                "https://nominatim.openstreetmap.org/search?q=${urlEncode("$core ${geo.city}")}&format=jsonv2&limit=5&addressdetails=1",
+                API_UA,
+                2800
+            )
+            if (res != null && res.code == 200) {
+                items = parseNominatimPlacesJson(res.body, geo.lat, geo.lon)
+            }
+        }
+        return if (items.length() == 0) null else JSONObject()
+            .put("kind", "places")
+            .put("query", core)
+            .put("location", geo.label)
+            .put("items", items)
+    }
 
     private fun detectWeatherCity(raw: String, defaultCity: String): String? {
         val lower = raw.trim().lowercase(Locale.US).trimEnd('?').trim()
@@ -2752,6 +2963,8 @@ object GridSearchEngine {
             .put("providers", JSONArray())
             .put("has_more", false)
             .put("cached", false)
+            .put("location_used", JSONObject.NULL)
+            .put("location_prompt", false)
 
         if (parsed.bang != null) return payload.put("elapsed_ms", System.currentTimeMillis() - start)
         if (parsed.raw.isEmpty()) {
@@ -2768,18 +2981,35 @@ object GridSearchEngine {
         val localIa = if (page == 1 && vertical == "all") tryLocalInstantAnswer(parsed.raw) else null
         if (localIa != null) payload.put("instant_answer", localIa)
 
+        val locMode = when (req.locationMode.trim().lowercase(Locale.US)) {
+            "auto" -> "auto"
+            "manual" -> "manual"
+            else -> "off"
+        }
+        val localCore = if (vertical == "all") detectLocalIntent(parsed.raw) else null
+        val resolvedGeo = if (localCore != null || (isBareWeatherQuery(parsed.raw) && req.defaultWeatherCity.trim().isEmpty())) {
+            resolveOptionalLocation(locMode, req.locationLabel)
+        } else null
+        val locationPrompt = localCore != null && (locMode == "off" || (locMode == "manual" && req.locationLabel.trim().isEmpty()))
+        val locationUsed = if (localCore != null) resolvedGeo?.label else null
+        val locCacheKey = if (locationUsed != null) "loc:$locMode:${locationUsed.lowercase(Locale.US)}" else "loc:off"
+        payload.put("location_prompt", locationPrompt)
+        payload.put("location_used", locationUsed ?: JSONObject.NULL)
+
         val gKey = req.googleApiKey.trim(); val gCx = req.googleCx.trim()
         val hasGoogle = gKey.isNotEmpty() && gCx.isNotEmpty()
         val sxUrl = req.searxngUrl.trim()
         val hasSearx = isSafeHttpUrl(sxUrl)
-        val cacheKey = "${locale.tag}|$vertical|${parsed.raw.lowercase(Locale.US)}|${req.timeframe}|${req.safesearch}|$page|${req.boostedDomains.joinToString(",")}|${req.blockedDomains.joinToString(",")}|${if (hasGoogle) "g1" else "g0"}|${if (hasSearx) domainFromUrl(sxUrl) else ""}"
+        val cacheKey = "${locale.tag}|$vertical|${parsed.raw.lowercase(Locale.US)}|${req.timeframe}|${req.safesearch}|$page|${req.boostedDomains.joinToString(",")}|${req.blockedDomains.joinToString(",")}|${if (hasGoogle) "g1" else "g0"}|${if (hasSearx) domainFromUrl(sxUrl) else ""}|$locCacheKey"
         cacheGet(cacheKey)?.let { cached ->
             cached.put("local_results", payload.getJSONArray("local_results"))
             if (localIa != null) cached.put("instant_answer", localIa)
             return cached.put("elapsed_ms", System.currentTimeMillis() - start)
         }
 
-        var upstreamQ = searchQ
+        var upstreamQ = if (localCore != null && resolvedGeo != null && resolvedGeo.city.isNotEmpty()) {
+            "$localCore in ${resolvedGeo.city}"
+        } else searchQ
         if (parsed.siteFilter != null) upstreamQ += " site:${parsed.siteFilter}"
         if (parsed.filetypeFilter != null) upstreamQ += " filetype:${parsed.filetypeFilter}"
 
@@ -2840,7 +3070,14 @@ object GridSearchEngine {
                 payload.put("discussion_results", JSONArray().apply { out.forEach { put(it.toJson()) } }).put("total_estimated", out.size).put("has_more", out.size >= 10)
             }
             else -> {
-                val weatherCity = if (page == 1 && localIa == null) detectWeatherCity(parsed.raw, req.defaultWeatherCity) else null
+                val weatherCity = if (page == 1 && localIa == null) {
+                    if (isBareWeatherQuery(parsed.raw) && req.defaultWeatherCity.trim().isEmpty()) {
+                        resolvedGeo?.city ?: detectWeatherCity(parsed.raw, req.defaultWeatherCity)
+                    } else detectWeatherCity(parsed.raw, req.defaultWeatherCity)
+                } else null
+                val placesInput = if (page == 1 && localIa == null && localCore != null && resolvedGeo != null) {
+                    localCore to resolvedGeo
+                } else null
                 val fxReq = if (page == 1 && localIa == null) detectCurrencyQuery(parsed.raw) else null
                 val dictWord = if (page == 1 && localIa == null) detectDictionaryWord(parsed.raw) else null
 
@@ -2855,6 +3092,7 @@ object GridSearchEngine {
                     weatherCity != null -> asyncTask { fetchWeather(weatherCity) }
                     fxReq != null -> asyncTask { fetchCurrency(fxReq.first, fxReq.second, fxReq.third) }
                     dictWord != null -> asyncTask { fetchDictionary(dictWord) }
+                    placesInput != null -> asyncTask { fetchNearbyPlaces(placesInput.first, placesInput.second) }
                     else -> null
                 }
                 val fNews = if (page == 1 && hasNewsIntent(searchQ)) asyncTask {

@@ -315,4 +315,35 @@ class SearchEngineTest {
         )
         assertEquals("python", dymTypo)
     }
+
+    @Test
+    fun detectsLocalIntentAndParsesNominatimPlaces() {
+        assertEquals("coffee", GridSearchEngine.detectLocalIntent("coffee near me"))
+        assertEquals("pharmacy", GridSearchEngine.detectLocalIntent("nearest pharmacy"))
+        assertEquals("best pizza", GridSearchEngine.detectLocalIntent("best pizza around here?"))
+        assertEquals("ramen", GridSearchEngine.detectLocalIntent("ramen nearby"))
+        assertEquals("hardware store", GridSearchEngine.detectLocalIntent("hardware store in my area"))
+        assertEquals("bakery", GridSearchEngine.detectLocalIntent("local bakery"))
+        assertNull(GridSearchEngine.detectLocalIntent("near me"))
+        assertNull(GridSearchEngine.detectLocalIntent("gold"))
+        assertNull(GridSearchEngine.detectLocalIntent("dbz"))
+        assertNull(GridSearchEngine.detectLocalIntent("rust tutorial"))
+
+        val dist = GridSearchEngine.haversineKm(-36.8485, 174.7633, -36.8585, 174.7633)
+        assertTrue("expected ~1.11km, got $dist", dist in 1.0..1.25)
+
+        val json = """[
+            {"name":"Far Cafe","type":"cafe","lat":"-36.8685","lon":"174.7633","display_name":"Far Cafe, Auckland","address":{"house_number":"99","road":"Queen St","city":"Auckland"}},
+            {"name":"Close Cafe","type":"coffee_shop","lat":"-36.8495","lon":"174.7633","display_name":"Close Cafe, Auckland","address":{"house_number":"1","road":"Shortland St","suburb":"CBD","city":"Auckland"}}
+        ]"""
+        val places = GridSearchEngine.parseNominatimPlacesJson(json, -36.8485, 174.7633)
+        assertEquals(2, places.length())
+        val first = places.getJSONObject(0)
+        assertEquals("Close Cafe", first.getString("name"))
+        assertEquals("coffee shop", first.getString("category"))
+        assertEquals("1 Shortland St, CBD, Auckland", first.getString("address"))
+        assertTrue(first.getString("osm_url").contains("openstreetmap.org"))
+        assertTrue(first.getString("maps_url").contains("google.com/maps/search"))
+        assertTrue(first.getDouble("distance_km") < places.getJSONObject(1).getDouble("distance_km"))
+    }
 }

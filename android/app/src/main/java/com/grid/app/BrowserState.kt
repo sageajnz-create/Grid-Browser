@@ -260,6 +260,8 @@ data class SearchState(
     val blockedDomains: MutableList<String> = mutableListOf(),
     var showDiscoverStrip: Boolean = true,
     var defaultWeatherCity: String = "",
+    var locationMode: String = "off",
+    var locationLabel: String = "",
     var language: String = "auto",
     var googleApiKey: String = "",
     var googleCx: String = "",
@@ -273,6 +275,8 @@ data class SearchState(
         .put("blocked_domains", JSONArray().apply { blockedDomains.forEach { put(it) } })
         .put("show_discover_strip", showDiscoverStrip)
         .put("default_weather_city", defaultWeatherCity)
+        .put("location_mode", locationMode)
+        .put("location_label", locationLabel)
         .put("language", language)
         .put("google_api_key", googleApiKey)
         .put("google_cx", googleCx)
@@ -317,6 +321,11 @@ data class SearchState(
                 else -> "moderate"
             }
             val lang = obj.optString("language", "auto").trim().ifEmpty { "auto" }
+            val locMode = when (obj.optString("location_mode", "off").trim().lowercase(Locale.US)) {
+                "auto" -> "auto"
+                "manual" -> "manual"
+                else -> "off"
+            }
             return SearchState(
                 safeSearch = safe,
                 recentQueries = recent,
@@ -325,6 +334,8 @@ data class SearchState(
                 blockedDomains = blocked,
                 showDiscoverStrip = obj.optBoolean("show_discover_strip", true),
                 defaultWeatherCity = obj.optString("default_weather_city", ""),
+                locationMode = locMode,
+                locationLabel = obj.optString("location_label", "").trim().take(80),
                 language = lang,
                 googleApiKey = obj.optString("google_api_key", ""),
                 googleCx = obj.optString("google_cx", ""),
@@ -539,6 +550,8 @@ class BrowserData(
                 search.blockedDomains.addAll(parsed.blockedDomains)
                 search.showDiscoverStrip = parsed.showDiscoverStrip
                 search.defaultWeatherCity = parsed.defaultWeatherCity
+                search.locationMode = parsed.locationMode
+                search.locationLabel = parsed.locationLabel
                 search.language = parsed.language
                 search.googleApiKey = parsed.googleApiKey
                 search.googleCx = parsed.googleCx

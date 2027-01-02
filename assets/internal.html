@@ -1086,6 +1086,20 @@
                     </select>
                 </div>
                 <div class="row row-mobile-stack">
+                    <div style="flex:1">
+                        <div class="row-label">Local Search Location (Optional)</div>
+                        <div class="row-desc">Used only for &ldquo;near me&rdquo; searches and bare weather queries. Off by default for privacy.</div>
+                    </div>
+                    <div style="display:flex;flex-direction:column;gap:8px;width:315px;max-width:100%">
+                        <select id="set-gs-loc-mode">
+                            <option value="off" ${(!DATA.search || !DATA.search.location_mode || DATA.search.location_mode === 'off') ? 'selected' : ''}>Off (Private)</option>
+                            <option value="auto" ${(DATA.search && DATA.search.location_mode === 'auto') ? 'selected' : ''}>Auto (Approximate City)</option>
+                            <option value="manual" ${(DATA.search && DATA.search.location_mode === 'manual') ? 'selected' : ''}>Custom City</option>
+                        </select>
+                        <input type="text" class="settings-text-input" id="set-gs-loc-label" value="${esc((DATA.search && DATA.search.location_label) || '')}" placeholder="Custom city (e.g. Auckland, NZ)">
+                    </div>
+                </div>
+                <div class="row row-mobile-stack">
                     <div>
                         <div class="row-label">Grid Search Data</div>
                         <div class="row-desc" id="gs-data-desc">${((DATA.search && DATA.search.recent_queries) || []).length} recent queries · ${((DATA.search && DATA.search.boosted_domains) || []).length} boosted · ${((DATA.search && DATA.search.blocked_domains) || []).length} hidden domains</div>
@@ -1321,6 +1335,18 @@
         if (gsSafeEl) {
             gsSafeEl.addEventListener('change', () => sendIpc({ type: 'search_save_pref', safe_search: gsSafeEl.value }));
         }
+        const gsLocModeEl = document.getElementById('set-gs-loc-mode');
+        const gsLocLabelEl = document.getElementById('set-gs-loc-label');
+        const saveLocPref = () => {
+            if (!gsLocModeEl) return;
+            sendIpc({
+                type: 'search_save_pref',
+                location_mode: gsLocModeEl.value,
+                location_label: gsLocLabelEl ? gsLocLabelEl.value.trim() : '',
+            });
+        };
+        if (gsLocModeEl) gsLocModeEl.addEventListener('change', saveLocPref);
+        if (gsLocLabelEl) gsLocLabelEl.addEventListener('change', saveLocPref);
         const gsGkeyEl = document.getElementById('set-gs-gkey');
         if (gsGkeyEl) {
             gsGkeyEl.addEventListener('change', () => sendIpc({ type: 'search_save_pref', google_api_key: gsGkeyEl.value.trim() }));
