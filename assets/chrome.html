@@ -2425,10 +2425,10 @@
             <button type="button" class="mode-mini-chip" data-arcade-play="chess">Chess</button>
         </div>
         <div class="modes-foot">
-            <label style="display:inline-flex;align-items:center;gap:6px;cursor:pointer">
-                <span>Work Mode</span>
+            <span style="display:inline-flex;align-items:center;gap:6px">
+                <label for="modes-workmode" style="cursor:pointer">Work Mode</label>
                 <label class="sd-switch"><input type="checkbox" id="modes-workmode"><span class="sd-slider"></span></label>
-            </label>
+            </span>
             <button type="button" class="dl-mini-link" id="modes-open-settings">Settings ↗</button>
         </div>
     </div>
@@ -2436,7 +2436,7 @@
     <!-- Theme, Cursor & Trails Studio -->
     <div class="theme-studio-panel" id="theme-studio-panel" role="dialog" aria-label="Theme, Cursor & Trails Studio">
         <div class="ts-sec">
-            <div class="ts-head"><span>Color Mode</span><label style="display:inline-flex;align-items:center;gap:5px;color:var(--ink-2);text-transform:none;letter-spacing:0;cursor:pointer"><span>CRT</span><label class="sd-switch"><input type="checkbox" id="ts-crt" checked><span class="sd-slider"></span></label></label></div>
+            <div class="ts-head"><span>Color Mode</span><span style="display:inline-flex;align-items:center;gap:5px;color:var(--ink-2);text-transform:none;letter-spacing:0"><label for="ts-crt" style="cursor:pointer">CRT</label><label class="sd-switch"><input type="checkbox" id="ts-crt" checked><span class="sd-slider"></span></label></span></div>
             <div class="pm-mode-row">
                 <button type="button" class="pm-mode-btn" data-mode="dark">Dark</button>
                 <button type="button" class="pm-mode-btn" data-mode="light">Light</button>
@@ -2944,7 +2944,7 @@
     document.querySelectorAll('[data-arcade-play]').forEach(btn => {
         btn.addEventListener('click', () => {
             closeModesPanel();
-            sendIpc({ type: 'navigate', url: 'grid://arcade?play=' + encodeURIComponent(btn.getAttribute('data-arcade-play')) });
+            sendIpc({ type: 'navigate', url: 'grid://arcade?play=1&game=' + encodeURIComponent(btn.getAttribute('data-arcade-play')) });
         });
     });
     const modesWm = document.getElementById('modes-workmode');

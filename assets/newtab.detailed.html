@@ -2222,9 +2222,10 @@
         } else if (document.body.classList.contains('arcade-only')) {
             on = false;
         }
+        const wasWorkMode = !!window.__gridWorkMode;
         window.__gridWorkMode = !!on;
         document.body.classList.toggle('work-mode', !!on);
-        if (window.__setPacWorkMode) window.__setPacWorkMode(!!on);
+        if (window.__setPacWorkMode && (on || wasWorkMode)) window.__setPacWorkMode(!!on);
         if (on && !document.hidden) {
             resizeWorkCanvas();
             updateWorkClock();
@@ -2305,10 +2306,15 @@
     window.__applyTheme = (t) => {
         currentThemeCfg = Object.assign({}, currentThemeCfg || {}, t || {});
         const isArcadeOnly = !!currentThemeCfg.arcade_only;
+        const hadArcadeOnly = document.body.classList.contains('arcade-only');
         document.body.classList.toggle('arcade-only', isArcadeOnly);
-        // Symmetric add/remove so a later arcade_only:false clears it and the
-        // work-mode landing box (body.game-active hides .landing-hub) reappears.
-        document.body.classList.toggle('game-active', isArcadeOnly);
+        if (isArcadeOnly) {
+            document.body.classList.add('game-active');
+        } else if (hadArcadeOnly) {
+            // Only clear game-active when transitioning out of arcade-only mode;
+            // preserve active desktop/in-tab game sessions on CRT/theme updates.
+            document.body.classList.remove('game-active');
+        }
         const crtOn = currentThemeCfg.crt_enabled !== false;
         if (window.__gridFx) {
             window.__gridFx.applyThemePalette(currentThemeCfg);

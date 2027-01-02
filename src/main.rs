@@ -1043,6 +1043,16 @@ fn prebaked_chrome_html() -> &'static str {
     BASE.get_or_init(|| CHROME_HTML.replace("/*GRID_FX_JS*/", FX_JS))
 }
 
+fn is_arcade_page_url(url: &str) -> bool {
+    let lower = url.to_ascii_lowercase();
+    lower.starts_with("grid://arcade")
+        || lower.starts_with("grid://pacman")
+        || lower.starts_with("grid://invaders")
+        || lower.starts_with("grid://chess")
+        || (lower.starts_with("grid://newtab")
+            && (lower.contains("customize=pac") || lower.contains("play=")))
+}
+
 fn build_theme_json_value(s: &state::Settings) -> serde_json::Value {
     serde_json::json!({
         "theme_accent": s.theme_accent,
@@ -1060,6 +1070,14 @@ fn build_theme_json_value(s: &state::Settings) -> serde_json::Value {
         "trail_intensity": s.trail_intensity,
         "trail_color": s.trail_color,
     })
+}
+
+fn build_arcade_theme_json_value(s: &state::Settings) -> serde_json::Value {
+    let mut v = build_theme_json_value(s);
+    if let Some(obj) = v.as_object_mut() {
+        obj.insert("work_mode".to_string(), serde_json::Value::Bool(false));
+    }
+    v
 }
 
 fn encode_svg_data_uri(svg: &str) -> String {
@@ -1509,7 +1527,14 @@ fn render_custom_page(
             let chess_json = serde_json::to_string(&data.chess).unwrap_or_else(|_| "{}".to_string());
             let endpoint_json = serde_json::to_string(&data.settings.leaderboard_endpoint)
                 .unwrap_or_else(|_| "\"\"".to_string());
-            let theme_json = json_for_script(&build_theme_json_value(&data.settings));
+            let is_arcade_route = matches!(page, "arcade" | "pacman" | "invaders" | "chess")
+                || (page == "newtab"
+                    && query_str.is_some_and(|qs| qs.contains("customize=pac") || qs.contains("play=")));
+            let theme_json = json_for_script(&if is_arcade_route {
+                build_arcade_theme_json_value(&data.settings)
+            } else {
+                build_theme_json_value(&data.settings)
+            });
             let restore_json = {
                 let urls: Vec<&String> = data.pending_restore_session.iter()
                     .filter(|u| !u.is_empty() && *u != "about:blank")
@@ -5569,7 +5594,7 @@ fn main() {
                             }
                         }
                         IpcMsg::ToggleWorkMode | IpcMsg::SetCrt { .. } => {
-                            let theme_json = {
+                            let (theme_json, arcade_theme_json) = {
                                 let mut g = data.write().unwrap();
                                 match msg {
                                     IpcMsg::SetCrt { enabled } => g.settings.crt_enabled = enabled,
@@ -5598,12 +5623,17 @@ fn main() {
                                 }
                                 g.save();
                                 sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
-                                build_theme_json_value(&g.settings).to_string()
+                                (
+                                    build_theme_json_value(&g.settings).to_string(),
+                                    build_arcade_theme_json_value(&g.settings).to_string(),
+                                )
                             };
                             let js = format!("window.__applyTheme && window.__applyTheme({});", theme_json);
+                            let arcade_js = format!("window.__applyTheme && window.__applyTheme({});", arcade_theme_json);
                             for t in &tabs {
                                 if t.url.starts_with("grid://") {
-                                    let _ = t.webview.evaluate_script(&js);
+                                    let script = if is_arcade_page_url(&t.url) { &arcade_js } else { &js };
+                                    let _ = t.webview.evaluate_script(script);
                                 }
                             }
                         }
@@ -5698,13 +5728,16 @@ fn main() {
                             layout_views(&window, &chrome_webview, &tabs, active_tab_id, &split_groups, ch, dropdown_extra);
                             sync_chrome_ui(&chrome_webview, &tabs, active_tab_id, &split_groups, &g);
                             let theme_json = build_theme_json_value(&g.settings).to_string();
+                            let arcade_theme_json = build_arcade_theme_json_value(&g.settings).to_string();
                             let js = format!("window.__applyTheme && window.__applyTheme({});", theme_json);
+                            let arcade_js = format!("window.__applyTheme && window.__applyTheme({});", arcade_theme_json);
                             let web_cursor_js = build_web_cursor_inject_js(&g.settings);
                             for t in &tabs {
                                 platform::refresh_adblock(&t.webview, &shared_blocker);
                                 platform::set_webview_color_scheme(&t.webview, &g.settings.theme_mode);
                                 if t.url.starts_with("grid://") {
-                                    let _ = t.webview.evaluate_script(&js);
+                                    let script = if is_arcade_page_url(&t.url) { &arcade_js } else { &js };
+                                    let _ = t.webview.evaluate_script(script);
                                 } else if t.url.starts_with("http://") || t.url.starts_with("https://") {
                                     let _ = t.webview.evaluate_script(&web_cursor_js);
                                 }
@@ -8045,9 +8078,14 @@ mod tests {
                 "workTrail",
                 "pointerup",
                 "/*GRID_FX_JS*/",
+                "hadArcadeOnly",
             ] {
                 assert!(html.contains(marker), "{name} missing parity marker `{marker}`");
             }
+            assert!(
+                !html.contains("document.body.classList.toggle('game-active', isArcadeOnly)"),
+                "{name} must not unconditionally toggle game-active on theme updates"
+            );
             assert!(
                 !html.contains("Segoe UI"),
                 "{name} must not reference legacy `Segoe UI`"
@@ -8363,10 +8401,26 @@ mod tests {
         let arc = render_custom_page("arcade", None, &data, "https://example.com", &[], &disp);
         let arc_html = String::from_utf8(arc.body().to_vec()).unwrap();
         assert!(arc_html.contains("pacman-canvas"));
+        assert!(
+            arc_html.contains("\"work_mode\":false"),
+            "arcade route must render work_mode:false even when settings.work_mode is true"
+        );
+
+        assert!(is_arcade_page_url("grid://arcade"));
+        assert!(is_arcade_page_url("grid://arcade?play=1&game=pacman"));
+        assert!(is_arcade_page_url("grid://pacman"));
+        assert!(is_arcade_page_url("grid://invaders"));
+        assert!(is_arcade_page_url("grid://chess"));
+        assert!(is_arcade_page_url("grid://newtab?customize=pac"));
+        assert!(is_arcade_page_url("grid://newtab?play=1"));
+        assert!(!is_arcade_page_url("grid://newtab"));
+        assert!(!is_arcade_page_url("grid://search?q=pacman"));
+        assert!(!is_arcade_page_url("grid://settings"));
 
         let cust = render_custom_page("newtab", Some("customize=pac"), &data, "https://example.com", &[], &disp);
         let cust_html = String::from_utf8(cust.body().to_vec()).unwrap();
         assert!(cust_html.contains("pacman-canvas"));
+        assert!(cust_html.contains("\"work_mode\":false"));
     }
 
     #[test]

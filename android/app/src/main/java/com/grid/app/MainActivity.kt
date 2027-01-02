@@ -2862,15 +2862,36 @@ class MainActivity : AppCompatActivity() {
         tabs.forEach { if (PageRenderer.isInternalUrl(it.url)) it.webView.evaluateJavascript(js, null) }
     }
 
+    private fun isArcadeTabUrl(url: String): Boolean {
+        val lower = url.lowercase(java.util.Locale.US)
+        return lower.startsWith("grid://arcade") ||
+            lower.startsWith("grid://pacman") ||
+            lower.startsWith("grid://invaders") ||
+            lower.startsWith("grid://chess") ||
+            lower.startsWith("pacbrowse://arcade") ||
+            lower.startsWith("pacbrowse://pacman") ||
+            lower.startsWith("pacbrowse://invaders") ||
+            lower.startsWith("pacbrowse://chess")
+    }
+
     private fun pushWorkModeToPages() {
         val js = "window.__applyTheme && window.__applyTheme(${data.toThemeJson(arcadeOnly = false)});"
-        tabs.forEach { if (PageRenderer.isInternalUrl(it.url)) it.webView.evaluateJavascript(js, null) }
+        val arcadeJs = "window.__applyTheme && window.__applyTheme(${data.toThemeJson(arcadeOnly = true)});"
+        tabs.forEach {
+            if (PageRenderer.isInternalUrl(it.url)) {
+                it.webView.evaluateJavascript(if (isArcadeTabUrl(it.url)) arcadeJs else js, null)
+            }
+        }
     }
 
     private fun pushThemeToPages() {
         val js = "window.__applyTheme && window.__applyTheme(${data.toThemeJson(arcadeOnly = false)});"
-        tabs.forEach { if (PageRenderer.isInternalUrl(it.url)) it.webView.evaluateJavascript(js, null) }
         val arcadeJs = "window.__applyTheme && window.__applyTheme(${data.toThemeJson(arcadeOnly = true)});"
+        tabs.forEach {
+            if (PageRenderer.isInternalUrl(it.url)) {
+                it.webView.evaluateJavascript(if (isArcadeTabUrl(it.url)) arcadeJs else js, null)
+            }
+        }
         arcadeWebView?.evaluateJavascript(arcadeJs, null)
     }
 

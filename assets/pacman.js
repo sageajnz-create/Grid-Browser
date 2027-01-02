@@ -5939,6 +5939,7 @@
         return sync;
     }
 
+    let lastSentCrtOn = !document.documentElement.classList.contains('no-crt');
     const applyCrtStrength = (pct, persistIpc = false) => {
         const clamped = Math.max(0, Math.min(100, Math.round(Number(pct) || 0)));
         crtStrength = clamped;
@@ -5947,7 +5948,10 @@
         if (stageWrap) stageWrap.classList.toggle('crt', on);
         document.documentElement.classList.toggle('no-crt', !on);
         if (on) try { localStorage.setItem(CRT_STRENGTH_KEY, String(clamped)); } catch (_) {}
-        if (persistIpc && hasLanding && window.ipc && window.ipc.postMessage) window.ipc.postMessage(JSON.stringify({ type: 'set_crt', enabled: on }));
+        if (persistIpc && on !== lastSentCrtOn && hasLanding && window.ipc && window.ipc.postMessage) {
+            lastSentCrtOn = on;
+            window.ipc.postMessage(JSON.stringify({ type: 'set_crt', enabled: on }));
+        }
     };
     const crtSyncUi = bindStrengthControl({
         sliders: [document.getElementById('pac-crt-slider'), document.getElementById('pac-ov-crt-slider')],
@@ -5958,6 +5962,7 @@
     applyCrtStrength(crtStrength, false);
     window.__syncPacCrt = (enabled) => {
         const on = enabled !== false;
+        lastSentCrtOn = on;
         const stored = Number(localStorage.getItem(CRT_STRENGTH_KEY));
         applyCrtStrength(on ? (crtStrength > 0 ? crtStrength : (Number.isFinite(stored) && stored > 0 ? Math.min(100, stored) : 100)) : 0, false);
         crtSyncUi();
