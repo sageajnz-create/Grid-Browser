@@ -1088,12 +1088,12 @@
                 <div class="row row-mobile-stack">
                     <div style="flex:1">
                         <div class="row-label">Local Search Location (Optional)</div>
-                        <div class="row-desc">Used only for &ldquo;near me&rdquo; searches and bare weather queries. Off by default for privacy.</div>
+                        <div class="row-desc">Used only for &ldquo;near me&rdquo; searches and bare weather queries. Set to Off for private mode.</div>
                     </div>
                     <div style="display:flex;flex-direction:column;gap:8px;width:315px;max-width:100%">
                         <select id="set-gs-loc-mode">
-                            <option value="off" ${(!DATA.search || !DATA.search.location_mode || DATA.search.location_mode === 'off') ? 'selected' : ''}>Off (Private)</option>
-                            <option value="auto" ${(DATA.search && DATA.search.location_mode === 'auto') ? 'selected' : ''}>Auto (Approximate City)</option>
+                            <option value="off" ${(DATA.search && DATA.search.location_mode === 'off') ? 'selected' : ''}>Off (Private)</option>
+                            <option value="auto" ${(!DATA.search || !DATA.search.location_mode || DATA.search.location_mode === 'auto') ? 'selected' : ''}>Auto (Approximate City)</option>
                             <option value="manual" ${(DATA.search && DATA.search.location_mode === 'manual') ? 'selected' : ''}>Custom City</option>
                         </select>
                         <input type="text" class="settings-text-input" id="set-gs-loc-label" value="${esc((DATA.search && DATA.search.location_label) || '')}" placeholder="Custom city (e.g. Auckland, NZ)">

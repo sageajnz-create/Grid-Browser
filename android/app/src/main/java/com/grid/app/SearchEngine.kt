@@ -51,7 +51,7 @@ object GridSearchEngine {
 
     private const val STD_UA =
         "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36"
-    private const val API_UA = "GridBrowser/0.8.7 (+https://github.com/sageajnz-create/Grid-Browser)"
+    private const val API_UA = "GridBrowser/0.8.9 (+https://github.com/sageajnz-create/Grid-Browser)"
 
     private const val MAX_CACHE_ENTRIES = 128
     private const val WEB_CACHE_TTL_MS = 600_000L
@@ -88,7 +88,7 @@ object GridSearchEngine {
         val boostedDomains: List<String> = emptyList(),
         val blockedDomains: List<String> = emptyList(),
         val defaultWeatherCity: String = "",
-        val locationMode: String = "off",
+        val locationMode: String = "auto",
         val locationLabel: String = "",
         val language: String = "auto",
         val googleApiKey: String = "",
@@ -1385,23 +1385,52 @@ object GridSearchEngine {
         return resolved
     }
 
+    internal fun mapLocalOsmCategory(core: String): String? {
+        return when (core.trim().lowercase(Locale.US)) {
+            "coffee", "coffee shop", "coffee shops", "espresso", "latte" -> "cafe"
+            "food", "dinner", "lunch", "eat", "restaurants", "restaurant near" -> "restaurant"
+            "takeaway", "takeaways", "takeout" -> "fast food"
+            "gas", "gas station", "petrol", "petrol station", "service station" -> "fuel"
+            "groceries", "grocery", "grocery store", "supermarkets" -> "supermarket"
+            "chemist", "drugstore", "pharmacies" -> "pharmacy"
+            "barber", "haircut", "salon", "hair salon" -> "hairdresser"
+            "doctor", "gp", "clinic", "medical center", "medical centre" -> "doctors"
+            "vet", "animal hospital" -> "veterinary"
+            "movies", "movie theater", "movie theatre", "theater", "theatre" -> "cinema"
+            "liquor", "liquor store", "bottle shop" -> "alcohol"
+            else -> null
+        }
+    }
+
     private fun fetchNearbyPlaces(core: String, geo: GeoLocation): JSONObject? {
+        val mapped = mapLocalOsmCategory(core)
+        val primaryTerm = mapped ?: core
         var items = JSONArray()
         if (geo.lat != null && geo.lon != null) {
             val d = 0.15
             val url = String.format(
                 Locale.US,
                 "https://nominatim.openstreetmap.org/search?q=%s&format=jsonv2&limit=5&addressdetails=1&viewbox=%.5f,%.5f,%.5f,%.5f&bounded=1",
-                urlEncode(core), geo.lon - d, geo.lat + d, geo.lon + d, geo.lat - d
+                urlEncode(primaryTerm), geo.lon - d, geo.lat + d, geo.lon + d, geo.lat - d
             )
             val res = httpGet(url, API_UA, 2800)
             if (res != null && res.code == 200) {
                 items = parseNominatimPlacesJson(res.body, geo.lat, geo.lon)
             }
         }
-        if (items.length() == 0) {
+        if (items.length() == 0 && geo.city.isNotEmpty()) {
             val res = httpGet(
                 "https://nominatim.openstreetmap.org/search?q=${urlEncode("$core ${geo.city}")}&format=jsonv2&limit=5&addressdetails=1",
+                API_UA,
+                2800
+            )
+            if (res != null && res.code == 200) {
+                items = parseNominatimPlacesJson(res.body, geo.lat, geo.lon)
+            }
+        }
+        if (items.length() == 0 && mapped != null && !mapped.equals(core, true) && geo.city.isNotEmpty()) {
+            val res = httpGet(
+                "https://nominatim.openstreetmap.org/search?q=${urlEncode("$mapped ${geo.city}")}&format=jsonv2&limit=5&addressdetails=1",
                 API_UA,
                 2800
             )
@@ -1695,7 +1724,7 @@ object GridSearchEngine {
             val block = html.substring(pos, min(end, pos + 8000))
             cursor = end.coerceAtLeast(pos + 1)
 
-            val h2 = Regex("(?is)<h2>(.*?)</h2>").find(block)?.groupValues?.get(1) ?: continue
+            val h2 = Regex("(?is)<h2[^>]*>(.*?)</h2>").find(block)?.groupValues?.get(1) ?: continue
             val aMatch = Regex("(?is)<a\\s([^>]*)>(.*?)</a>").find(h2) ?: continue
             val rawHref = extractAttr(aMatch.groupValues[1], "href") ?: continue
             val url = unwrapBingUrl(rawHref) ?: continue
@@ -2127,6 +2156,21 @@ object GridSearchEngine {
             }
         }
 
+        val isLocalQuery = detectLocalIntent(parsed.raw) != null
+        val explicitWikiQuery = ql.contains("wiki") || parsed.siteFilter?.contains("wikipedia") == true
+        val localDemoteDomains = setOf("wikipedia.org", "wiktionary.org", "britannica.com", "merriam-webster.com", "dictionary.com")
+        val localBoostDomains = setOf("yelp.com", "tripadvisor.com", "yellow.co.nz", "zomato.com", "opentable.com", "ubereats.com", "doordash.com", "google.com")
+        val regionCcTld = when (locale.region) {
+            "NZ" -> ".nz"; "AU" -> ".au"; "GB" -> ".uk"; "CA" -> ".ca"
+            "IE" -> ".ie"; "DE" -> ".de"; "FR" -> ".fr"; "JP" -> ".jp"
+            else -> null
+        }
+
+        val mainstreamCount = merged.values.count { item ->
+            !item.domain.endsWith("wikipedia.org") && item.sources.any { it != "Wikipedia" }
+        }
+        val hasMainstreamWeb = mainstreamCount >= 3
+
         val out = merged.values.filter { item ->
             val dom = item.domain
             if (blockedSet.any { it.isNotEmpty() && (dom == it || dom.endsWith(".$it")) }) return@filter false
@@ -2141,11 +2185,24 @@ object GridSearchEngine {
             val hay = "${item.title} ${item.snippet} ${item.url}".lowercase(Locale.US)
             if (parsed.exclusions.any { hay.contains(it) }) return@filter false
             if (parsed.intitleTerms.any { !item.title.lowercase(Locale.US).contains(it) }) return@filter false
+            if (hasMainstreamWeb && !explicitWikiQuery) {
+                val isWikiOnly = dom.endsWith("wikipedia.org") && item.sources.size == 1 && item.sources[0] == "Wikipedia"
+                if (isWikiOnly) {
+                    val cleanT = item.title.lowercase(Locale.US)
+                        .removeSuffix(" - wikipedia")
+                        .removeSuffix(" | wikipedia")
+                        .removeSuffix(" — wikipedia")
+                        .trim()
+                    val views = wikiViews[canonicalDedupKey(item.url)] ?: 0L
+                    if (cleanT != ql && views < 50_000L) return@filter false
+                }
+            }
             true
         }
 
         for (item in out) {
-            if (item.sources.size >= 2) item.score += 0.35 * (item.sources.size - 1)
+            val webSources = item.sources.count { it != "Wikipedia" }
+            if (webSources >= 2) item.score += 0.35 * (webSources - 1)
             val tl = item.title.lowercase(Locale.US)
             val sl = item.snippet.lowercase(Locale.US)
             val dom = item.domain
@@ -2175,8 +2232,17 @@ object GridSearchEngine {
             val domLabel = dom.substringBefore('.')
             if (compactQ.length >= 3 && (domLabel == compactQ || dom.replace(".", "") == compactQ)) item.score += 0.65
             val isWikiOnly = dom.endsWith("wikipedia.org") && item.sources.size == 1 && item.sources[0] == "Wikipedia"
-            val allowAuth = !foreignScript && (!isWikiOnly || cleanTitle == ql || views >= 25_000L)
+            if (hasMainstreamWeb && !explicitWikiQuery && isWikiOnly) {
+                item.score -= 0.22
+            }
+            val allowAuth = !foreignScript && !(hasMainstreamWeb && !explicitWikiQuery && isWikiOnly) &&
+                (!isWikiOnly || cleanTitle == ql || views >= 25_000L)
             if (allowAuth && AUTHORITATIVE_DOMAINS.any { dom == it || dom.endsWith(".$it") }) item.score += 0.14
+            if (isLocalQuery) {
+                if (localDemoteDomains.any { dom == it || dom.endsWith(".$it") }) item.score -= 1.50
+                if (regionCcTld != null && dom.endsWith(regionCcTld)) item.score += 0.20
+                if (localBoostDomains.any { dom == it || dom.endsWith(".$it") }) item.score += 0.15
+            }
             if (dom in SPAM_FARM_DOMAINS) item.score -= 0.18
             if (foreignScript) item.score -= 1.50
             if (boostedSet.any { it.isNotEmpty() && (dom == it || dom.endsWith(".$it")) }) {
@@ -2190,8 +2256,9 @@ object GridSearchEngine {
             val primary = mutableListOf<WebResult>()
             val overflow = mutableListOf<WebResult>()
             for (it in sorted) {
+                val cap = if (hasMainstreamWeb && !explicitWikiQuery && it.domain.endsWith("wikipedia.org")) 1 else 2
                 val c = counts[it.domain] ?: 0
-                if (c < 2) { counts[it.domain] = c + 1; primary.add(it) } else overflow.add(it)
+                if (c < cap) { counts[it.domain] = c + 1; primary.add(it) } else overflow.add(it)
             }
             return (primary + overflow).take(18)
         }
@@ -2385,7 +2452,13 @@ object GridSearchEngine {
         val adlt = when (safesearch.lowercase(Locale.US)) { "strict" -> "strict"; "off" -> "off"; else -> "moderate" }
         val tf = when (timeframe) { "day" -> "&filters=ex1%3a%22ez1%22"; "week" -> "&filters=ex1%3a%22ez2%22"; "month" -> "&filters=ex1%3a%22ez3%22"; else -> "" }
         val url = "https://www.bing.com/search?q=${urlEncode(q)}&${locale.bingMktParams()}&first=$first&adlt=$adlt$tf"
-        val res = httpGet(url, STD_UA, 3600, mapOf("Accept-Language" to locale.acceptLanguage()))
+        val res = httpGet(
+            url, STD_UA, 5000,
+            mapOf(
+                "Accept" to "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
+                "Accept-Language" to locale.acceptLanguage()
+            )
+        )
         val ms = System.currentTimeMillis() - t0
         if (res == null || res.code !in 200..299) { recordFail(name); return BingWebRes(emptyList(), null, emptyList(), ProviderStatus(name, false, 0, ms)) }
         val (items, dym, rel) = parseBingWebHtml(res.body)
@@ -3007,9 +3080,11 @@ object GridSearchEngine {
             return cached.put("elapsed_ms", System.currentTimeMillis() - start)
         }
 
-        var upstreamQ = if (localCore != null && resolvedGeo != null && resolvedGeo.city.isNotEmpty()) {
-            "$localCore in ${resolvedGeo.city}"
-        } else searchQ
+        var upstreamQ = when {
+            localCore != null && resolvedGeo != null && resolvedGeo.city.isNotEmpty() -> "$localCore near ${resolvedGeo.city}"
+            localCore != null -> "$localCore near me"
+            else -> searchQ
+        }
         if (parsed.siteFilter != null) upstreamQ += " site:${parsed.siteFilter}"
         if (parsed.filetypeFilter != null) upstreamQ += " filetype:${parsed.filetypeFilter}"
 
@@ -3083,11 +3158,11 @@ object GridSearchEngine {
 
                 val fBing = asyncTask { fetchBingWeb(upstreamQ, req.timeframe, req.safesearch, page, locale) }
                 val fDdg = if (page == 1) asyncTask { fetchDdgWeb(upstreamQ, req.timeframe, req.safesearch, locale) } else null
-                val fWiki = if (page == 1) asyncTask { fetchWikipediaSearch(searchQ, locale) } else null
+                val fWiki = if (page == 1 && localCore == null) asyncTask { fetchWikipediaSearch(searchQ, locale) } else null
                 val fGoogle = if (hasGoogle) asyncTask { fetchGoogleCseWeb(upstreamQ, gKey, gCx, req.timeframe, req.safesearch, page, locale) } else null
                 val fSearx = if (hasSearx) asyncTask { fetchSearxngWeb(sxUrl, upstreamQ, req.timeframe, req.safesearch, page, locale) } else null
                 val fGs = if (page == 1) asyncTask { fetchGoogleSuggest(searchQ, locale, 2800) } else null
-                val fDdgIa = if (page == 1) asyncTask { fetchDdgInstantAnswer(searchQ) } else null
+                val fDdgIa = if (page == 1 && localCore == null) asyncTask { fetchDdgInstantAnswer(searchQ) } else null
                 val fLiveIa = when {
                     weatherCity != null -> asyncTask { fetchWeather(weatherCity) }
                     fxReq != null -> asyncTask { fetchCurrency(fxReq.first, fxReq.second, fxReq.third) }
@@ -3118,20 +3193,20 @@ object GridSearchEngine {
                 if (localIa == null) fLiveIa?.get()?.let { payload.put("instant_answer", it) }
 
                 val topWikiViews = wikiR.items.firstOrNull()?.let { wikiR.viewsByUrl[canonicalDedupKey(it.url)] } ?: 0L
-                val wikiSummary = if (page == 1 && wikiR.items.isNotEmpty()) {
+                val wikiSummary = if (page == 1 && localCore == null && wikiR.items.isNotEmpty()) {
                     val ql = searchQ.lowercase(Locale.US)
                     val top = wikiR.items.first()
                     val tClean = top.title.lowercase(Locale.US).substringBefore(" (")
                     val sim = jaccard(titleTokens(searchQ), titleTokens(tClean))
-                    val strong = tClean == ql || tClean.contains(ql) || sim >= 0.45 || topWikiViews >= 2500L ||
-                        (gSuggest.any { it.lowercase(Locale.US).contains(ql) } && topWikiViews >= 1000L)
+                    val strong = tClean == ql || sim >= 0.55 || topWikiViews >= 10_000L ||
+                        (tClean.contains(ql) && ql.length >= 4 && topWikiViews >= 5_000L)
                     if (strong) {
                         fetchWikipediaSummary(top.title, locale)
                             ?: wikiR.items.getOrNull(1)?.let { fetchWikipediaSummary(it.title, locale) }
                     } else null
                 } else null
                 val ddgViews = ddgIa?.wikiUrl?.let { wikiR.viewsByUrl[canonicalDedupKey(it)] } ?: 0L
-                val kp = mergeKnowledgePanel(ddgIa, wikiSummary, topWikiViews, ddgViews)
+                val kp = if (localCore == null) mergeKnowledgePanel(ddgIa, wikiSummary, topWikiViews, ddgViews) else null
                 if (kp != null) payload.put("knowledge_panel", kp.toJson())
 
                 val related = bingR.related.toMutableList()
@@ -3146,7 +3221,7 @@ object GridSearchEngine {
                 val lists = mutableListOf(
                     Triple("Bing", 2.40, bingR.items),
                     Triple("DuckDuckGo", 2.00, ddgR.first),
-                    Triple("Wikipedia", 0.75, wikiR.items)
+                    Triple("Wikipedia", 0.45, wikiR.items)
                 )
                 provStatuses.add(bingR.status); provStatuses.add(ddgR.second); provStatuses.add(wikiR.status)
                 if (gR != null) { lists.add(Triple("Google", 2.80, gR.first)); provStatuses.add(gR.second) }

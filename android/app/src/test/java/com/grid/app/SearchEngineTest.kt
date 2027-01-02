@@ -346,4 +346,78 @@ class SearchEngineTest {
         assertTrue(first.getString("maps_url").contains("google.com/maps/search"))
         assertTrue(first.getDouble("distance_km") < places.getJSONObject(1).getDouble("distance_km"))
     }
+
+    @Test
+    fun parsesBingAttrH2AndPrefersMainstreamAndLocalResults() {
+        val bingAttrH2 = """
+            <li class="b_algo"><h2 class="b_topTitle"><a href="https://example.co.nz/coffee">Best Coffee NZ</a></h2><div class="b_caption"><p>Top cafes across NZ.</p></div></li>
+        """.trimIndent()
+        val (bItems, _, _) = GridSearchEngine.parseBingWebHtml(bingAttrH2)
+        assertEquals(1, bItems.size)
+        assertEquals("Best Coffee NZ", bItems[0].title)
+
+        assertEquals("cafe", GridSearchEngine.mapLocalOsmCategory("coffee"))
+        assertEquals("fuel", GridSearchEngine.mapLocalOsmCategory("gas station"))
+        assertEquals("fuel", GridSearchEngine.mapLocalOsmCategory("petrol"))
+        assertEquals("supermarket", GridSearchEngine.mapLocalOsmCategory("groceries"))
+        assertNull(GridSearchEngine.mapLocalOsmCategory("pharmacy"))
+
+        val enNz = GridSearchEngine.parseBcp47("en-NZ")!!
+        fun mk(url: String, title: String, snip: String): GridSearchEngine.WebResult {
+            val dom = GridSearchEngine.domainFromUrl(url)
+            return GridSearchEngine.WebResult(title, url, dom, dom, dom, snip)
+        }
+
+        val parsed = GridSearchEngine.parseQuery("coffee maker")
+        val bing = listOf(
+            mk("https://www.wirecutter.com/coffee", "Best Coffee Makers", "Reviews."),
+            mk("https://www.consumerreports.org/coffee", "Coffee Maker Ratings", "Lab tests."),
+            mk("https://www.breville.com/coffee", "Breville Espresso", "Machines."),
+            mk("https://en.wikipedia.org/wiki/Coffeemaker", "Coffeemaker - Wikipedia", "Appliance.")
+        )
+        val wiki = listOf(
+            mk("https://en.wikipedia.org/wiki/Coffeemaker", "Coffeemaker", "Wiki appliance."),
+            mk("https://en.wikipedia.org/wiki/Espresso_machine", "Espresso machine", "Low view wiki."),
+            mk("https://en.wikipedia.org/wiki/Coffee", "Coffee", "Popular beverage.")
+        )
+        val views = mapOf(
+            GridSearchEngine.canonicalDedupKey("https://en.wikipedia.org/wiki/Coffeemaker") to 12_000L,
+            GridSearchEngine.canonicalDedupKey("https://en.wikipedia.org/wiki/Espresso_machine") to 5_000L,
+            GridSearchEngine.canonicalDedupKey("https://en.wikipedia.org/wiki/Coffee") to 60_000L
+        )
+        val ranked = GridSearchEngine.fuseAndRankWeb(
+            lists = listOf(Triple("Bing", 2.40, bing), Triple("Wikipedia", 0.45, wiki)),
+            parsed = parsed,
+            boostedDomains = emptyList(),
+            blockedDomains = emptyList(),
+            locale = enNz,
+            wikiViews = views
+        )
+        assertFalse(ranked[0].domain.endsWith("wikipedia.org"))
+        assertTrue(ranked.none { it.url.endsWith("/Espresso_machine") })
+        assertTrue(ranked.take(4).count { it.domain.endsWith("wikipedia.org") } <= 1)
+
+        val localParsed = GridSearchEngine.parseQuery("coffee near me")
+        val localRanked = GridSearchEngine.fuseAndRankWeb(
+            lists = listOf(
+                Triple(
+                    "Bing",
+                    2.40,
+                    listOf(
+                        mk("https://en.wikipedia.org/wiki/Coffee", "Coffee - Wikipedia", "Drink."),
+                        mk("https://www.mojo.coffee/locations", "Mojo Coffee", "Cafes."),
+                        mk("https://www.yelp.com/coffee", "Yelp Coffee", "Top coffee shops."),
+                        mk("https://www.localcafe.co.nz/", "Local Cafe NZ", "Best coffee near you.")
+                    )
+                )
+            ),
+            parsed = localParsed,
+            boostedDomains = emptyList(),
+            blockedDomains = emptyList(),
+            locale = enNz,
+            wikiViews = emptyMap()
+        )
+        assertEquals("localcafe.co.nz", localRanked[0].domain)
+        assertTrue(localRanked.last().domain.endsWith("wikipedia.org"))
+    }
 }

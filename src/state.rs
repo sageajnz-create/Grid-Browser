@@ -504,7 +504,7 @@ impl Default for SearchState {
             blocked_domains: Vec::new(),
             show_discover_strip: true,
             default_weather_city: String::new(),
-            location_mode: "off".to_string(),
+            location_mode: "auto".to_string(),
             location_label: String::new(),
             language: "auto".to_string(),
             google_api_key: String::new(),

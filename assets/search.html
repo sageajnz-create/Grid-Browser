@@ -997,7 +997,7 @@
 
     @media (max-width: 960px) {
         .serp-grid { grid-template-columns: minmax(0, 1fr); }
-        .serp-rail { position: static; order: -1; }
+        .serp-rail { position: static; order: 1; }
     }
     @media (max-width: 680px) {
         .hero-wordmark { font-size: 38px; letter-spacing: 0.14em; }
@@ -2346,7 +2346,7 @@
     const locModeSel = document.getElementById('tool-loc-mode');
     const locCityInp = document.getElementById('tool-loc-city');
     function syncLocToolControls() {
-        const mode = (SEARCH_STATE && SEARCH_STATE.location_mode) || 'off';
+        const mode = (SEARCH_STATE && SEARCH_STATE.location_mode) || 'auto';
         const lbl = (SEARCH_STATE && SEARCH_STATE.location_label) || '';
         if (locModeSel) locModeSel.value = mode;
         if (locCityInp) {
@@ -2486,10 +2486,16 @@
             b.innerHTML = `
                 <span id="lb-used-txt"></span>
                 <div class="loc-banner-acts">
+                    ${!payload.instant_answer ? `<button type="button" class="btn-tac primary" id="lb-maps" style="padding:3px 9px;font-size:11px">Maps ↗</button>` : ''}
                     <button type="button" class="text-link-btn" id="lb-change">Change</button>
                     <button type="button" class="text-link-btn" id="lb-off">Turn off</button>
                 </div>`;
             b.querySelector('#lb-used-txt').textContent = `📍 Showing local results near ${payload.location_used}`;
+            const lbMaps = b.querySelector('#lb-maps');
+            if (lbMaps) {
+                const mapsQ = `${payload.query || state.query || ''} ${payload.location_used}`.trim();
+                lbMaps.addEventListener('click', () => nav(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapsQ)}`));
+            }
             b.querySelector('#lb-change').addEventListener('click', () => {
                 document.getElementById('tools-bar').classList.add('open');
                 document.getElementById('tools-toggle').classList.add('active');
@@ -3201,6 +3207,18 @@
                 row.querySelector('.pl-dir').addEventListener('click', () => { if (pl.maps_url) nav(pl.maps_url); });
                 list.appendChild(row);
             });
+            const footQ = `${ia.query || state.query || ''} ${ia.location || ''}`.trim();
+            if (footQ) {
+                const foot = document.createElement('div');
+                foot.style.cssText = 'margin-top:10px;display:flex;justify-content:flex-end;';
+                const link = document.createElement('button');
+                link.type = 'button';
+                link.className = 'text-link-btn';
+                link.textContent = `Open "${ia.query || state.query || 'results'}" in Google Maps ↗`;
+                link.addEventListener('click', () => nav(`https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(footQ)}`));
+                foot.appendChild(link);
+                card.appendChild(foot);
+            }
             return card;
         }
         return card;

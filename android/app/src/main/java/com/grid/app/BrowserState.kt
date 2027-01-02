@@ -260,7 +260,7 @@ data class SearchState(
     val blockedDomains: MutableList<String> = mutableListOf(),
     var showDiscoverStrip: Boolean = true,
     var defaultWeatherCity: String = "",
-    var locationMode: String = "off",
+    var locationMode: String = "auto",
     var locationLabel: String = "",
     var language: String = "auto",
     var googleApiKey: String = "",
@@ -321,10 +321,10 @@ data class SearchState(
                 else -> "moderate"
             }
             val lang = obj.optString("language", "auto").trim().ifEmpty { "auto" }
-            val locMode = when (obj.optString("location_mode", "off").trim().lowercase(Locale.US)) {
-                "auto" -> "auto"
+            val locMode = when (obj.optString("location_mode", "auto").trim().lowercase(Locale.US)) {
+                "off" -> "off"
                 "manual" -> "manual"
-                else -> "off"
+                else -> "auto"
             }
             return SearchState(
                 safeSearch = safe,

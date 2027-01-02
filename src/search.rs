@@ -2674,10 +2674,14 @@ pub fn parse_bing_web_html(html: &str) -> (Vec<WebResult>, Option<String>, Vec<S
         let block = &block_start[..block_end.min(8000)];
         cursor = &block_start[block_end.min(block_start.len()).max(1)..];
 
-        let Some(h2_pos) = block.find("<h2>") else {
+        let Some(h2_pos) = block.find("<h2") else {
             continue;
         };
-        let h2_tail = &block[h2_pos + 4..];
+        let h2_open = &block[h2_pos..];
+        let Some(h2_gt) = h2_open.find('>') else {
+            continue;
+        };
+        let h2_tail = &h2_open[h2_gt + 1..];
         let Some(h2_end) = h2_tail.find("</h2>") else {
             continue;
         };
@@ -3704,6 +3708,48 @@ pub fn fuse_and_rank_web(
         }
     }
 
+    let is_local_query = detect_local_intent(&parsed.raw).is_some();
+    let explicit_wiki_query = ql.contains("wiki")
+        || parsed
+            .site_filter
+            .as_deref()
+            .is_some_and(|s| s.contains("wikipedia"));
+    const LOCAL_DEMOTE_DOMAINS: &[&str] = &[
+        "wikipedia.org",
+        "wiktionary.org",
+        "britannica.com",
+        "merriam-webster.com",
+        "dictionary.com",
+    ];
+    const LOCAL_BOOST_DOMAINS: &[&str] = &[
+        "yelp.com",
+        "tripadvisor.com",
+        "yellow.co.nz",
+        "zomato.com",
+        "opentable.com",
+        "ubereats.com",
+        "doordash.com",
+        "google.com",
+    ];
+    let region_cctld = match locale.region.as_deref() {
+        Some("NZ") => Some(".nz"),
+        Some("AU") => Some(".au"),
+        Some("GB") => Some(".uk"),
+        Some("CA") => Some(".ca"),
+        Some("IE") => Some(".ie"),
+        Some("DE") => Some(".de"),
+        Some("FR") => Some(".fr"),
+        Some("JP") => Some(".jp"),
+        _ => None,
+    };
+    let mainstream_count = merged
+        .values()
+        .filter(|item| {
+            !item.domain.ends_with("wikipedia.org") && item.sources.iter().any(|s| s != "Wikipedia")
+        })
+        .count();
+    let has_mainstream_web = mainstream_count >= 3;
+
     let mut out: Vec<WebResult> = merged
         .into_values()
         .filter(|item| {
@@ -3735,14 +3781,36 @@ pub fn fuse_and_rank_web(
                     return false;
                 }
             }
+            if has_mainstream_web && !explicit_wiki_query {
+                let is_wiki_only = dom.ends_with("wikipedia.org")
+                    && item.sources.len() == 1
+                    && item.sources[0] == "Wikipedia";
+                if is_wiki_only {
+                    let tl = item.title.to_ascii_lowercase();
+                    let clean_t = tl
+                        .strip_suffix(" - wikipedia")
+                        .or_else(|| tl.strip_suffix(" | wikipedia"))
+                        .or_else(|| tl.strip_suffix(" — wikipedia"))
+                        .unwrap_or(&tl)
+                        .trim();
+                    let views = wiki_views
+                        .get(&canonical_dedup_key(&item.url))
+                        .copied()
+                        .unwrap_or(0);
+                    if clean_t != ql && views < 50_000 {
+                        return false;
+                    }
+                }
+            }
             true
         })
         .collect();
 
     for item in &mut out {
-        // Multi-engine consensus bonus.
-        if item.sources.len() >= 2 {
-            item.score += 0.35 * (item.sources.len() - 1) as f64;
+        // Multi-engine consensus bonus (count independent web engines only; exclude Wikipedia API).
+        let web_sources = item.sources.iter().filter(|s| s.as_str() != "Wikipedia").count();
+        if web_sources >= 2 {
+            item.score += 0.35 * (web_sources - 1) as f64;
         }
         let tl = item.title.to_ascii_lowercase();
         let sl = item.snippet.to_ascii_lowercase();
@@ -3808,13 +3876,37 @@ pub fn fuse_and_rank_web(
         let is_wiki_only = dom.ends_with("wikipedia.org")
             && item.sources.len() == 1
             && item.sources[0] == "Wikipedia";
-        let allow_auth = !foreign_script && (!is_wiki_only || clean_title == ql || wiki_pv >= 25_000);
+        if has_mainstream_web && !explicit_wiki_query && is_wiki_only {
+            item.score -= 0.22;
+        }
+        let allow_auth = !foreign_script
+            && !(has_mainstream_web && !explicit_wiki_query && is_wiki_only)
+            && (!is_wiki_only || clean_title == ql || wiki_pv >= 25_000);
         if allow_auth
             && AUTHORITATIVE_DOMAINS
                 .iter()
                 .any(|a| dom == *a || dom.ends_with(&format!(".{a}")))
         {
             item.score += 0.14;
+        }
+        if is_local_query {
+            if LOCAL_DEMOTE_DOMAINS
+                .iter()
+                .any(|d| dom == *d || dom.ends_with(&format!(".{d}")))
+            {
+                item.score -= 1.50;
+            }
+            if let Some(tld) = region_cctld
+                && dom.ends_with(tld)
+            {
+                item.score += 0.20;
+            }
+            if LOCAL_BOOST_DOMAINS
+                .iter()
+                .any(|d| dom == *d || dom.ends_with(&format!(".{d}")))
+            {
+                item.score += 0.15;
+            }
         }
         if SPAM_FARM_DOMAINS.iter().any(|s| dom == *s) {
             item.score -= 0.18;
@@ -3835,14 +3927,19 @@ pub fn fuse_and_rank_web(
 
     out.sort_by(|a, b| b.score.partial_cmp(&a.score).unwrap_or(std::cmp::Ordering::Equal));
 
-    // Domain diversity cap (max 2 results per domain unless user asked site:).
+    // Domain diversity cap (max 2 results per domain, 1 for Wikipedia when mainstream results exist, unless site:).
     if parsed.site_filter.is_none() {
         let mut counts: HashMap<String, usize> = HashMap::new();
         let mut primary = Vec::new();
         let mut overflow = Vec::new();
         for item in out {
+            let cap = if has_mainstream_web && !explicit_wiki_query && item.domain.ends_with("wikipedia.org") {
+                1
+            } else {
+                2
+            };
             let c = counts.entry(item.domain.clone()).or_insert(0);
-            if *c < 2 {
+            if *c < cap {
                 *c += 1;
                 primary.push(item);
             } else {
@@ -3997,7 +4094,7 @@ pub fn engine() -> &'static SearchEngine {
             .expect("Failed to start Grid Search runtime");
         let client = Client::builder()
             .user_agent(STD_UA)
-            .timeout(Duration::from_millis(3600))
+            .timeout(Duration::from_millis(5000))
             .redirect(reqwest::redirect::Policy::limited(5))
             .build()
             .expect("Failed to build Grid Search HTTP client");
@@ -4019,6 +4116,23 @@ pub fn engine() -> &'static SearchEngine {
 }
 
 const GEO_CACHE_TTL: Duration = Duration::from_secs(1800);
+
+pub fn map_local_osm_category(core: &str) -> Option<&'static str> {
+    match core.trim().to_ascii_lowercase().as_str() {
+        "coffee" | "coffee shop" | "coffee shops" | "espresso" | "latte" => Some("cafe"),
+        "food" | "dinner" | "lunch" | "eat" | "restaurants" | "restaurant near" => Some("restaurant"),
+        "takeaway" | "takeaways" | "takeout" => Some("fast food"),
+        "gas" | "gas station" | "petrol" | "petrol station" | "service station" => Some("fuel"),
+        "groceries" | "grocery" | "grocery store" | "supermarkets" => Some("supermarket"),
+        "chemist" | "drugstore" | "pharmacies" => Some("pharmacy"),
+        "barber" | "haircut" | "salon" | "hair salon" => Some("hairdresser"),
+        "doctor" | "gp" | "clinic" | "medical center" | "medical centre" => Some("doctors"),
+        "vet" | "animal hospital" => Some("veterinary"),
+        "movies" | "movie theater" | "movie theatre" | "theater" | "theatre" => Some("cinema"),
+        "liquor" | "liquor store" | "bottle shop" => Some("alcohol"),
+        _ => None,
+    }
+}
 
 impl SearchEngine {
     async fn resolve_optional_location(&self, mode: &str, label: &str) -> Option<GeoLocation> {
@@ -4121,12 +4235,14 @@ impl SearchEngine {
     }
 
     async fn fetch_nearby_places(&self, core: &str, geo: &GeoLocation) -> Option<InstantAnswer> {
+        let mapped = map_local_osm_category(core);
+        let primary_term = mapped.unwrap_or(core);
         let mut items = Vec::new();
         if let (Some(lat), Some(lon)) = (geo.lat, geo.lon) {
             let d = 0.15_f64;
             let url = format!(
                 "https://nominatim.openstreetmap.org/search?q={}&format=jsonv2&limit=5&addressdetails=1&viewbox={:.5},{:.5},{:.5},{:.5}&bounded=1",
-                url_encode(core),
+                url_encode(primary_term),
                 lon - d,
                 lat + d,
                 lon + d,
@@ -4144,8 +4260,30 @@ impl SearchEngine {
                 items = parse_nominatim_places_json(&txt, Some(lat), Some(lon));
             }
         }
-        if items.is_empty() {
+        if items.is_empty() && !geo.city.is_empty() {
             let fallback_q = format!("{core} {}", geo.city);
+            let url = format!(
+                "https://nominatim.openstreetmap.org/search?q={}&format=jsonv2&limit=5&addressdetails=1",
+                url_encode(&fallback_q)
+            );
+            if let Ok(resp) = self
+                .api_client
+                .get(&url)
+                .timeout(Duration::from_millis(2800))
+                .send()
+                .await
+                && resp.status().is_success()
+                && let Ok(txt) = resp.text().await
+            {
+                items = parse_nominatim_places_json(&txt, geo.lat, geo.lon);
+            }
+        }
+        if items.is_empty()
+            && let Some(m) = mapped
+            && !m.eq_ignore_ascii_case(core)
+            && !geo.city.is_empty()
+        {
+            let fallback_q = format!("{m} {}", geo.city);
             let url = format!(
                 "https://nominatim.openstreetmap.org/search?q={}&format=jsonv2&limit=5&addressdetails=1",
                 url_encode(&fallback_q)
@@ -4341,7 +4479,8 @@ impl SearchEngine {
 
         // Upstream query string preserving site:/filetype:/quoted phrases.
         let mut upstream_q = match (&local_core, &resolved_geo) {
-            (Some(core), Some(geo)) if !geo.city.is_empty() => format!("{core} in {}", geo.city),
+            (Some(core), Some(geo)) if !geo.city.is_empty() => format!("{core} near {}", geo.city),
+            (Some(core), _) => format!("{core} near me"),
             _ => search_q.clone(),
         };
         if let Some(ref site) = parsed.site_filter {
@@ -4548,7 +4687,7 @@ impl SearchEngine {
                         }
                     },
                     async {
-                        if page == 1 {
+                        if page == 1 && local_core.is_none() {
                             self.fetch_wikipedia_search(&search_q, &locale).await
                         } else {
                             (Vec::new(), None, HashMap::new(), ProviderStatus { name: "Wikipedia".to_string(), ok: true, count: 0, ms: 0 })
@@ -4597,7 +4736,7 @@ impl SearchEngine {
                         }
                     },
                     async {
-                        if page == 1 {
+                        if page == 1 && local_core.is_none() {
                             self.fetch_ddg_instant_answer(&search_q).await
                         } else {
                             None
@@ -4674,7 +4813,7 @@ impl SearchEngine {
                     .first()
                     .and_then(|w| wiki_views.get(&canonical_dedup_key(&w.url)).copied())
                     .unwrap_or(0);
-                let wiki_summary = if page == 1 && !wiki_items.is_empty() {
+                let wiki_summary = if page == 1 && local_core.is_none() && !wiki_items.is_empty() {
                     let ql = search_q.to_ascii_lowercase();
                     let top = &wiki_items[0];
                     let tl = top.title.to_ascii_lowercase();
@@ -4683,15 +4822,9 @@ impl SearchEngine {
                     let t_tokens = title_tokens(title_clean);
                     let sim = jaccard_similarity(&tokens, &t_tokens);
                     let strong_match = title_clean == ql
-                        || title_clean.contains(&ql)
-                        || sim >= 0.45
-                        || top_wiki_views >= 2500
-                        || (!g_suggest_rel.is_empty()
-                            && g_suggest_rel.iter().any(|s| {
-                                let sl = s.to_ascii_lowercase();
-                                sl.contains(&ql) && !title_tokens(title_clean).is_empty()
-                            })
-                            && top_wiki_views >= 1000);
+                        || sim >= 0.55
+                        || top_wiki_views >= 10_000
+                        || (title_clean.contains(&ql) && ql.len() >= 4 && top_wiki_views >= 5_000);
                     if strong_match {
                         match self.fetch_wikipedia_summary(&top.title, &locale).await {
                             Some(kp) => Some(kp),
@@ -4712,8 +4845,11 @@ impl SearchEngine {
                     .and_then(|d| d.wiki_url.as_deref())
                     .and_then(|u| wiki_views.get(&canonical_dedup_key(u)).copied())
                     .unwrap_or(0);
-                payload.knowledge_panel =
-                    merge_knowledge_panel(ddg_ia_opt, wiki_summary, top_wiki_views, ddg_views);
+                payload.knowledge_panel = if local_core.is_none() {
+                    merge_knowledge_panel(ddg_ia_opt, wiki_summary, top_wiki_views, ddg_views)
+                } else {
+                    None
+                };
                 if bing_related.len() < 6 {
                     for s in &g_suggest_rel {
                         if bing_related.len() >= 8 {
@@ -4731,7 +4867,7 @@ impl SearchEngine {
                 let mut lists = vec![
                     ("Bing", 2.40, bing_items),
                     ("DuckDuckGo", 2.00, ddg_items),
-                    ("Wikipedia", 0.75, wiki_items.clone()),
+                    ("Wikipedia", 0.45, wiki_items.clone()),
                 ];
                 let mut provs = vec![bing_status, ddg_status, wiki_status];
                 if let Some((g_items, g_status)) = google_res {
@@ -4850,7 +4986,9 @@ impl SearchEngine {
         let res = self
             .client
             .get(&url)
+            .header("Accept", "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8")
             .header("Accept-Language", locale.accept_language())
+            .timeout(Duration::from_millis(5000))
             .send()
             .await;
         let ms = t0.elapsed().as_millis() as u64;
@@ -6908,6 +7046,93 @@ mod tests {
         assert!(places[0].osm_url.contains("openstreetmap.org"));
         assert!(places[0].maps_url.contains("google.com/maps/search"));
         assert!(places[0].distance_km.unwrap() < places[1].distance_km.unwrap());
+    }
+
+    #[test]
+    fn test_bing_h2_osm_mapping_and_ranking_fixes() {
+        let bing_attr_h2 = r#"
+            <li class="b_algo"><h2 class="b_topTitle"><a href="https://example.co.nz/coffee">Best Coffee NZ</a></h2><div class="b_caption"><p>Top cafes across NZ.</p></div></li>
+        "#;
+        let (b_items, _, _) = parse_bing_web_html(bing_attr_h2);
+        assert_eq!(b_items.len(), 1);
+        assert_eq!(b_items[0].title, "Best Coffee NZ");
+
+        assert_eq!(map_local_osm_category("coffee"), Some("cafe"));
+        assert_eq!(map_local_osm_category("gas station"), Some("fuel"));
+        assert_eq!(map_local_osm_category("petrol"), Some("fuel"));
+        assert_eq!(map_local_osm_category("groceries"), Some("supermarket"));
+        assert_eq!(map_local_osm_category("pharmacy"), None);
+
+        let nz = UserLocale {
+            tag: "en-NZ".to_string(),
+            lang: "en".to_string(),
+            region: Some("NZ".to_string()),
+        };
+        let mk = |url: &str, title: &str, snip: &str| WebResult {
+            title: title.to_string(),
+            url: url.to_string(),
+            display_url: display_breadcrumb(url),
+            site_name: domain_from_url(url),
+            domain: domain_from_url(url),
+            snippet: snip.to_string(),
+            date: None,
+            sources: Vec::new(),
+            score: 0.0,
+            sitelinks: Vec::new(),
+            boosted: false,
+            filetype: None,
+        };
+        let parsed = parse_query("coffee maker");
+        let bing = vec![
+            mk("https://www.wirecutter.com/coffee", "Best Coffee Makers", "Reviews."),
+            mk("https://www.consumerreports.org/coffee", "Coffee Maker Ratings", "Lab tests."),
+            mk("https://www.breville.com/coffee", "Breville Espresso", "Machines."),
+            mk("https://en.wikipedia.org/wiki/Coffeemaker", "Coffeemaker - Wikipedia", "Appliance."),
+        ];
+        let wiki = vec![
+            mk("https://en.wikipedia.org/wiki/Coffeemaker", "Coffeemaker", "Wiki appliance."),
+            mk("https://en.wikipedia.org/wiki/Espresso_machine", "Espresso machine", "Low view wiki."),
+            mk("https://en.wikipedia.org/wiki/Coffee", "Coffee", "Popular beverage."),
+        ];
+        let mut views = HashMap::new();
+        views.insert(canonical_dedup_key("https://en.wikipedia.org/wiki/Coffeemaker"), 12_000);
+        views.insert(canonical_dedup_key("https://en.wikipedia.org/wiki/Espresso_machine"), 5_000);
+        views.insert(canonical_dedup_key("https://en.wikipedia.org/wiki/Coffee"), 60_000);
+
+        let ranked = fuse_and_rank_web(
+            vec![("Bing", 2.40, bing), ("Wikipedia", 0.45, wiki)],
+            &parsed,
+            &[],
+            &[],
+            &nz,
+            &views,
+        );
+        assert!(!ranked[0].domain.ends_with("wikipedia.org"), "mainstream result must be #1, got {:?}", ranked[0]);
+        assert!(!ranked.iter().any(|r| r.url.ends_with("/Espresso_machine")));
+        assert!(ranked.iter().take(4).filter(|r| r.domain.ends_with("wikipedia.org")).count() <= 1);
+
+        let local_parsed = parse_query("coffee near me");
+        let local_ranked = fuse_and_rank_web(
+            vec![
+                (
+                    "Bing",
+                    2.40,
+                    vec![
+                        mk("https://en.wikipedia.org/wiki/Coffee", "Coffee - Wikipedia", "Drink."),
+                        mk("https://www.mojo.coffee/locations", "Mojo Coffee", "Cafes."),
+                        mk("https://www.yelp.com/coffee", "Yelp Coffee", "Top coffee shops."),
+                        mk("https://www.localcafe.co.nz/", "Local Cafe NZ", "Best coffee near you."),
+                    ],
+                ),
+            ],
+            &local_parsed,
+            &[],
+            &[],
+            &nz,
+            &HashMap::new(),
+        );
+        assert_eq!(local_ranked[0].domain, "localcafe.co.nz");
+        assert!(local_ranked.last().unwrap().domain.ends_with("wikipedia.org"));
     }
 
     #[test]
